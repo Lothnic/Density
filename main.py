@@ -1,4 +1,4 @@
-import os,sys,json,profile_dialog,engine,stocks,panel,filmcore,library,projects,keyframes,copy,colour,stills
+import os,sys,json,profile_dialog,engine,stocks,panel,filmcore,library,projects,keyframes,copy,colour,stills,shell
 import vcodec
 import recipe_dialog
 from engine import limits
@@ -47,19 +47,6 @@ class Desk(QWidget):
         self.timer=QTimer(self); self.timer.timeout.connect(self.tick)
         self.delay=QTimer(self); self.delay.setSingleShot(True); self.delay.timeout.connect(self.paint)
         self.fit=QTimer(self);self.fit.setSingleShot(True);self.fit.timeout.connect(self.rescale)
-        self.setStyleSheet("""
-        QWidget{background:#16191c;color:#e8e7e1;font:14px 'DejaVu Sans'}
-        QPushButton,QComboBox,QDoubleSpinBox{background:#2a2e33;border:1px solid #383f46;border-radius:5px;padding:8px 12px}
-        QPushButton:hover,QPushButton:checked{background:#415058}
-        QPushButton:disabled{color:#798188}
-        #go{background:#ffc272;color:#171411;font-weight:bold}
-        #title{color:#ffc272;font:bold 17px 'DejaVu Sans'}
-        #info{color:#a9b4bc;font:12px 'DejaVu Sans Mono'}
-        #stage{background:#0c0e10;color:#999fa2;font:18px 'DejaVu Sans';border-radius:7px}
-        QSlider::groove:horizontal{height:4px;background:#424950;border-radius:2px}
-        QSlider::sub-page:horizontal{background:#dba461}
-        QSlider::handle:horizontal{width:12px;background:#ffe1b4;margin:-4px 0;border-radius:6px}
-        QScrollArea{border:none}""")
         root=QVBoxLayout(self);root.setContentsMargins(20,16,20,16);root.setSpacing(15)
         def row(parent):
             layout=QHBoxLayout();parent.addLayout(layout);return layout
@@ -113,6 +100,7 @@ class Desk(QWidget):
         self.backend=label(foot,filmcore.device(),'info')
         self.cancel=btn(foot,'Cancel export',self.abort);self.cancel.hide()
         self.project=None;self.autosave=projects.Autosave(self)
+        shell.install(self,head,body,foot)
     def choice(self,k,v):
         self.remember()
         if k=='Renderer' and self.p['Renderer']==2:self.pages.setCurrentIndex(0)
@@ -159,6 +147,7 @@ class Desk(QWidget):
     def sync(self):
         panel.refresh(self)
         if hasattr(self,'space'):self.space.setText(colour.describe(self.p))
+        if hasattr(self,'shell'):self.shell.refresh()
         if hasattr(self,'backend'):self.backend.setText(('Tube · CPU' if self.p['Renderer']==2 else 'Physical · CPU') if self.p['Renderer'] else filmcore.device())
         # Retire the old result immediately, even during the debounce interval.
         self.preview.invalidate()
