@@ -33,7 +33,7 @@ before=snapshot()
 assert library.scan()==[] and snapshot()==before,'rebuild after deleting the DB'
 
 assert library.relink(str(d/'gone'/'portrait.png'),moved/'portrait.png')==1
-assert json.loads((shots/'portrait.lumen').read_text())['media']==str(moved/'portrait.png')
+assert json.loads((shots/'portrait.lumen').read_text())['media']['absolute']==str((moved/'portrait.png').resolve())
 library.scan()
 rows={r['name']:r for r in library.search()}
 assert not rows['portrait.lumen']['missing'] and rows['portrait.lumen']['thumb'] and rows['portrait.png']['width']==10

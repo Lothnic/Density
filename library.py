@@ -8,6 +8,7 @@ from PyQt5.QtCore import QObject,QRunnable,QThreadPool,Qt,QSize,pyqtSignal
 from PyQt5.QtGui import QIcon,QPixmap
 from PyQt5.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLineEdit,QPushButton,QListWidget,QListWidgetItem,QLabel,QFileDialog
 from media import Media
+import projects
 from portable import data_dir
 
 PHOTO={e for e,f in Image.registered_extensions().items() if f in Image.OPEN}
@@ -61,7 +62,7 @@ def _index(db,path,old):
     if old and old[0]==st.st_mtime and old[1]==st.st_size:return
     row=dict(path=path,name=Path(path).name,kind=k,size=st.st_size,mtime=st.st_mtime,fingerprint=None,
              width=None,height=None,duration=None,thumb=None,media=None)
-    if k=='project':row['media']=str(json.loads(Path(path).read_text())['media'])
+    if k=='project':d=projects.read(path);row['media']=projects.locate(d,path) or d['media']['absolute']
     else:
         src=Media(path);row.update(fingerprint=fingerprint(path),width=src.size[0],height=src.size[1],duration=src.duration)
         row['thumb']=_thumb(src,row['fingerprint'])
@@ -111,17 +112,17 @@ def relink(old,new):
     """Point every indexed project that uses `old` at `new`. Rewrites the .lumen files so the fix
     survives a rebuild. Returns the number of projects updated."""
     new=str(Path(new).resolve());db=connect()
-    try:projects=[p for (p,) in db.execute("select path from items where kind='project' and media=?",(old,))]
+    try:edits=[p for (p,) in db.execute("select path from items where kind='project' and media=?",(old,))]
     finally:db.close()
-    for p in projects:
-        d=json.loads(Path(p).read_text());d['media']=new
-        tmp=Path(p+'.tmp');tmp.write_text(json.dumps(d,indent=2),encoding='utf-8');os.replace(tmp,p)
+    for p in edits:
+        d=projects.read(p);d['media']=projects.record(new,None,None,None,p)['media']
+        projects.write_atomic(p,json.dumps(d,indent=2))
     s=sources()
     if old in s['files']:s['files'].remove(old)
     if new not in s['files'] and not any(new.startswith(f.rstrip(os.sep)+os.sep) for f in s['folders']):
         s['files'].append(new)
     _save_sources(s)
-    return len(projects)
+    return len(edits)
 
 
 class _Signals(QObject):done=pyqtSignal(list)
