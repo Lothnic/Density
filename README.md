@@ -15,7 +15,7 @@ Batch examples
     sh batch.sh --physical-gold -o developed input.jpg
     sh batch.sh --tube -o tube_output clip.mp4
 
-See Physical.md for modeling decisions and measurements. Projects for these modes should be opened in 0.4.0 or newer. Camera RAW files (DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2) open through rawpy with RAW exposure, temperature and tint controls. Android can create DNG originals on supported cameras.
+See Physical.md for modeling decisions and measurements. Projects for these modes should be opened in 0.4.0 or newer. 1.0 writes v5 projects; readers accept v1–5. Camera RAW files (DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2) open through rawpy with RAW exposure, temperature and tint controls. Android can create DNG originals on supported cameras.
 
 ## Launch on Linux
 
@@ -35,7 +35,7 @@ For an explicit CPU comparison against the hardware GPU run
 
     sh benchmark.sh --require-gpu --width 1920 --height 1080 --runs 5
 
-The command stops if Vulkan does not select a hardware GPU. The initial run warms the shader. Timings include native film processing, host transfers and tiling. Other filters, media decode, UI and encoding are outside this measurement. Run sh check.sh for the current suite. On the RTX 4060 Laptop GPU used to package 0.3.1, the 1920 × 1080 Gold 200 stage measured a 55.8 ms median (15.0 frames/s) against 1638.9 ms on the CPU, with frame 0 identical on both backends.
+The command stops if Vulkan does not select a hardware GPU. The initial run warms the shader. Timings include native film processing, host transfers and tiling. Other filters, media decode, UI and encoding are outside this measurement. Run sh check.sh for the current suite; Tests_1.0.0.txt records the release run. On the RTX 4060 Laptop GPU used to package 1.0.0, the 1920 × 1080 Gold 200 stage measured a 49.4 ms median (19.5 frames/s) against 424.3 ms on the CPU (C++20), with frame 0 repeated exactly and a maximum CPU/Vulkan difference of 0.05 of an 8-bit level. Only this GPU has been tested; other Vulkan GPUs, Windows and macOS are untested.
 
 The render and encoding devices are independent. Select Auto H.264, NVIDIA NVENC or CPU x264 in the video controls. Auto probes a real NVENC encode and can restart with x264 if the hardware encoder fails. Explicit NVENC reports failure if unavailable. The footer shows the completed video's encoder. The GUI defaults to Auto. Batch defaults to x264 and honors LUMEN_ENCODER=auto, nvenc or x264. Video export also offers H.265 (NVENC or x265), ProRes 422 HQ and 4444 (.mov), DNxHR HQ and HQX (.mov) and AV1 (NVENC or SVT-AV1). Only codecs that pass a real one-frame encode at the clip size are listed. Before a video export a dialog shows the pixel format, bit depth, range, frame rate and audio choice. Batch takes --codec auto, nvenc, x264, h265, prores_hq, prores_4444, dnxhr_hq, dnxhr_hqx or av1. Frames are rendered as 8-bit RGB; 10-bit codecs do not add source precision.
 
