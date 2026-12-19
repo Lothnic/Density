@@ -10,7 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 # tables, docs, tests and benchmark. Anything not listed here is not shipped.
 mkdir -p "$tmp/CoreDesk"
 for f in *.py *.sh *.md requirements.txt Tests_0.4.0.txt Test_chart.png \
-         Gold200_Physical_Preview.cube Gold200_Results.csv Delta100_study.cube \
+         Gold200_Physical_Preview.cube Gold200_Results.csv Delta100_study.cube recipes/*.lrecipe \
          native/CMakeLists.txt native/*.cpp native/*.h native/*.inc native/*.comp bin/liblumencore.so; do
     [ -e "$f" ] || { echo "missing $f" >&2; exit 1; }
     mkdir -p "$tmp/CoreDesk/$(dirname "$f")"

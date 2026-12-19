@@ -1,0 +1,12 @@
+{
+  "format_version": 1,
+  "name": "Golden Summer",
+  "description": "Warm colour negative on 35 mm, rated slightly over, fine grain, soft highlight roll-off and a subtle bloom.",
+  "modules": {
+    "Stock": {"Stock": "GOLD_200", "Mix": 100},
+    "Light": {"Exposure": 4, "Highlights": -22, "Whites": -12, "Shadows": 6},
+    "Colour": {"Warmth": 22, "Vibrance": 8, "Fade": 4},
+    "Texture": {"Grain": 22, "Size": 2, "Chroma": 10, "Physical": 1, "Gauge": 0},
+    "Optics": {"Bloom": 16, "Halation": 18}
+  }
+}
