@@ -1,4 +1,4 @@
-import os,sys,json,profile_dialog,engine,stocks,panel,filmcore
+import os,sys,json,profile_dialog,engine,stocks,panel,filmcore,library
 from engine import limits
 from pathlib import Path
 from PyQt5.QtWidgets import *
@@ -65,12 +65,14 @@ class Desk(QWidget):
             if key:b.setShortcut(QKeySequence(key))
             return b
         head=row(root);label(head,'◒   LUMEN  DESK','title');head.addStretch()
+        btn(head,'Library',lambda:self.library.setVisible(not self.library.isVisible()),'Ctrl+L')
         btn(head,'Test chart',self.demo)
         btn(head,'Open media',self.choose,'Ctrl+O')
         btn(head,'Open edit',self.restore)
         btn(head,'Save edit',self.save,'Ctrl+S')
         self.output=btn(head,'Export  ↗',self.export,'Ctrl+E');self.output.setObjectName('go')
         body=row(root);body.setSpacing(20)
+        self.library=library.Library(self);body.addWidget(self.library)
         left=QVBoxLayout();body.addLayout(left,1)
         strip=row(left);self.name=label(strip,'NO MEDIA','info');self.name.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred);strip.setStretch(0,1)
         btn(strip,'Undo',lambda:self.undo(False),'Ctrl+Z')
@@ -317,6 +319,7 @@ class Desk(QWidget):
         if self.worker:
             self.abort()
             self.worker.wait()
+        self.library.stop.set()
         self.preview.shutdown()
         self.decoder.shutdown()
         QThreadPool.globalInstance().waitForDone()
