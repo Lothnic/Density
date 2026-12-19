@@ -1,7 +1,7 @@
 """Desktop film renderer. Inputs and outputs are display-referred RGB."""
 import numpy as np
 import gold_physics
-import stocks,lab,filmcore,hsl,curves,straylight,frames
+import stocks,lab,filmcore,hsl,curves,straylight,frames,rawdev
 from PIL import Image,ImageFilter,ImageDraw
 
 controls={
@@ -11,7 +11,7 @@ controls={
 'Optics': [('Bloom',0,100),('Halation',0,100),('Vignette',0,100),('Acutance',0,50),('Vintage Lens',0,100)],
 'Emulsion': [('Grain',0,100),('Size',1,10),('Chroma',0,100),('Seed',0,9999),('Grain ISO',0,64),('Dust',0,100),('Analogize',0,200),('Push',0,16),('Flash',0,100)],
 'Motion': [('Flicker',0,100),('Weave',0,100),('Jitter',0,100),('Breathing',0,100)]}
-controls.update(HSL=hsl.controls,Curves=curves.controls,Stray=straylight.controls,Frames=frames.controls)
+controls.update(RAW=rawdev.controls,HSL=hsl.controls,Curves=curves.controls,Stray=straylight.controls,Frames=frames.controls)
 defaults={k:lo if lo>0 else 0 for group in controls.values() for k,lo,hi in group}
 defaults.update(lab.initial,Mix=100,**straylight.initial)
 limits={k:(lo,hi) for group in controls.values() for k,lo,hi in group}
@@ -37,6 +37,7 @@ def to_image(x):
     return Image.fromarray(np.clip(x*255+.5,0,255).astype('uint8'))
 def render(im,p,frame=0):
     if p==defaults:return im.copy()
+    im=rawdev.apply(im,p)
     if p['Renderer']==2:
         from tube import Target
         return Target().read(im,p)

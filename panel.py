@@ -1,7 +1,7 @@
 from PyQt5.QtCore import Qt,QPointF,QRectF
 from PyQt5.QtGui import QColor,QPainter,QPen,QLinearGradient
 from PyQt5.QtWidgets import *
-import lab,stocks,curves,hsl,scopes,frames
+import lab,stocks,curves,hsl,scopes,frames,rawdev
 from inspector import inspect_grain
 from engine import controls,defaults,looks,limits
 
@@ -138,6 +138,7 @@ def build(d,body):
     l.addStretch()
     for name,parts in [('Light',['Light']),('Color',['Colour']),('Texture',['Emulsion','Motion']),('Optics',['Optics'])]:
         l=tab(d.pages,name)
+        if name=='Light':rawdev.build(d,l,slider,group)
         for part in parts:
             label(l,part.upper())
             if part=='Emulsion':
@@ -176,6 +177,7 @@ def refresh(d):
         else:txt=str(p[k])
         num.setText(txt)
     frames.refresh(d)
+    rawdev.refresh(d)
     key=stocks.ids[p['Stock']];r=stocks.profiles.get(key)
     d.presets.setCurrentText(stocks.label(r) if r else next((n for n,v in looks.items() if defaults|v==p),'Custom'))
     d.stockinfo.setText(f"{r['category']}  ·  ISO {r['iso']}  ·  {r['grid']}³" if r else 'Digital base   /   Choose a stock for LUT intensity.')

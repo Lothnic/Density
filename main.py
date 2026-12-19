@@ -6,6 +6,7 @@ from PyQt5.QtGui import QPixmap,QKeySequence
 from PyQt5.QtCore import Qt,QTimer,QThread,QThreadPool,pyqtSignal
 from engine import render,controls,defaults,looks
 from media import Media
+import rawdev
 from preview import Preview, Seek, to_qimage
 
 class Writer(QThread):
@@ -169,7 +170,7 @@ class Desk(QWidget):
         self.pages.setCurrentIndex(0)
         self.film.setCurrentIndex(0)
         self.sync()
-    def choose(self):self.load(QFileDialog.getOpenFileName(self,'Open a photo or video')[0])
+    def choose(self):self.load(QFileDialog.getOpenFileName(self,'Open a photo or video','',f'Media (*);;{rawdev.FILTER}')[0])
     def restore(self):self.load(QFileDialog.getOpenFileName(self,'Open edit','','Lumen edit (*.lumen)')[0])
     def warn(self,e):QMessageBox.warning(self,'Lumen Desk',str(e) or 'Unsupported media')
     def load(self,path):

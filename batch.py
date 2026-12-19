@@ -22,7 +22,7 @@ def arguments():
 Output names use <stem>_lumen.png, .jpg or .mp4. Each input starts with the
 same seed. LUMEN_BACKEND selects the renderer. LUMEN_ENCODER selects the
 video encoder. Output paths go to stdout and progress goes to stderr.""")
-    parser.add_argument('inputs', nargs='*', type=Path, metavar='FILE', help='one or more photos or clips')
+    parser.add_argument('inputs', nargs='*', type=Path, metavar='FILE', help='one or more photos, camera RAW files (needs rawpy) or clips')
     parser.add_argument('-o', '--output', type=Path, metavar='DIR', help='destination folder, created if missing')
     parser.add_argument('--list-presets', action='store_true', help='list look and stock names, then exit')
     grade = parser.add_mutually_exclusive_group()
