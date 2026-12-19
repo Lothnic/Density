@@ -1,0 +1,10 @@
+{
+ "frame": 0,
+ "height": 256,
+ "seed": 3481,
+ "settings": {
+  "file": "tests/ref/luts/hald8.png"
+ },
+ "stage": "hald",
+ "width": 16
+}

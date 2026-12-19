@@ -20,7 +20,8 @@ Graph::Graph(Backend backend) {
     // todo lab.age
     // todo gold_physics.render (Renderer 1)
     list.push_back(std::make_unique<FilmStage>(backend));  // filmcore.process: halation, physical grain, stock cube
-    // todo stocks.apply when the native core is off
+    // stocks.apply (Pillow 8-bit cube) only ran when the native core was off; 2.0 always has it, so
+    // FilmStage applies the stock table (lut.h stockTable). Callers resolve "Stock" with withStock first.
     // todo lab.damage, lab.finish
     // todo Python grain (non-physical)
     // todo saturation

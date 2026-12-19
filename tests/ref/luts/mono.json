@@ -1,0 +1,11 @@
+{
+ "frame": 0,
+ "height": 96,
+ "seed": 3481,
+ "settings": {
+  "cube": "MonoCine250.cube",
+  "input": "input"
+ },
+ "stage": "lut",
+ "width": 128
+}
