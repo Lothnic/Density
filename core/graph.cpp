@@ -1,4 +1,5 @@
 #include "graph.h"
+#include "colour.h"
 
 // One ordered list mirroring 1.0 engine.render. Lines marked "todo" are not ported yet:
 // a lane replaces its line with list.push_back(...) in place, keeping the order.
@@ -6,7 +7,7 @@ Graph::Graph(Backend backend) {
     // todo filmlab.effective, then identity when the grade equals defaults
     // todo rawdev.apply
     // todo tube (Renderer 2) returns here
-    // todo colour.to_working
+    list.push_back(std::make_unique<InputSpaceStage>());  // colour.to_working
     // todo exposure, warmth, shadows/highlights, midtones/whites/blacks, tint, vibrance, push, flash, analogize
     // todo contrast, fade
     // todo curves.apply

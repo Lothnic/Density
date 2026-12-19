@@ -15,3 +15,8 @@ if(LUMEN_VULKAN)
   target_compile_definitions(lumencore2 PRIVATE WITH_VULKAN)
   target_link_libraries(lumencore2 PRIVATE Vulkan::Vulkan)
 endif()
+# colour: OpenColorIO transforms, LittleCMS profiles, OpenImageIO still embedding
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(COLOUR_DEPS REQUIRED IMPORTED_TARGET OpenColorIO lcms2 OpenImageIO)
+target_sources(lumencore2 PRIVATE colour.cpp)
+target_link_libraries(lumencore2 PUBLIC PkgConfig::COLOUR_DEPS)
