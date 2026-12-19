@@ -7,13 +7,14 @@ import os
 import warnings
 import numpy as np
 import stocks
+import halation
 
 GATES=(36.,24.,12.5,5.8,56.)
 
 class Options(ct.Structure):
     _fields_ = ([(s,ct.c_uint32) for s in ('seed','frame')] +
                 [(s,ct.c_int) for s in ('tile','backend','layers','reversal')] +
-                [(s,ct.c_float) for s in 'intensity amount chroma iso size coefficient radius halo red green blue gate'.split()])
+                [(s,ct.c_float) for s in 'intensity amount chroma iso size coefficient radius halo red green blue gate threshold clip keep broad'.split()])
 
 root=Path(__file__).resolve().parent
 requested=os.environ.get('LUMEN_BACKEND','auto').lower()
@@ -91,7 +92,7 @@ def process(x,p,frame=0,backend=None,tile=512):
                 p['Grain']/32 if p['Physical'] else 0,p['Chroma']/100,
                 50*p.get('Grain ISO',0) or r.get('iso',200),p['Size'],r.get('grain_coeff',1),
                 r.get('halation_radius',80),p['Halation']/100,
-                *r.get('halation_rgb',[1,.35,.12]),GATES[p.get('Gauge',0)])
+                *r.get('halation_rgb',[1,.35,.12]),GATES[p.get('Gauge',0)],*halation.options(p))
     y=np.empty_like(x)
     def run():
         return library().lumen_render(x.ctypes.data,y.ctypes.data,w,h,

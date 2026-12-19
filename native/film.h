@@ -6,12 +6,13 @@ using uint=uint32_t;
 struct Params {
 #include "fields.inc"
 };
-static_assert(sizeof(Params)==104);
+static_assert(sizeof(Params)==112);
 struct Options {
     uint seed,frame;
     int tile,backend,layers,reversal;
     float intensity,amount,chroma,iso,size,coefficient;
     float radius,halo,red,green,blue,gate;
+    float threshold,clip,keep,broad;
 };
 #ifdef WITH_VULKAN
 std::string deviceName(bool hardware);
