@@ -10,3 +10,6 @@ option(LUMEN_VULKAN "Build Vulkan compute" ON)
 enable_testing()
 add_subdirectory(core)
 add_subdirectory(tests)
+# Crystal engine calibration tool (docs/crystal.md); not a test.
+add_executable(crystal_fit tools/crystal_fit.cpp)
+target_link_libraries(crystal_fit PRIVATE lumencore2)

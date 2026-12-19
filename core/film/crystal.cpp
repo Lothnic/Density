@@ -10,25 +10,46 @@ using gold::uniform;
 
 namespace {
 constexpr double pi = 3.14159265358979323846;
-constexpr int sampleCount = 4096;  // calibration sample per layer
 const float pan[3] = {.3f, .45f, .25f};          // panchromatic layer weights (1.0 catalogue.PAN)
 const float luma[3] = {.2126f, .7152f, .0722f};
 
-struct Shape { float x, y, z, diameter, thickness, area, volume, sensitivity; bool tabular; };
+struct Shape { float x, y, z, diameter, thickness, area, volume, sensitivity, weight; bool tabular; };
 
-// Geometry of crystal k of a cell, from its own key: independent of exposure and of the region.
-Shape shape(const CrystalLayer& l, uint64_t ck, double cx, double cy, double cz) {
-    Shape s;
-    s.x = float(cx + uniform(ck, 0));
-    s.y = float(cy + uniform(ck, 1));
-    s.z = float(cz + uniform(ck, 2));
-    s.diameter = float(std::clamp(l.diameter * std::exp(l.spread * normal(ck, 2)), .2, 2.));
-    s.tabular = uniform(ck, 6) < l.tabular;
+// Relative sensitivity of gold latent class r: its rate over the middle rate, to the power of the
+// layer's calibrated spread exponent.
+double classSensitivity(const CrystalLayer& l, int r) {
+    double middle = std::sqrt(double(gold::classRate(0)) * gold::classRate(gold::classes - 1));
+    return std::pow(gold::classRate(r) / middle, l.sensitivity);
+}
+
+// Geometry from a diameter normal deviate, shape class and sensitivity class.
+Shape make(const CrystalLayer& l, double zd, bool tabular, int cls) {
+    Shape s{};
+    s.weight = 1;
+    s.diameter = float(std::clamp(l.diameter * std::exp(l.spread * zd), .2, 2.));
+    s.tabular = tabular;
     s.area = float(pi / 4 * s.diameter * s.diameter);  // projected area defines the ECD
     s.thickness = s.tabular ? s.diameter / l.aspect : float(s.diameter * std::sqrt(pi) / 2);
     s.volume = s.tabular ? s.area * s.thickness : s.thickness * s.thickness * s.thickness;
-    double sig = l.sensitivity;
-    s.sensitivity = float(std::exp(sig * normal(ck, 4) - sig * sig / 2));  // mean 1
+    s.sensitivity = float(classSensitivity(l, cls));
+    return s;
+}
+
+// Crystal k of a cell, from its own key: independent of exposure and of the region. Its sensitivity
+// class is drawn with probability proportional to the class's dye mass in the gold model.
+Shape shape(const CrystalLayer& l, uint64_t ck, double cx, double cy, double cz) {
+    double total = 0, u = uniform(ck, 8), acc = 0;
+    for (int r = 0; r < gold::classes; ++r) total += gold::classMass(r, l.dye);
+    int cls = gold::classes - 1;
+    for (int r = 0; r < gold::classes; ++r)
+        if (u < (acc += gold::classMass(r, l.dye) / total)) {
+            cls = r;
+            break;
+        }
+    Shape s = make(l, normal(ck, 2), uniform(ck, 6) < l.tabular, cls);
+    s.x = float(cx + uniform(ck, 0));
+    s.y = float(cy + uniform(ck, 1));
+    s.z = float(cz + uniform(ck, 2));
     return s;
 }
 
@@ -63,27 +84,45 @@ Develop develop(const CrystalStock& stock, const CrystalSettings& s) {
     return d;
 }
 
+// The crystal population as a weighted quadrature grid over (diameter deviate, shape class,
+// sensitivity class): expectations over it have no sampling error, unlike a random sample.
 std::vector<Shape> sample(const CrystalStock& stock, int layer) {
-    std::vector<Shape> v(sampleCount);
-    uint64_t k = key(key(stock.id, 0xca11b) , uint64_t(layer));
-    for (int i = 0; i < sampleCount; ++i) v[i] = shape(stock.layers[layer], key(k, uint64_t(i)), 0, 0, 0);
+    const CrystalLayer& l = stock.layers[layer];
+    constexpr int nodes = 64;
+    constexpr double range = 6, dz = 2 * range / nodes;
+    std::vector<Shape> v;
+    v.reserve(2 * nodes * gold::classes);
+    for (int t = 0; t < 2; ++t) {
+        double share = t ? l.tabular : 1 - l.tabular;
+        for (int r = 0; r < gold::classes; ++r) {
+            double mass = gold::classMass(r, l.dye);
+            if (share <= 0 || mass <= 0) continue;
+            for (int i = 0; i < nodes; ++i) {
+                double zd = -range + (i + .5) * dz;
+                Shape s = make(l, zd, t, r);
+                s.weight = float(share * mass * std::exp(-zd * zd / 2));
+                v.push_back(s);
+            }
+        }
+    }
     return v;
 }
 
 double meanVolume(const std::vector<Shape>& v) {
-    double sum = 0;
-    for (const Shape& s : v) sum += s.volume;
-    return sum / double(v.size());
+    double sum = 0, weight = 0;
+    for (const Shape& s : v) sum += s.weight * s.volume, weight += s.weight;
+    return sum / weight;
 }
 
 // Expected dye density at relative exposure h and development d, from the calibration sample.
 double expected(const CrystalLayer& l, const std::vector<Shape>& v, double photons, double h, const Develop& d) {
-    double sum = 0;
+    double sum = 0, volume = 0;
     for (const Shape& s : v) {
         double p = latentChance(h * photons * l.qe * s.area * s.sensitivity);
-        sum += s.volume * (d.pdev * p + d.fog * (1 - p));
+        sum += s.weight * s.volume * (d.pdev * p + d.fog * (1 - p));
+        volume += s.weight * s.volume;
     }
-    return l.yield * d.dev * l.fraction * (l.top - l.bottom) * sum / (meanVolume(v) * double(v.size()));
+    return l.yield * d.dev * l.fraction * (l.top - l.bottom) * sum / volume;
 }
 
 // Relative exposure of layer `layer` at a point (um, full-image coordinates).
@@ -104,6 +143,26 @@ struct Field {
         return a + (b - a) * ay;
     }
 };
+
+// Adds mass m (density x output pixel area) as a 2D Gaussian centred at (x, y) um, integrated exactly
+// over each output pixel with erf, truncated to the pixels within 3 sigma and renormalised so the
+// whole mass lands. Output pixel (i, j) covers [(gx + i) px, (gx + i + 1) px) in um.
+void splat(double* plane, double m, double x, double y, double sigma, double px, long gx, long gy, int ow, int oh,
+           std::vector<double>& wx, std::vector<double>& wy) {
+    const double root2 = sigma * std::sqrt(2.);
+    auto part = [&](long a, long b, double c) { return .5 * (std::erf(((b + 1) * px - c) / root2) - std::erf((a * px - c) / root2)); };
+    const long x0 = long(std::floor((x - 3 * sigma) / px)), x1 = long(std::floor((x + 3 * sigma) / px));
+    const long y0 = long(std::floor((y - 3 * sigma) / px)), y1 = long(std::floor((y + 3 * sigma) / px));
+    const long ax = std::max(x0, gx), bx = std::min(x1, gx + ow - 1), ay = std::max(y0, gy), by = std::min(y1, gy + oh - 1);
+    if (ax > bx || ay > by) return;
+    m /= part(x0, x1, x) * part(y0, y1, y);
+    wx.resize(size_t(bx - ax + 1));
+    wy.resize(size_t(by - ay + 1));
+    for (long i = ax; i <= bx; ++i) wx[i - ax] = part(i, i, x);
+    for (long j = ay; j <= by; ++j) wy[j - ay] = part(j, j, y);
+    for (long j = ay; j <= by; ++j)
+        for (long i = ax; i <= bx; ++i) plane[size_t(j - gy) * ow + (i - gx)] += m * wx[i - ax] * wy[j - ay];
+}
 
 // Develops every crystal whose dye cloud reaches the output grid and integrates the clouds into
 // per-layer dye density. Output pixel (i, j) covers [(gx + i) px, (gx + i + 1) px) in um.
@@ -144,24 +203,9 @@ void simulate(const CrystalStock& stock, const Develop& d, uint64_t seedKey, int
                         long ix = long(std::floor(s.x / px)) - gx, iy = long(std::floor(s.y / px)) - gy;
                         if (inspect && !inspect->developed.empty() && ix >= 0 && iy >= 0 && ix < ow && iy < oh)
                             inspect->developed[size_t(iy) * ow + ix] |= uint8_t(1u << L);
-                        // Gaussian dye cloud; its integral through depth is a 2D Gaussian of the same mass,
-                        // integrated exactly over each pixel with erf. Truncated at 3 sigma.
-                        double m = l.yield * s.volume * d.dev / (px * px);
-                        double sigma = d.sigma * s.diameter, root2 = sigma * std::sqrt(2.);
-                        long ax = std::max(long(std::floor((s.x - 3 * sigma) / px)), gx);
-                        long bx = std::min(long(std::floor((s.x + 3 * sigma) / px)), gx + ow - 1);
-                        long ay = std::max(long(std::floor((s.y - 3 * sigma) / px)), gy);
-                        long by = std::min(long(std::floor((s.y + 3 * sigma) / px)), gy + oh - 1);
-                        if (ax > bx || ay > by) continue;
-                        wx.resize(size_t(bx - ax + 1));
-                        wy.resize(size_t(by - ay + 1));
-                        for (long i = ax; i <= bx; ++i)
-                            wx[i - ax] = .5 * (std::erf(((i + 1) * px - s.x) / root2) - std::erf((i * px - s.x) / root2));
-                        for (long j = ay; j <= by; ++j)
-                            wy[j - ay] = .5 * (std::erf(((j + 1) * px - s.y) / root2) - std::erf((j * px - s.y) / root2));
-                        for (long j = ay; j <= by; ++j)
-                            for (long i = ax; i <= bx; ++i)
-                                plane[size_t(j - gy) * ow + (i - gx)] += m * wx[i - ax] * wy[j - ay];
+                        // Gaussian dye cloud; its integral through depth is a 2D Gaussian of the same mass.
+                        splat(plane, l.yield * s.volume * d.dev / (px * px), s.x, s.y, d.sigma * s.diameter, px, gx,
+                              gy, ow, oh, wx, wy);
                     }
                 }
     }
@@ -170,6 +214,76 @@ void simulate(const CrystalStock& stock, const Develop& d, uint64_t seedKey, int
 uint64_t seedKey(const CrystalStock& stock, uint32_t seed, int frame) {
     return key(key(stock.id, seed), uint64_t(uint32_t(frame)));
 }
+
+// Relative exposure per layer of the region plus margin, as gold::render: projection, reference unit,
+// ev and push speed, halation. `planes` must outlive the returned field.
+Field exposure(const CrystalStock& stock, const CrystalSettings& s, const Develop& d, int fullWidth, int fullHeight,
+               const CrystalRegion& r, const Image& linear, std::vector<std::vector<float>>& planes) {
+    const int bw = r.width + 2 * r.margin, bh = r.height + 2 * r.margin;
+    if (r.width <= 0 || r.height <= 0 || r.margin < 0 || r.scale < 1 || fullWidth <= 0 || fullHeight <= 0)
+        throw std::invalid_argument("Invalid crystal region");
+    if (linear.width != bw || linear.height != bh) throw std::invalid_argument("Input must cover the region plus margin");
+    const double pitch = s.gate * 1000 / std::max(fullWidth, fullHeight);
+    gold::Mat3 proj = gold::projection(s.kelvin);
+    float unit = float(std::pow(10., gold::reference) / .18 * std::exp2(s.ev + d.speed));
+    std::vector<float> e(size_t(bw) * bh * 3);
+    for (size_t p = 0; p < size_t(bw) * bh; ++p)
+        for (int k = 0; k < 3; ++k) {
+            const float* l = &linear.data[p * 3];
+            e[p * 3 + k] = (std::max(l[0], 0.f) * proj[0][k] + std::max(l[1], 0.f) * proj[1][k] +
+                            std::max(l[2], 0.f) * proj[2][k]) * unit;
+        }
+    if (s.halo) {
+        const float tint[3] = {.145f, .031f, .006f};
+        std::vector<float> spread = e;
+        for (int k = 0; k < 3; ++k) gold::blur(spread, bw, bh, 3, k, 80 / pitch);
+        for (size_t i = 0; i < e.size(); ++i) e[i] += float(s.halo) * tint[i % 3] * spread[i];
+    }
+    const int layers = int(stock.layers.size());
+    planes.assign(layers, std::vector<float>(size_t(bw) * bh));
+    for (int L = 0; L < layers; ++L)
+        for (size_t p = 0; p < planes[L].size(); ++p)
+            planes[L][p] = stock.mono ? e[p * 3] * pan[0] + e[p * 3 + 1] * pan[1] + e[p * 3 + 2] * pan[2]
+                                      : e[p * 3 + stock.layers[L].dye];
+    Field field;
+    field.planes = &planes;
+    field.w = bw;
+    field.h = bh;
+    field.left = (r.x - r.margin) * pitch;
+    field.top = (r.y - r.margin) * pitch;
+    field.pitch = pitch;
+    return field;
+}
+
+// Scan: dye densities through the gold scanner and inversion. Mono silver is neutral: it is
+// carried as the dye mix that gold renders as grey at the grey exposure, then reduced to luma.
+Image scan(const CrystalStock& stock, const std::vector<double>& density, int ow, int oh) {
+    gold::Vec3 grey;
+    float g = float(std::pow(10., gold::reference));
+    gold::latent({g, g, g}, grey);
+    Image out(ow, oh);
+    const size_t n = size_t(ow) * oh;
+    for (size_t p = 0; p < n; ++p) {
+        gold::Vec3 dye{};
+        if (stock.mono)
+            for (int c = 0; c < 3; ++c) dye[c] = float(density[p] * grey[c] / stock.layers[0].grey);
+        else
+            for (size_t L = 0; L < stock.layers.size(); ++L) dye[stock.layers[L].dye] += float(density[L * n + p]);
+        gold::Vec3 v = gold::positive(dye);
+        if (stock.mono) v.fill(v[0] * luma[0] + v[1] * luma[1] + v[2] * luma[2]);
+        for (int c = 0; c < 3; ++c) out.data[p * 3 + c] = gold::encode(v[c]);
+    }
+    return out;
+}
+
+// Linear interpolation of a grain record at relative exposure h.
+double lookup(const std::vector<float>& t, double h) {
+    double x = std::clamp((std::log10(std::max(h, 1e-30)) - grainLogH0) / grainStep, 0., grainCount - 1.);
+    int i = std::min(int(x), grainCount - 2);
+    return t[i] + (t[i + 1] - t[i]) * (x - i);
+}
+
+bool nominal(const CrystalSettings& s) { return s.time == 100 && s.temp == 38 && s.push == 0; }
 }  // namespace
 
 void calibrate(CrystalStock& stock) {
@@ -198,6 +312,7 @@ void calibrate(CrystalStock& stock) {
                            expected(l, v, l.photons, grey / std::sqrt(10.), nominal);
             (slope > l.gamma ? slo : shi) = l.sensitivity;
         }
+        grainRecord(stock, L, CrystalSettings{}, l.mean, l.power, l.sigma);
     }
 }
 
@@ -211,9 +326,15 @@ CrystalStock colourStock() {
     gold::latent({g / r, g / r, g / r}, down);
     const float dmax[3] = {2.261068f, 2.0292f, 2.3188457f};  // sum of gold MASS per layer: gold's maximum
     const float depth[3] = {0, 4, 8};
+    // Fitted by tools/crystal_fit to gold's curves and 48 um RMS granularity 5 (docs/crystal.md).
+    const float diameter[3] = {.285f, .285f, .285f}, spread[3] = {.156f, .165f, .145f};
+    const float fraction[3] = {.369f, .346f, .365f};
     for (int c = 0; c < 3; ++c) {
         CrystalLayer l;
         l.dye = c;
+        l.diameter = diameter[c];
+        l.spread = spread[c];
+        l.fraction = fraction[c];
         l.bottom = depth[c];
         l.top = depth[c] + 3;
         l.grey = grey[c];
@@ -231,6 +352,7 @@ CrystalStock monoStock() {
     s.id = 0x100b;
     s.mono = true;
     CrystalLayer l;
+    l.dye = 1;  // sensitivity classes of the gold green layer
     l.bottom = 0;
     l.top = 5;
     l.grey = .93f;
@@ -250,45 +372,12 @@ int crystalMargin(const CrystalStock& stock, const CrystalSettings& s, int fullW
 
 Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t seed, int frame, int fullWidth,
                    int fullHeight, const CrystalRegion& r, const Image& linear, CrystalInspect* inspect) {
-    const int bw = r.width + 2 * r.margin, bh = r.height + 2 * r.margin;
-    if (r.width <= 0 || r.height <= 0 || r.margin < 0 || r.scale < 1 || fullWidth <= 0 || fullHeight <= 0)
-        throw std::invalid_argument("Invalid crystal region");
-    if (linear.width != bw || linear.height != bh) throw std::invalid_argument("Input must cover the region plus margin");
     const Develop d = develop(stock, s);
-    const double pitch = s.gate * 1000 / std::max(fullWidth, fullHeight), px = pitch / r.scale;
-
-    // Exposure per image pixel, as gold::render: projection, reference unit, ev and push speed, halation.
-    gold::Mat3 proj = gold::projection(s.kelvin);
-    float unit = float(std::pow(10., gold::reference) / .18 * std::exp2(s.ev + d.speed));
-    std::vector<float> e(size_t(bw) * bh * 3);
-    for (size_t p = 0; p < size_t(bw) * bh; ++p)
-        for (int k = 0; k < 3; ++k) {
-            const float* l = &linear.data[p * 3];
-            e[p * 3 + k] = (std::max(l[0], 0.f) * proj[0][k] + std::max(l[1], 0.f) * proj[1][k] +
-                            std::max(l[2], 0.f) * proj[2][k]) * unit;
-        }
-    if (s.halo) {
-        const float tint[3] = {.145f, .031f, .006f};
-        std::vector<float> spread = e;
-        for (int k = 0; k < 3; ++k) gold::blur(spread, bw, bh, 3, k, 80 / pitch);
-        for (size_t i = 0; i < e.size(); ++i) e[i] += float(s.halo) * tint[i % 3] * spread[i];
-    }
-    const int layers = int(stock.layers.size());
-    std::vector<std::vector<float>> planes(layers, std::vector<float>(size_t(bw) * bh));
-    for (int L = 0; L < layers; ++L)
-        for (size_t p = 0; p < planes[L].size(); ++p)
-            planes[L][p] = stock.mono ? e[p * 3] * pan[0] + e[p * 3 + 1] * pan[1] + e[p * 3 + 2] * pan[2]
-                                      : e[p * 3 + stock.layers[L].dye];
-    Field field;
-    field.planes = &planes;
-    field.w = bw;
-    field.h = bh;
-    field.left = (r.x - r.margin) * pitch;
-    field.top = (r.y - r.margin) * pitch;
-    field.pitch = pitch;
-
+    std::vector<std::vector<float>> planes;
+    const Field field = exposure(stock, s, d, fullWidth, fullHeight, r, linear, planes);
+    const double px = field.pitch / r.scale;
     const int ow = r.width * r.scale, oh = r.height * r.scale;
-    std::vector<double> density(size_t(layers) * ow * oh);
+    std::vector<double> density(stock.layers.size() * ow * oh);
     if (inspect) {
         inspect->crystals.clear();
         inspect->total = 0;
@@ -297,25 +386,79 @@ Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t
     simulate(stock, d, seedKey(stock, seed, frame), -1, field, long(r.x) * r.scale, long(r.y) * r.scale, px, ow, oh,
              density, inspect);
     if (inspect) inspect->density.assign(density.begin(), density.end());
+    return scan(stock, density, ow, oh);
+}
 
-    // Scan: dye densities through the gold scanner and inversion. Mono silver is neutral: it is
-    // carried as the dye mix that gold renders as grey at the grey exposure, then reduced to luma.
-    gold::Vec3 grey;
-    float g = float(std::pow(10., gold::reference));
-    gold::latent({g, g, g}, grey);
-    Image out(ow, oh);
-    const size_t n = size_t(ow) * oh;
-    for (size_t p = 0; p < n; ++p) {
-        gold::Vec3 dye{};
-        if (stock.mono)
-            for (int c = 0; c < 3; ++c) dye[c] = float(density[p] * grey[c] / stock.layers[0].grey);
-        else
-            for (int L = 0; L < layers; ++L) dye[stock.layers[L].dye] += float(density[L * n + p]);
-        gold::Vec3 v = gold::positive(dye);
-        if (stock.mono) v.fill(v[0] * luma[0] + v[1] * luma[1] + v[2] * luma[2]);
-        for (int c = 0; c < 3; ++c) out.data[p * 3 + c] = gold::encode(v[c]);
+void grainRecord(const CrystalStock& stock, int layer, const CrystalSettings& s, std::vector<float>& mean,
+                 std::vector<float>& power, std::vector<float>& sigma) {
+    const CrystalLayer& l = stock.layers.at(size_t(layer));
+    const Develop d = develop(stock, s);
+    const auto v = sample(stock, layer);
+    double weight = 0;
+    for (const Shape& c : v) weight += c.weight;
+    // Developed crystals form a marked Poisson process, so (Campbell) the dye density has mean
+    // n E[P m] and noise power spectrum n E[P m^2 exp(-4 pi^2 sigma^2 f^2)]: n crystals per um^2,
+    // P development chance, m dye mass (density um^2), sigma the cloud of each crystal.
+    const double perArea = l.fraction / meanVolume(v) * (l.top - l.bottom);
+    mean.assign(grainCount, 0);
+    power.assign(grainCount, 0);
+    sigma.assign(grainCount, 0);
+    for (int i = 0; i < grainCount; ++i) {
+        const double h = std::pow(10., grainLogH0 + i * grainStep);
+        double m = 0, w = 0, inverse = 0;
+        for (const Shape& c : v) {
+            double p = latentChance(h * l.photons * l.qe * c.area * c.sensitivity);
+            double chance = d.pdev * p + d.fog * (1 - p), mass = l.yield * c.volume * d.dev;
+            double u = c.weight * chance * mass * mass, cloud = d.sigma * c.diameter;
+            m += c.weight * chance * mass;
+            w += u;
+            inverse += u / (cloud * cloud);
+        }
+        mean[i] = float(perArea * m / weight);
+        power[i] = float(perArea * w / weight);
+        // One Gaussian for the mixture of cloud sizes: the one with the same point variance.
+        sigma[i] = float(std::sqrt(w / inverse));
     }
-    return out;
+}
+
+Image renderStatistical(const CrystalStock& stock, const CrystalSettings& s, uint32_t seed, int frame, int fullWidth,
+                        int fullHeight, const CrystalRegion& r, const Image& linear, std::vector<float>* out) {
+    const Develop d = develop(stock, s);
+    std::vector<std::vector<float>> planes;
+    const Field field = exposure(stock, s, d, fullWidth, fullHeight, r, linear, planes);
+    const double px = field.pitch / r.scale;
+    const int ow = r.width * r.scale, oh = r.height * r.scale;
+    const long gx = long(r.x) * r.scale, gy = long(r.y) * r.scale;
+    const size_t n = size_t(ow) * oh;
+    const uint64_t noiseKey = key(seedKey(stock, seed, frame), 0x57a7);
+    std::vector<double> density(stock.layers.size() * n);
+    std::vector<float> mean, power, sigma;
+    std::vector<double> wx, wy;
+    for (int L = 0; L < int(stock.layers.size()); ++L) {
+        const CrystalLayer& l = stock.layers[L];
+        if (l.mean.size() != size_t(grainCount)) throw std::logic_error("Crystal stock is not calibrated");
+        if (nominal(s)) mean = l.mean, power = l.power, sigma = l.sigma;
+        else grainRecord(stock, L, s, mean, power, sigma);
+        double* plane = &density[size_t(L) * n];
+        for (int j = 0; j < oh; ++j)
+            for (int i = 0; i < ow; ++i)
+                plane[size_t(j) * ow + i] = lookup(mean, field.at(L, (gx + i + .5) * px, (gy + j + .5) * px));
+        // Noise: every pixel of the output grid emits one Gaussian of the record's sigma at a hashed
+        // position inside it, with a normal amplitude of variance power / px^2. This is the crystal
+        // engine's process with one cloud per pixel: the same power at zero frequency, and the same
+        // spectrum and pixel variance for a single cloud size. Hashed by global pixel, so regions agree.
+        const int reach = int(std::ceil(3 * *std::max_element(sigma.begin(), sigma.end()) / px)) + 1;
+        const uint64_t layerKey = key(noiseKey, uint64_t(L));
+        for (long j = gy - reach; j < gy + oh + reach; ++j)
+            for (long i = gx - reach; i < gx + ow + reach; ++i) {
+                uint64_t k = key(layerKey, (uint64_t(uint32_t(j)) << 32) | uint32_t(i));
+                double x = (i + uniform(k, 2)) * px, y = (j + uniform(k, 3)) * px, h = field.at(L, x, y);
+                double amp = std::sqrt(std::max(lookup(power, h), 0.)) / px * normal(k, 0);
+                splat(plane, amp, x, y, lookup(sigma, h), px, gx, gy, ow, oh, wx, wy);
+            }
+    }
+    if (out) out->assign(density.begin(), density.end());
+    return scan(stock, density, ow, oh);
 }
 
 double expectedDensity(const CrystalStock& stock, int layer, double h, const CrystalSettings& s) {

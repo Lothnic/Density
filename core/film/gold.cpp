@@ -10,7 +10,7 @@ const float unit = float(std::pow(10., reference) / .18);
 const Vec3 base = {.21f, .55f, .88f};
 
 namespace {
-constexpr int rates = 16;
+constexpr int rates = classes;
 // gold_physics.MASS: nonnegative least-squares dye contributions per sensitivity class (float32),
 // fitted in 1.0 to the Status M graph. Printed by tools/ref_gold.py --mass.
 constexpr float mass[rates][3] = {
@@ -191,6 +191,9 @@ PushPull pushPull(double stops) {
 }
 
 void latent(const Vec3& h, Vec3& mean, Vec3* var) { latentWith(tables(), h, mean, var); }
+
+float classRate(int r) { return tables().rate[r]; }
+float classMass(int r, int layer) { return mass[r][layer]; }
 
 Vec3 scanDensity(const Vec3& density) { return scanWith(tables(), density); }
 

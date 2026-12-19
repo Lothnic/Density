@@ -24,6 +24,11 @@ struct PushPull { double density, speed, grain; };
 PushPull pushPull(double stops);
 
 void latent(const Vec3& h, Vec3& mean, Vec3* var = nullptr);  // expected dye density (and variance)
+// The latent model's sensitivity classes: hits per unit relative exposure, and each class's dye
+// density per layer when fully developed (latent mean = sum of mass x P(at least four hits)).
+constexpr int classes = 16;
+float classRate(int r);
+float classMass(int r, int layer);
 Vec3 scanDensity(const Vec3& density);
 Vec3 positive(const Vec3& density);  // linear RGB with the soft shoulder
 float encode(float v);

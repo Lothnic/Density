@@ -10,7 +10,7 @@
 
 // One sensitised layer. Depths are heights above the film base in um (light arrives from the top).
 struct CrystalLayer {
-    int dye = 0;               // gold layer index: 0 red-sensitive/cyan, 1 green/magenta, 2 blue/yellow
+    int dye = 0;               // gold layer index: 0 red-sensitive/cyan, 1 green/magenta, 2 blue/yellow (also its sensitivity classes)
     float bottom = 0, top = 3; // um; whole micrometres (cells are 1 um^3)
     float fraction = .15f;     // silver halide volume fraction
     float diameter = .7f;      // median equivalent circular diameter, um (lognormal, clamped .2-2)
@@ -22,11 +22,18 @@ struct CrystalLayer {
     // and the density with every crystal developed.
     float grey = .9f, gamma = .6f, dmax = 2.2f;
     float base = .2f;          // diffuse density of the unexposed base under this layer's dye
-    // Set by calibrate(): lognormal sigma of each crystal's relative quantum efficiency (sensitivity
-    // specks; it sets the latitude), photons per um^2 at relative exposure 1, and dye density per um^3
-    // of developed silver per um^2.
+    // Set by calibrate(): the exponent applied to the gold latent model's sensitivity-class rates (the
+    // spread of the fast/medium/slow blend; it sets the latitude, 1 is gold's own), photons per um^2 at
+    // relative exposure 1, and dye density per um^3 of developed silver per um^2.
     double sensitivity = 0, photons = 0, yield = 0;
+    // Set by calibrate(): the full-frame statistical grain record at nominal development, at log10
+    // exposure grainLogH0 + i * grainStep. `mean`: expected dye density (fog included). `power`: noise
+    // power at zero frequency, density^2 um^2 (48 um RMS granularity x 1000 = 1000 sqrt(power / (pi 24^2))).
+    // `sigma`: um, the Gaussian whose spectrum best fits the dye clouds' noise power spectrum.
+    std::vector<float> mean, power, sigma;
 };
+constexpr double grainLogH0 = -6, grainStep = .05;
+constexpr int grainCount = 181;
 
 struct CrystalStock {
     uint32_t id = 1;                 // hashed with the seed: different stocks draw different crystals
@@ -79,6 +86,17 @@ int crystalMargin(const CrystalStock& stock, const CrystalSettings& s, int fullW
 Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t seed, int frame,
                    int fullWidth, int fullHeight, const CrystalRegion& r, const Image& linear,
                    CrystalInspect* inspect = nullptr);
+
+// Full-frame statistical model with the same exposure and scan: each layer's dye density is its expected
+// density plus Gaussian noise with the layer's grain record (power, Gaussian spectrum of `sigma`), drawn
+// per output pixel from a position hash, so regions agree. Same region convention as renderRegion;
+// `density` (optional) receives layers x outHeight x outWidth dye density.
+Image renderStatistical(const CrystalStock& stock, const CrystalSettings& s, uint32_t seed, int frame,
+                        int fullWidth, int fullHeight, const CrystalRegion& r, const Image& linear,
+                        std::vector<float>* density = nullptr);
+// The grain record of one layer at settings s (calibrate() stores it for nominal development).
+void grainRecord(const CrystalStock& stock, int layer, const CrystalSettings& s, std::vector<float>& mean,
+                 std::vector<float>& power, std::vector<float>& sigma);
 
 // Datasheet-style measurements on a uniformly exposed patch of one layer.
 // Expected (not sampled) dye density at relative exposure h, from the calibration sample.
