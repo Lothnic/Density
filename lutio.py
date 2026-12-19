@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from PIL import Image
+from portable import tool
 
 MAX_BYTES = 32 * 1024 * 1024
 _HALD = {'.png': 'PNG', '.tif': 'TIFF', '.tiff': 'TIFF'}
@@ -80,7 +81,7 @@ def _decode16(data, fmt, side):
     with TemporaryDirectory() as tmp:
         src = Path(tmp) / ('table.' + fmt.lower())
         src.write_bytes(data)
-        cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-f', 'image2', '-pattern_type', 'none',
+        cmd = [tool('ffmpeg'), '-nostdin', '-v', 'error', '-f', 'image2', '-pattern_type', 'none',
                '-max_pixels', '262144', '-c:v', fmt.lower(), '-i', str(src),
                '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba64be', 'pipe:1']
         try:

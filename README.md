@@ -71,6 +71,10 @@ A matching Linux system can use bin/liblumencore.so directly. To rebuild, instal
 
 For a CPU-only build use LUMEN_VULKAN=OFF sh build.sh. Override the runtime path with LUMEN_BACKEND=auto, cpu, vulkan or python. Explicit Vulkan permits a software driver for verification. The Python path approximates halation with a glow and physical grain with variance-shaped procedural grain. Windows and macOS have no packaged binaries and have not been tested.
 
+## Windows and macOS
+
+Windows: install Python 3.10+ and the requirements, then double-click run.bat or run it from a terminal (set PYTHON to choose an interpreter). Put ffmpeg.exe and ffprobe.exe on PATH or in bin/. User profiles live under %LOCALAPPDATA%\LumenDesk (macOS: ~/Library/Application Support/LumenDesk). To cross-compile the CPU kernel from Linux, install MinGW-w64 once with sudo apt install mingw-w64, then run sh build_windows.sh; it writes bin/lumencore.dll. The loader tries liblumencore.so, liblumencore.dylib and lumencore.dll in build/ and bin/, and uses the Python path when none loads.
+
 ## Scope
 
 The editor handles one source and one continuous trim. Its interchange is 8-bit SDR RGB. 16-bit and float greyscale stills are scaled to 8 bits on load. It does not develop camera RAW, preserve HDR, manage ICC or retain alpha and EXIF. Variable frame rate clips are resampled. There is no multitrack timeline. Opening media and fetching playback frames still use the UI thread. The preview renders at proxy dimensions, so grain size and samples can differ from the final export. The inspector uses photos up to 24 MP in native mode and 3 MP in Python mode at full resolution. Larger photos and videos use the labeled preview.

@@ -26,13 +26,13 @@ _failed=False
 def library():
     paths=[root/d/name for d in ('build','build/Release','bin') for name in
            ('liblumencore.so','liblumencore.dylib','lumencore.dll')]
-    path=next((p for p in paths if p.is_file()),None)
-    if not path:return None
-    try:
-        lib=ct.CDLL(str(path))
-    except OSError as ex:
-        warnings.warn(str(ex))
-        return None
+    lib=None
+    for path in (p for p in paths if p.is_file()):
+        try:
+            lib=ct.CDLL(str(path));break
+        except OSError as ex:  # wrong OS/arch build next to the right one: try the next candidate
+            warnings.warn(str(ex))
+    if not lib:return None
     lib.lumen_device.argtypes=[ct.c_int]
     lib.lumen_device.restype=ct.c_char_p
     lib.lumen_render.argtypes=[ct.c_void_p,ct.c_void_p,ct.c_int,ct.c_int,ct.c_void_p,
