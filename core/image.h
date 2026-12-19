@@ -8,6 +8,9 @@
 struct Image {
     int width = 0, height = 0;
     std::vector<float> data;  // width*height*3
+    // 1.0 engine.render `y`: display luma taken after warmth, clipped to [0,1], width*height.
+    // Bloom, halation and Python grain weight by it. Empty: those stages take it from their input.
+    std::vector<float> luma;
     Image() = default;
     Image(int w, int h) : width(w), height(h), data(size_t(w) * h * 3) {}
 };

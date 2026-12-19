@@ -281,6 +281,7 @@ Image FilmStage::apply(const Image& in,const Settings& s,const FrameInfo& f) con
     o.diffusion=float(s.number("Dye diffusion")/100);
     o.span=float(f.span);
     Image out(in.width,in.height);
+    out.luma=in.luma;
     const int longSide=max(f.fullWidth?f.fullWidth:in.width,f.fullHeight?f.fullHeight:in.height);
     render(in.data.data(),out.data.data(),in.width,in.height,lut.data(),edge,o,longSide,f.x,f.y);
     return out;
