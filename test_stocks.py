@@ -8,7 +8,7 @@ from engine import render,defaults,looks
 root=Path(stocks.__file__).parent
 if not os.environ.get('LUMEN_PRIVATE_ASSETS'):
     # Silver Halide derived material must stay out of the package.
-    assert stocks.private is None and stocks.builtin_keys==['GOLD_200']
+    assert stocks.private is None and stocks.builtin_keys[0]=='GOLD_200'
     for name in ['atlas','profiles.json','classic.py','physical.py','Control_inventory.csv','Film_matching.md','LumenDesk_Preview.png']:
         assert not (root/name).exists(),name
 rng=np.random.default_rng(18)

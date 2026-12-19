@@ -84,3 +84,7 @@ See Renderer.md for the model and accuracy limits.
 ## Built-in data
 
 Everything in this package is original or derived from public datasheets (see Physical.md). Earlier internal builds carried third-party stock tables, parameters and shader-derived code whose distribution rights were never cleared. Those were moved out of the source tree and are not shipped. For local research only, set LUMEN_PRIVATE_ASSETS to a folder containing private_stocks.py and its tables to add them as extra stocks. Never package that folder. package.sh copies an explicit allowlist.
+
+## Built-in catalogue (Experimental)
+
+The physical built-in is now listed as Harvest 200. Its stock_id stays GOLD_200, and the old preset name "Kodak Gold 200" still works in batch and scripts. Seven original stocks are parameter sets for the same negative and scanner model (catalogue.py), baked to 33³ cubes: Sitter 160 (portrait negative), Lamplight 500T (tungsten night, strong red halation), Clearwater 100 (daylight slide), Silverpoint 100 (fine-grain B&W), Monolith 250 (high-contrast monochrome cine), Attic 400 (warm expired negative) and Homereel 50 (Super 8 reversal). They are virtual looks, not measurements of any commercial film. Run `python catalogue.py` to bake missing cubes. They work in Instant; Physical remains Harvest 200 only.

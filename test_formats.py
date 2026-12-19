@@ -61,13 +61,14 @@ from PyQt5.QtWidgets import QApplication,QComboBox,QStyleOptionViewItem
 import stocks,profile_dialog
 app=QApplication([])
 assert key3 in stocks.profiles
-combo=QComboBox();combo.addItems(['Clean',stocks.label(stocks.profiles[key3]),'Kodak Gold 200'])
+combo=QComboBox();gold=stocks.label(stocks.profiles['GOLD_200'])
+combo.addItems(['Clean',stocks.label(stocks.profiles[key3]),gold])
 combo.insertSeparator(1)
 dl=profile_dialog.StatusDelegate(combo);combo.view().setItemDelegate(dl)
 texts=[]
 for i in range(combo.count()):
     o=QStyleOptionViewItem();dl.initStyleOption(o,combo.model().index(i,0));texts.append(o.text)
-assert texts==['Clean','','Custom · Look cal   ·   Calibrated','Kodak Gold 200   ·   Experimental'],texts
+assert texts==['Clean','','Custom · Look cal   ·   Calibrated',gold+'   ·   Experimental'],texts
 assert combo.itemText(2)=='Custom · Look cal'
 dl.sizeHint(QStyleOptionViewItem(),combo.model().index(1,0))  # base separator delegate must still be alive
 dlg=profile_dialog.ProfileDialog(None,tmp/'cal.lstock')

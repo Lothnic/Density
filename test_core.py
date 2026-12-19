@@ -24,7 +24,7 @@ def frame(backend, x, p, index=0, tile=512):
 def check_luts(backend):
     x = np.random.default_rng(9).random((19, 37, 3), dtype=np.float32)
     x[0, :8] = list(product((0, 1), repeat=3))
-    assert stocks.builtin_keys == ['GOLD_200'] or stocks.private
+    assert stocks.builtin_keys[0] == 'GOLD_200' or stocks.private
     peak = 0.
     for index, key in enumerate(stocks.builtin_keys, 1):
         p = defaults | dict(Stock=index, Camera=0)
