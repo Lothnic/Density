@@ -1,0 +1,33 @@
+{
+ "frame": 0,
+ "height": 96,
+ "seed": 3481,
+ "settings": {
+  "Aqua Hue": -60,
+  "Aqua Lightness": -100,
+  "Aqua Saturation": -100,
+  "Blue Hue": 60,
+  "Blue Lightness": 100,
+  "Blue Saturation": 100,
+  "Green Hue": 60,
+  "Green Lightness": 100,
+  "Green Saturation": 100,
+  "Magenta Hue": 60,
+  "Magenta Lightness": 100,
+  "Magenta Saturation": 100,
+  "Orange Hue": 60,
+  "Orange Lightness": 100,
+  "Orange Saturation": 100,
+  "Purple Hue": -60,
+  "Purple Lightness": -100,
+  "Purple Saturation": -100,
+  "Red Hue": -60,
+  "Red Lightness": -100,
+  "Red Saturation": -100,
+  "Yellow Hue": -60,
+  "Yellow Lightness": -100,
+  "Yellow Saturation": -100
+ },
+ "stage": "hsl",
+ "width": 128
+}
