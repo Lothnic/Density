@@ -97,7 +97,7 @@ struct Plan {
         p.seed=o.seed;p.frame=o.frame;p.edge=edge;p.mixStock=o.intensity;
         if(edge)tables.assign(lut,lut+3*edge*edge*edge);
         if(!o.halo && !o.amount){push(p,8);return;}
-        p.layers=3;push(p,0);
+        p.layers=3;p.threshold=o.threshold;p.clip=o.clip;push(p,0);
         if(o.halo){
             // radius is micrometres on film. Gate width sets the pixel pitch.
             double rad=max(.5,double(o.radius)/1000.*longSide/o.gate);
@@ -105,7 +105,9 @@ struct Plan {
                 border=max(border,gaussian(p,scale*rad));
                 spread(p,4,float(gain));
             }
-            p.red=o.halo*o.red;p.green=o.halo*o.green;p.blue=o.halo*o.blue;
+            // Secondary multiple-reflection halo, six times wider. Backing scales all halation.
+            if(o.broad>0){border=max(border,gaussian(p,6*rad));spread(p,4,o.broad);}
+            p.red=o.halo*o.red*o.keep;p.green=o.halo*o.green*o.keep;p.blue=o.halo*o.blue*o.keep;
             push(p,3);
         }
         p.layers=o.layers;p.amount=o.amount*o.coefficient;p.chroma=o.chroma;
@@ -146,10 +148,10 @@ const char* lumen_render(const float* src,float* dst,int w,int h,const float* lu
         if(!settings || !src || !dst || w<=0 || h<=0 || edge<0 || edge>65 || edge==1 ||
            (edge && !lut))throw invalid_argument("Invalid frame or LUT");
         const auto o=*settings;
-        for(float v:{o.intensity,o.amount,o.chroma,o.iso,o.size,o.coefficient,o.radius,o.halo,o.red,o.green,o.blue,o.gate})
+        for(float v:{o.intensity,o.amount,o.chroma,o.iso,o.size,o.coefficient,o.radius,o.halo,o.red,o.green,o.blue,o.gate,o.threshold,o.clip,o.keep,o.broad})
             if(!isfinite(v) || v<0 || v>65536)throw invalid_argument("Invalid numeric parameter");
         if(o.gate<1 || o.gate>100 || o.size>10 || o.iso<1 || o.radius>1000 || o.chroma>1 || o.intensity>1 ||
-           o.halo>1 || o.amount>4 || o.coefficient>10 || w>1000000 || h>1000000)
+           o.halo>1 || o.threshold>.95f || o.clip>3 || o.keep>1 || o.broad>1 || o.amount>4 || o.coefficient>10 || w>1000000 || h>1000000)
             throw invalid_argument("Render parameter outside range");
         if((o.layers!=1 && o.layers!=3) || o.tile<16 || o.tile>1024 || o.iso<=0 ||
            (o.intensity && !edge) || (o.backend!=1 && o.backend!=2))

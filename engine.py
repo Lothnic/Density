@@ -1,6 +1,7 @@
 """Desktop film renderer. Inputs and outputs are display-referred RGB."""
 import numpy as np
 import gold_physics
+import halation
 import stocks,lab,filmcore,hsl,curves,straylight,frames
 from PIL import Image,ImageFilter,ImageDraw
 
@@ -12,6 +13,7 @@ controls={
 'Emulsion': [('Grain',0,100),('Size',1,10),('Chroma',0,100),('Seed',0,9999),('Grain ISO',0,64),('Dust',0,100),('Analogize',0,200),('Push',0,16),('Flash',0,100)],
 'Motion': [('Flicker',0,100),('Weave',0,100),('Jitter',0,100),('Breathing',0,100)]}
 controls.update(HSL=hsl.controls,Curves=curves.controls,Stray=straylight.controls,Frames=frames.controls)
+controls.update(Halo=halation.controls,Develop=halation.develop)
 defaults={k:lo if lo>0 else 0 for group in controls.values() for k,lo,hi in group}
 defaults.update(lab.initial,Mix=100,**straylight.initial)
 limits={k:(lo,hi) for group in controls.values() for k,lo,hi in group}
@@ -81,13 +83,17 @@ def render(im,p,frame=0):
     if p['Bloom'] or (not native and p['Halation']):
         scale=max(1,max(w,h)/800)
         sm=to_image(x*np.clip((y-.64)/.36,0,1)).resize((max(1,int(w/scale)),max(1,int(h/scale))))
-        def glow(rad):
+        t,boost,keep,broad=halation.options(p)
+        # Own halation source only when threshold or clip boost change it. Taken before bloom.
+        hs=to_image(x*halation.source_mask(y,p)/(1+boost)).resize(sm.size) if t or boost else sm
+        def glow(rad,sm=sm):
             return np.asarray(sm.filter(ImageFilter.GaussianBlur(max(.6,rad*max(sm.size)/800))).resize((w,h)),dtype='f')/255
         if p['Bloom']: x+=glow(15)*p['Bloom']*.009
         if not native and p['Halation']:
             # Radius in micrometres on film; glow() takes 1/800ths of the long side.
             rad=r.get('halation_radius',80)/1000/gate*800*1.5
-            x+=np.maximum(0,glow(rad)-glow(1))*np.array(r.get('halation_rgb',[1,.35,.12]),dtype='f')*p['Halation']*.024
+            spread=glow(rad,hs)+broad*glow(rad*halation.BROAD,hs) if broad else glow(rad,hs)
+            x+=np.maximum(0,spread-glow(1,hs))*(1+boost)*np.array(r.get('halation_rgb',[1,.35,.12]),dtype='f')*p['Halation']*.024*keep
     if p['Vignette']:
         radius=np.linspace(-1,1,h,dtype='f')[:,None]**2+np.linspace(-1,1,w,dtype='f')**2
         x*=(1-radius[:,:,None]**1.5*.0029*p['Vignette'])
@@ -97,7 +103,7 @@ def render(im,p,frame=0):
     if p['Grain ISO']:
         r=r|dict(iso=50*p['Grain ISO'])
     if sim:
-        x=gold_physics.render(x,ev=ev,mix=p['Mix']/100,grain=p['Grain']/100,halo=p['Halation']/100,
+        x=gold_physics.render(x,ev=ev,mix=p['Mix']/100,grain=p['Grain']/100,halo=p['Halation']/100*halation.options(p)[2],push=p['Push pull'],
             seed=3481+p['Seed']+frame,gate=gate,kelvin=100*p['Illuminant'],
             time_pct=p['Dev time'],temp_c=p['Dev temp'],size=p['Size'],discrete=p['Discrete sites'])
     elif native:

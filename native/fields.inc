@@ -5,3 +5,4 @@ int radius,weights,source,target;
 int lut,edge,curve,normal;
 float mixStock,amount,chroma,polarity;
 float red,green,blue,gain;
+float threshold,clip;

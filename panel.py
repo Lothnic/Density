@@ -103,6 +103,7 @@ def build(d,body):
     g=group(l,'gold')
     label(g,'GOLD 200   /   NEGATIVE AND SCAN')
     slider(g,'Illuminant','Light (K)');slider(g,'Dev time','Dev time (%)');slider(g,'Dev temp','Dev temp (°C)')
+    slider(g,'Push pull','Push/pull (stops)')
     box(g,'Discrete sites',['Grain · fast variance','Grain · count developed sites'])
     info=label(g,'Simulated lighting and development. Start at 6500 K, 100% and 38 °C. Use Direct output to inspect the scan.','info')
     info.setWordWrap(True)
@@ -153,6 +154,8 @@ def build(d,body):
             label(l,'FRAME')
             frames.build(d,l,slider,box)
         if name=='Optics':
+            label(l,'HALATION')
+            for k,_,_ in controls['Halo']:slider(l,k,{'Halation threshold':'Threshold','AH backing':'Backing'}.get(k))
             label(l,'STRAY LIGHT')
             for k,_,_ in controls['Stray']:slider(l,k)
         l.addStretch()
@@ -173,6 +176,7 @@ def refresh(d):
         elif k=='Exposure':txt=f"{p[k]/10:+.1f}"
         elif k=='Push':txt=f"{p[k]/4:.2f}"
         elif k=='Mix':txt=str(p[k])+'%'
+        elif k=='Push pull':txt=f"{p[k]:+d}" if p[k] else '0'
         else:txt=str(p[k])
         num.setText(txt)
     frames.refresh(d)

@@ -54,6 +54,11 @@ def development(time_pct=100,temp_c=38):
     """First-order effective development rate relative to 100%, 38 C."""
     if not (1<=time_pct<=300 and 0<=temp_c<=60):raise ValueError('Invalid development settings')
     return -np.expm1(-2*time_pct/100*2**((temp_c-38)/10))/-np.expm1(-2.)
+def push_pull(stops):
+    """Push (+) or pull (-) processing, -2..+3 stops: (density gain, speed gain in stops, grain factor).
+    Extended development raises contrast and density, recovers a little shadow speed and coarsens grain."""
+    if not -2<=stops<=3:raise ValueError('Push/pull must be between -2 and +3 stops')
+    return 1+.12*stops,.3*stops,2**(.25*stops)
 def latent(h,rng=None,sites=0):
     """Expected dye density plus its variance, or a random deviation with rng."""
     h=np.asarray(h,dtype='f')
@@ -108,12 +113,15 @@ def colour(linear,ev=0,kelvin=6500,gain=1.):
     h=(np.maximum(linear,0)@projection(kelvin))*np.float32((10**REFERENCE/.18)*2**ev)
     return encode(positive(latent(h)[0]*gain))
 def render(x,ev=0,mix=1,grain=0,halo=0,seed=0,gate=36,kelvin=6500,
-           time_pct=100,temp_c=38,size=4,discrete=False):
+           time_pct=100,temp_c=38,size=4,discrete=False,push=0):
     """sRGB image. Halation is added at exposure, granularity at dye formation."""
     linear=decode(x)
     base=encode(linear*2**ev) if ev else np.clip(x,0,1)
     if mix<=0:return base
     gain=np.float32(development(time_pct,temp_c))
+    if push:
+        dens,speed,coarse=push_pull(push)
+        gain*=np.float32(dens);ev+=speed;grain*=coarse
     h=(linear@projection(kelvin))*np.float32((10**REFERENCE/.18)*2**ev)
     height,width=x.shape[:2]
     pitch=gate*1000/max(width,height)

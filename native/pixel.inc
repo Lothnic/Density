@@ -57,8 +57,11 @@ void pixel(int i){
             float v=linearize(buf[j+c]);
             buf[j+c]=v;buf[3*N+j+c]=0.f;buf[4*N+j+c]=0.f;
             // Halation source: fourth power of linear light weights bright areas.
-            float v2=v*v;
+            // Threshold and clip boost are off by default, leaving the 0.4.0 source unchanged.
+            float s=p.threshold>0.f ? max(0.f,v-p.threshold)/(1.f-p.threshold) : v;
+            float v2=s*s;
             buf[N+j+c]=v2*v2;
+            if(p.clip>0.f){ float k=sat(5.f*v-4.f); buf[N+j+c]*=1.f+p.clip*k*k; }
         }
         return;
     }
