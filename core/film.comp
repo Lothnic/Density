@@ -1,0 +1,12 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x=128) in;
+layout(binding=0,std430) buffer Data { float buf[]; };
+layout(push_constant) uniform Params {
+#include "fields.inc"
+} p;
+#include "pixel.inc"
+void main(){
+    int i=int(gl_GlobalInvocationID.x);
+    if(i<p.w*p.h) pixel(i);
+}

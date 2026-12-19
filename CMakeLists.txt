@@ -1,0 +1,12 @@
+# Lumen Desk 2.0 (C++20). The 1.0 Python app and native/ stay beside it until the port completes.
+cmake_minimum_required(VERSION 3.20)
+project(lumendesk2 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+option(LUMEN_VULKAN "Build Vulkan compute" ON)
+enable_testing()
+add_subdirectory(core)
+add_subdirectory(tests)

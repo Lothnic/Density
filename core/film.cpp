@@ -1,0 +1,287 @@
+// Ported from 1.0 native/film.cpp. Kernel, Plan and tiling are unchanged; the ctypes entry
+// points are replaced by FilmStage, which builds Options from a Settings snapshot.
+#include "film.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+namespace {
+using namespace std;
+struct Kernel {
+    float* buf;
+    Params p;
+    static float mix(float a,float b,float t){return a+(b-a)*t;}
+#include "pixel.inc"
+};
+struct Plan {
+    vector<float> tables;
+    vector<Params> passes;
+    int border=0;
+    void push(Params p,int op){p.op=op;passes.push_back(p);}
+    int gaussian(Params& p,double sigma){
+        p.weights=int(tables.size());
+        // Follow sigma so wide halation tails are not cut off at export size.
+        p.radius=sigma<.30?0:min(512,int(ceil(3*sigma)));
+        double sum=1;
+        tables.push_back(1);
+        for(int k=1;k<=p.radius;k++){
+            double w=exp(-.5*k*k/(sigma*sigma));
+            tables.push_back(float(w));sum+=2*w;
+        }
+        for(int i=0;i<=p.radius;++i)tables[p.weights+i]/=float(sum);
+        return p.radius;
+    }
+    void spread(Params p,int target,float gain){
+        p.source=1;p.target=2;push(p,1);
+        p.source=2;p.target=target;p.gain=gain;push(p,2);
+    }
+    void emulsion(Params& p,const Options& opt,int longSide){
+        // Eight effective populations. Each has a distinct exposure threshold,
+        // independent Poisson occupancy and dye area. Film gate spans the selected gate width.
+        const double pitch=opt.gate*1000./longSide;
+        // span is the full-frame long side (export pixels). Proxies keep its crystals per film area.
+        const double proxy=opt.span>0?opt.span/longSide:1.;
+        const double size=pow(2.,(opt.size-4)*.25);
+        const double speed=opt.iso/200.;
+        // Pixel variance kept by a normalized cloud: continuous model and the discrete kernel below.
+        auto blurred=[](double s){return 1/(1+4*M_PI*s*s);};
+        auto kernel=[](double s){
+            if(s<.30)return 1.;
+            double sum=1,sq=1;
+            for(int k=1;k<=min(512,int(ceil(3*s)));k++){double w=exp(-.5*k*k/(s*s));sum+=2*w;sq+=2*w*w;}
+            return pow(sq/(sum*sum),2);
+        };
+        double radius[8],cloud[8],counts[8],weights[8],sensitivity[8],sum=0;
+        // Tonal grain response as offsets from 1, read by the develop pass at curve-11.
+        for(float t:{opt.shadows,opt.midtones,opt.highlights})tables.push_back(t-1.f);
+        for(int i=0;i<8;i++){
+            weights[i]=pow(5.,i/7.); sum+=weights[i];
+            radius[i]=(2.4*pow(1.32,i)*pow(speed,.32)*size)/pitch;
+            sensitivity[i]=(4./.18)*exp2((i-3.5)*1.15);
+        }
+        for(int i=0;i<8;i++){
+            weights[i]/=sum;
+            // Finite scanner aperture (at span resolution) prevents all variance disappearing.
+            double area=.045/(proxy*proxy)+radius[i]*radius[i];
+            counts[i]=max(.5,weights[i]*1750./(area*pow(speed,.28)));
+            // Dye diffusion widens clouds (softer, weaker). Crispness tightens them at equal RMS.
+            cloud[i]=min(12.,radius[i])*(1+opt.diffusion);
+            double crisp=cloud[i]/(1+opt.crisp);
+            double keep=sqrt(.09/(proxy*proxy)+crisp*crisp)/sqrt(.09/(proxy*proxy)+cloud[i]*cloud[i]);
+            cloud[i]=crisp;
+            // Proxies match the full frame's cloud variance after downscaling. Exactly 1 at full size.
+            // Full-frame point deposits stay uncorrelated, so their proxy needs no correction.
+            if(crisp*proxy>=.30)keep*=sqrt(crisp<.30?blurred(crisp):
+                blurred(crisp)/blurred(crisp*proxy)*kernel(crisp*proxy)/kernel(crisp));
+            tables.push_back(float(weights[i]/counts[i]*keep));
+        }
+        p.curve=int(tables.size());
+        for(int j=0;j<4096;j++){
+            double x=pow(j/4095.,2),slope=0;
+            for(int i=0;i<8;i++){
+                double u=x*sensitivity[i],e=exp(-u);
+                // Developable after four or more absorbed photons (Poisson hit model).
+                double capture=1-e*(1+u+.5*u*u+u*u*u/6);
+                double rate=counts[i]*(opt.reversal?1-capture:capture);
+                tables.push_back(float(max(0.,rate)));
+                slope+=weights[i]*log(2.)*e*pow(u,4)/6;
+            }
+            tables.push_back(float(1/max(.065,slope)));
+        }
+        p.normal=int(tables.size());
+        // Standard normal quantiles, solved by bisection on the normal CDF.
+        for(int i=0;i<4096;++i){
+            double u=(i+.5)/4096.,lo=-9,hi=9;
+            for(int it=0;it<60;++it){
+                double mid=.5*(lo+hi);
+                (.5*erfc(-mid/sqrt(2.))<u?lo:hi)=mid;
+            }
+            tables.push_back(float(.5*(lo+hi)));
+        }
+        int maxR=0;
+        for(int i=0;i<8;){
+            p.lo=i;
+            // Combine unresolved point deposits. Resolved clouds keep their own footprint.
+            if(cloud[i]<.30){
+                while(i<8 && cloud[i]<.30)++i;
+                p.radius=0;
+            } else {gaussian(p,cloud[i]);++i;}
+            p.hi=i;push(p,4);
+            if(p.radius)spread(p,3,1);
+            maxR=max(maxR,p.radius);
+        }
+        border+=maxR;
+    }
+    Plan(const Options& o,int longSide,const float* lut,int edge){
+        Params p{};
+        p.seed=o.seed;p.frame=o.frame;p.edge=edge;p.mixStock=o.intensity;
+        if(edge)tables.assign(lut,lut+3*edge*edge*edge);
+        if(!o.halo && !o.amount){push(p,8);return;}
+        p.layers=3;p.threshold=o.threshold;p.clip=o.clip;push(p,0);
+        if(o.halo){
+            // radius is micrometres on film. Gate width sets the pixel pitch.
+            double rad=max(.5,double(o.radius)/1000.*longSide/o.gate);
+            for(auto [scale,gain]:{pair{.5,.25},pair{1.,.45},pair{2.2,.3}}){
+                border=max(border,gaussian(p,scale*rad));
+                spread(p,4,float(gain));
+            }
+            // Secondary multiple-reflection halo, six times wider. Backing scales all halation.
+            if(o.broad>0){border=max(border,gaussian(p,6*rad));spread(p,4,o.broad);}
+            p.red=o.halo*o.red*o.keep;p.green=o.halo*o.green*o.keep;p.blue=o.halo*o.blue*o.keep;
+            push(p,3);
+        }
+        p.layers=o.layers;p.amount=o.amount*o.coefficient;p.chroma=o.chroma;
+        p.polarity=o.reversal?-1.f:1.f;
+        if(p.amount)emulsion(p,o,longSide);
+        push(p,7);
+    }
+};
+void cpu(float* buf,const vector<Params>& passes,int n){
+    #ifdef _OPENMP
+    int threads=min(omp_get_max_threads(),min(12,1+n/32000));
+    #pragma omp parallel num_threads(threads)
+    #endif
+    {
+        for(const auto& pass:passes){
+            Kernel k{buf,pass};
+            #ifdef _OPENMP
+            #pragma omp for schedule(static)
+            #endif
+            for(int i=0;i<n;i++) k.pixel(i);
+        }
+    }
+}
+void validate(const Options& o,int w,int h,int edge,const float* lut){
+    if(w<=0 || h<=0 || edge<0 || edge>65 || edge==1 || (edge && !lut))
+        throw invalid_argument("Invalid frame or LUT");
+    for(float v:{o.intensity,o.amount,o.chroma,o.iso,o.size,o.coefficient,o.radius,o.halo,o.red,o.green,o.blue,o.gate,
+                 o.threshold,o.clip,o.keep,o.broad,o.shadows,o.midtones,o.highlights,o.crisp,o.diffusion,o.span})
+        if(!isfinite(v) || v<0 || v>65536)throw invalid_argument("Invalid numeric parameter");
+    if(o.gate<1 || o.gate>300 || max({o.shadows,o.midtones,o.highlights,o.crisp,o.diffusion})>4 || o.size>10 || o.iso<1 || o.radius>1000 || o.chroma>1 || o.intensity>1 ||
+       o.halo>1 || o.threshold>.95f || o.clip>3 || o.keep>1 || o.broad>1 || o.amount>4 || o.coefficient>10 || w>1000000 || h>1000000)
+        throw invalid_argument("Render parameter outside range");
+    if((o.layers!=1 && o.layers!=3) || o.tile<16 || o.tile>1024 || o.iso<=0 ||
+       (o.intensity && !edge) || (o.backend!=1 && o.backend!=2))
+        throw invalid_argument("Invalid render settings");
+}
+// 1.0 lumen_render. longSide is the full image's long side; (ox,oy) the region offset in it.
+void render(const float* src,float* dst,int w,int h,const float* lut,int edge,const Options& o,int longSide,int ox,int oy){
+    validate(o,w,h,edge,lut);
+    Plan plan(o,longSide,lut,edge);
+    vector<float> buf;
+    for(int y=0;y<h;y+=o.tile)for(int x=0;x<w;x+=o.tile){
+        int tw=min(w-x,o.tile),th=min(h-y,o.tile);
+        int x0=max(0,x-plan.border),y0=max(0,y-plan.border);
+        int W=min(w,x+tw+plan.border)-x0,H=min(h,y+th+plan.border)-y0;
+        int rgb=W*H*3,off=rgb*(plan.passes.size()==1?1:5);
+        buf.resize(off+plan.tables.size());
+        copy(plan.tables.begin(),plan.tables.end(),buf.begin()+off);
+        for(int j=0;j<H;++j)
+            copy_n(src+3*(size_t(y0+j)*w+x0),W*3,buf.data()+3*j*W);
+        auto passes=plan.passes;
+        for(auto& p:passes){
+            p.w=W;p.h=H;p.x0=ox+x0;p.y0=oy+y0;
+            p.lut=off;p.weights+=off;p.curve+=off;p.normal+=off;
+        }
+        if(o.backend==1)cpu(buf.data(),passes,W*H);
+        else {
+#ifdef WITH_VULKAN
+            dispatch(buf.data(),int(buf.size()),off,rgb,passes);
+#else
+            throw runtime_error("Vulkan disabled in this build");
+#endif
+        }
+        for(int j=0;j<th;++j)
+            copy_n(buf.data()+3*((y-y0+j)*W+x-x0),3*tw,dst+3*(size_t(y+j)*w+x));
+    }
+}
+// .cube rows in file order (red fastest), which is the kernel's table layout.
+// ponytail: read per apply, no cache; cache by path when video export profiles it. Validation lives in 1.0 lutio.
+vector<float> readCube(const string& path,int& edge){
+    ifstream in(path);
+    if(!in)throw runtime_error("Cannot read film cube "+path);
+    vector<float> rows;
+    edge=0;
+    string line;
+    while(getline(in,line)){
+        line=line.substr(0,line.find('#'));
+        istringstream words(line);
+        string first;
+        if(!(words>>first))continue;
+        if(first=="LUT_3D_SIZE"){words>>edge;continue;}
+        if(isalpha(static_cast<unsigned char>(first[0])))continue;  // TITLE, DOMAIN_MIN/MAX
+        float g,b;
+        if(!(words>>g>>b))throw runtime_error("Bad row in "+path);
+        rows.insert(rows.end(),{stof(first),g,b});
+    }
+    if(edge<2 || edge>65 || rows.size()!=size_t(3)*edge*edge*edge)throw runtime_error("Bad film cube "+path);
+    return rows;
+}
+bool contains(string s,const char* word){
+    transform(s.begin(),s.end(),s.begin(),[](unsigned char c){return char(tolower(c));});
+    return s.find(word)!=string::npos;
+}
+}  // namespace
+
+std::string vulkanDevice(){
+#ifdef WITH_VULKAN
+    return deviceName(false);
+#else
+    throw std::runtime_error("Vulkan disabled in this build");
+#endif
+}
+
+Image FilmStage::apply(const Image& in,const Settings& s,const FrameInfo& f) const {
+    // engine.render: Renderer 1 (physical sim) and 2 (tube) bypass the native core.
+    const string cube=s.text("profile.cube");
+    const bool stock=!cube.empty() && s.number("Mix");
+    if(s.number("Renderer") || !(stock || s.number("Halation") || (s.number("Physical") && s.number("Grain"))))
+        return in;
+    const int gauge=s.integer("Gauge");
+    if(gauge<0 || gauge>=int(size(gates)))throw invalid_argument("Invalid Gauge");
+    // Field by field as filmcore.process; doubles narrow to float exactly where ctypes did.
+    Options o{};
+    o.seed=f.seed+uint(s.integer("Seed"));o.frame=uint(f.frame);o.tile=tile;
+    o.backend=backend==Backend::Vulkan?2:1;
+    o.layers=s.flag("profile.is_bw")?1:3;
+    const string category=s.text("profile.category");
+    o.reversal=contains(category,"positive") || contains(category,"reversal");
+    int edge=0;
+    vector<float> lut;
+    if(stock)lut=readCube(cube,edge);
+    o.intensity=stock?float(s.number("Mix")/100):0.f;
+    o.amount=s.number("Physical")?float(s.number("Grain")/32):0.f;
+    o.chroma=float(s.number("Chroma")/100);
+    const double iso=50*s.number("Grain ISO");
+    o.iso=float(iso?iso:s.number("profile.iso",200));
+    o.size=float(s.number("Size"));
+    o.coefficient=float(s.number("profile.grain_coeff",1));
+    o.radius=float(s.number("profile.halation_radius",80));
+    o.halo=float(s.number("Halation")/100);
+    o.red=float(s.number("profile.halation_red",1));
+    o.green=float(s.number("profile.halation_green",.35));
+    o.blue=float(s.number("profile.halation_blue",.12));
+    o.gate=float(gates[gauge]);
+    // halation.options
+    const double keep=1-s.number("AH backing")/100;
+    o.threshold=float(s.number("Halation threshold")/100);
+    o.clip=float(s.number("Clip boost")/100*3);
+    o.keep=float(keep);
+    o.broad=float(s.number("Broad halo")/100*.5*keep);
+    // grainctl.native
+    o.shadows=float(s.number("Grain shadows",100)/100);
+    o.midtones=float(s.number("Grain midtones",100)/100);
+    o.highlights=float(s.number("Grain highlights",100)/100);
+    o.crisp=float(s.number("Crispness")/100);
+    o.diffusion=float(s.number("Dye diffusion")/100);
+    o.span=float(f.span);
+    Image out(in.width,in.height);
+    const int longSide=max(f.fullWidth?f.fullWidth:in.width,f.fullHeight?f.fullHeight:in.height);
+    render(in.data.data(),out.data.data(),in.width,in.height,lut.data(),edge,o,longSide,f.x,f.y);
+    return out;
+}
