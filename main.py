@@ -1,5 +1,6 @@
 import os,sys,json,profile_dialog,engine,stocks,panel,filmcore,library,projects,keyframes,copy,colour,stills
 import vcodec
+import recipe_dialog
 from engine import limits
 from pathlib import Path
 from PyQt5.QtWidgets import *
@@ -72,6 +73,7 @@ class Desk(QWidget):
         btn(head,'Test chart',self.demo)
         btn(head,'Open media',self.choose,'Ctrl+O')
         btn(head,'Open edit',self.restore)
+        btn(head,'Recipes',lambda:recipe_dialog.browse(self))
         btn(head,'Save edit',self.save,'Ctrl+S')
         self.output=btn(head,'Export  ↗',self.export,'Ctrl+E');self.output.setObjectName('go')
         body=row(root);body.setSpacing(20)

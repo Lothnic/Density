@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 import filmcore,stocks
+import recipes
 from engine import defaults, limits, looks
 from media import Media
 import stills
@@ -33,6 +34,8 @@ video encoder. Output paths go to stdout and progress goes to stderr.""")
     grade.add_argument('--tube',action='store_true',help='simulate a colour tube camera with time-dependent target charge')
     grade.add_argument('--physical-gold',action='store_true',help='render the Gold 200 negative and scan simulation')
     grade.add_argument('--project', type=Path, metavar='FILE', help='read only the grade from a .lumen edit, ignoring its media and trim')
+    parser.add_argument('--recipe', metavar='NAME|FILE', help='apply a recipe (.lrecipe file or recipe name) on top of the grade')
+    parser.add_argument('--keep-exposure-wb', action='store_true', help='with --recipe, keep the grade exposure and white balance')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--physical', dest='physical', action='store_const', const=1, help='use physical grain')
     mode.add_argument('--classic', dest='physical', action='store_const', const=0, help='use classic grain')
@@ -64,6 +67,7 @@ def grade_for(args):
             raise ValueError(f'Unknown preset {name!r}. Run --list-presets to see available names.')
         settings = looks[name]
     p = defaults | settings
+    if args.recipe:p = recipes.apply(p, recipes.find(args.recipe), args.keep_exposure_wb)
     for key, value in p.items():
         if key not in defaults or type(value) != int or not limits[key][0] <= value <= limits[key][1]:
             raise ValueError(f'Invalid setting {key!r}')
@@ -110,6 +114,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.list_presets:
         print(*looks, sep='\n')
+        print(*(f"recipe: {r['name']}" for r in recipes.available()), sep='\n')
         return 0
     if not args.inputs or args.output is None:
         parser.error('Supply at least one input and an output folder with -o')

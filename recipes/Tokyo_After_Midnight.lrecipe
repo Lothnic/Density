@@ -1,0 +1,13 @@
+{
+  "format_version": 1,
+  "name": "Tokyo After Midnight",
+  "description": "Tungsten-balanced night look: cool cast under warm practicals, strong red halation, cyan shadows, pushed one stop, medium grain.",
+  "modules": {
+    "Stock": {"Stock": "GOLD_200", "Mix": 70},
+    "Light": {"Contrast": 18, "Shadows": 10, "Highlights": -8,
+              "Curve Red 64": -10, "Curve Green 64": 3, "Curve Blue 64": 8},
+    "Colour": {"Warmth": -38, "Tint": 6, "Saturation": 6},
+    "Texture": {"Grain": 40, "Size": 5, "Chroma": 25, "Physical": 1, "Push": 4, "Gauge": 0},
+    "Optics": {"Halation": 70, "Bloom": 14, "Vignette": 18}
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "format_version": 1,
+  "name": "Himalayan Documentary",
+  "description": "Super 16 documentary: natural colour, moderate grain and a subtle gate weave.",
+  "modules": {
+    "Stock": {"Stock": "GOLD_200", "Mix": 60},
+    "Light": {"Contrast": 6, "Highlights": -10},
+    "Colour": {"Vibrance": 4, "Saturation": -6},
+    "Texture": {"Grain": 38, "Size": 4, "Chroma": 15, "Physical": 1, "Weave": 14, "Gauge": 2},
+    "Optics": {"Halation": 10, "Vignette": 10}
+  }
+}

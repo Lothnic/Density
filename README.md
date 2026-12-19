@@ -61,6 +61,13 @@ Start from Clean and choose Film → Stock → Add film profile. Try Delta100_st
 
 Batch uses only the grade from the project. Clip ranges can be supplied separately via --start and --end in seconds. Each input starts with the same seed. Use sh batch.sh --help for options.
 
+## Recipes
+
+Recipes stores a full look or selected modules (Stock, Light, Colour, Texture, Optics, Frames, Expired, Diffuse, Prints, Tube) as .lrecipe JSON. The browser previews the current image with each recipe, flags missing stocks, and applies through undo. Tick Preserve exposure and white balance to keep Exposure, Temperature and Tint. A module a recipe lists replaces that whole module; other modules stay. Starters live in recipes/, saved recipes in ~/.local/share/LumenDesk/recipes (LUMEN_RECIPE_DIR overrides).
+
+    sh batch.sh -o out --recipe "Golden Summer" photo.jpg
+    sh batch.sh -o out --project edit.lumen --recipe my.lrecipe --keep-exposure-wb photo.jpg
+
 ## Build and verify
 
 A matching Linux system can use bin/liblumencore.so directly. To rebuild, install a C++20 compiler, CMake 3.18+, the Vulkan development files, Vulkan loader and glslangValidator. OpenMP is optional. The local build takes precedence over bin.
