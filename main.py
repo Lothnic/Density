@@ -1,4 +1,4 @@
-import os,sys,json,profile_dialog,engine,stocks,panel,filmcore,library,projects
+import os,sys,json,profile_dialog,engine,stocks,panel,filmcore,library,projects,keyframes,copy
 from engine import limits
 from pathlib import Path
 from PyQt5.QtWidgets import *
@@ -12,7 +12,7 @@ class Writer(QThread):
     update=pyqtSignal(int)
     def run(self):
         self.error=''
-        try:self.src.export(*self.args,encoder=self.encoder,progress=self.update.emit,cancel=self.isInterruptionRequested)
+        try:self.src.export(*self.args,encoder=self.encoder,keys=self.keys,progress=self.update.emit,cancel=self.isInterruptionRequested)
         except Exception as exc:self.error=str(exc)
 
 class Desk(QWidget):
@@ -37,6 +37,7 @@ class Desk(QWidget):
         self.seek_delay.timeout.connect(self.seek)
         QApplication.instance().aboutToQuit.connect(self.shutdown)
         self.p=defaults.copy()
+        self.kf={};self.keybuttons={}
         self.history=[]
         self.redos=[]
         self.timer=QTimer(self); self.timer.timeout.connect(self.tick)
@@ -83,7 +84,7 @@ class Desk(QWidget):
         self.stage.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Expanding)
         self.transport=QWidget();left.addWidget(self.transport);bar=QVBoxLayout(self.transport)
         r=row(bar);self.play=btn(r,'Play',self.toggle,'Space')
-        self.pos=QSlider(Qt.Horizontal);r.addWidget(self.pos);self.pos.sliderReleased.connect(self.seek);self.pos.actionTriggered.connect(self.step)
+        self.pos=keyframes.Scrubber(self);r.addWidget(self.pos);self.pos.sliderReleased.connect(self.seek);self.pos.actionTriggered.connect(self.step)
         self.pos.sliderPressed.connect(self.stop)
         self.clock=label(r,'0.00 s','info')
         self.pos.sliderMoved.connect(lambda ms:self.clock.setText(f'{ms/1000:.2f} s'))
@@ -141,7 +142,12 @@ class Desk(QWidget):
         self.sync()
     def adjust(self,k,v):
         if not self.sl[k][0].isSliderDown():self.remember()
+        if k in self.kf:keyframes.put(self.kf,k,self.raw_time,v)
         self.p[k]=v;self.sync()
+    def key_toggle(self,k):
+        keyframes.toggle(self.kf,k,self.raw_time,self.p[k]);self.sync()
+    def key_ease(self,k):
+        keyframes.cycle(self.kf,k,self.raw_time);self.sync()
     def sync(self):
         panel.refresh(self)
         if hasattr(self,'backend'):self.backend.setText(('Tube · CPU' if self.p['Renderer']==2 else 'Physical · CPU') if self.p['Renderer'] else filmcore.device())
@@ -187,6 +193,7 @@ class Desk(QWidget):
                     path=relinked=projects.relink(self,d['media'])
                     if not path:return
             src=Media(path)
+            kf=keyframes.clean(d.get('keyframes',{}))
             p=defaults|stocks.resolve(d)
             if set(p)!=set(defaults) or any(type(v)!=int or not limits[k][0]<=v<=limits[k][1] for k,v in p.items()):raise ValueError('Invalid edit settings')
             if p['Renderer']==1 and stocks.ids[p['Stock']]!='GOLD_200':raise ValueError('Physical mode requires Gold 200')
@@ -195,7 +202,7 @@ class Desk(QWidget):
             if src.photo:
                 raw=src.photo.copy();raw.thumbnail((1300,950))
             else:raw=next(src.frames(start,src.duration,1100))
-            self.src=src;self.raw=raw;self.p=p;self.history=[];self.redos=[]
+            self.src=src;self.raw=raw;self.p=p;self.kf=kf;self.history=[];self.redos=[]
             self.frame=0 if src.photo else round(start*float(src.fps))
             self.raw_time=start
             self.pixmap=None
@@ -212,6 +219,11 @@ class Desk(QWidget):
         self.delay.stop()
         if self.raw is None or self.seeking:return
         t=self.pos.value()/1000;self.clock.setText(f'{t:.2f} s')
+        # Keyframed settings follow the displayed frame's time, as in export.
+        now=0 if self.src.photo else self.raw_time
+        q=keyframes.evaluate(self.p,self.kf,now)
+        if q!=self.p:self.p=q;panel.refresh(self)
+        keyframes.refresh(self,now,not self.src.photo)
         if self.compare.isChecked() or self.p==defaults:
             self.preview.invalidate()
             self.display(to_qimage(self.raw))
@@ -301,7 +313,7 @@ class Desk(QWidget):
         if not path:return
         ext='.mp4' if not photo else '.jpg' if 'JPEG' in fmt else '.png'
         if not path.lower().endswith(('.png','.jpg','.jpeg') if photo else ('.mp4',)):path+=ext
-        self.worker=Writer();self.worker.encoder=self.encoder.currentData();self.worker.src=self.src;self.worker.args=(path,self.p.copy(),a,b)
+        self.worker=Writer();self.worker.encoder=self.encoder.currentData();self.worker.src=self.src;self.worker.keys=copy.deepcopy(self.kf);self.worker.args=(path,self.p.copy(),a,b)
         self.output.setEnabled(False);self.cancel.show();self.status.setText('Rendering…')
         self.worker.update.connect(lambda n:self.status.setText(f'Export   /   {n}%'))
         self.worker.finished.connect(self.done);self.worker.start()

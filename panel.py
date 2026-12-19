@@ -1,7 +1,7 @@
 from PyQt5.QtCore import Qt,QPointF,QRectF
 from PyQt5.QtGui import QColor,QPainter,QPen,QLinearGradient
 from PyQt5.QtWidgets import *
-import lab,stocks,curves,hsl,scopes,frames
+import lab,stocks,curves,hsl,scopes,frames,keyframes
 from inspector import inspect_grain
 from engine import controls,defaults,looks,limits
 import profile_dialog
@@ -66,7 +66,7 @@ def build(d,body):
         s.setMinimumHeight(24)
         num=label(h,'','num');num.setFixedWidth(56);num.setAlignment(Qt.AlignVCenter|Qt.AlignRight)
         s.sliderPressed.connect(d.remember);s.valueChanged.connect(lambda v:d.adjust(k,v))
-        d.sl[k]=(s,num)
+        d.sl[k]=(s,num);h.addWidget(keyframes.button(d,k))
     def group(l,key):
         w=QWidget();l.addWidget(w);g=QVBoxLayout(w);g.setContentsMargins(0,0,0,0);g.setSpacing(8);d.groups[key]=w;return g
     def tab(t,title):

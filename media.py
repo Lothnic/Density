@@ -7,6 +7,7 @@ from PIL import Image,ImageOps
 from engine import render
 from lutio import publish
 from portable import tool
+from keyframes import evaluate
 
 _VIDEO = {
     'x264': ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17'],
@@ -90,7 +91,7 @@ class Media:
             if proc.poll() is None:proc.kill()
             proc.stdout.close()
             proc.wait()
-    def _encode(self,tmp,p,start,end,codec,progress,cancel):
+    def _encode(self,tmp,p,start,end,codec,progress,cancel,keys=None):
         w,h=self.size
         cmd=[tool('ffmpeg'),'-loglevel','error','-nostdin','-f','rawvideo','-pix_fmt','rgb24',
              '-s',f'{w}x{h}','-r',str(self.fps),'-i','pipe:0','-ss',str(start),'-t',str(end-start),
@@ -104,7 +105,8 @@ class Media:
             with closing(self.frames(start,end)) as frames:
                 for n,im in enumerate(frames,1):
                     if cancel():return False
-                    rgb=(tube.read(im,p,1/float(self.fps)) if tube else render(im,p,round(start*float(self.fps))+n-1)).tobytes()
+                    q=evaluate(p,keys or {},start+(n-1)/float(self.fps))
+                    rgb=(tube.read(im,q,1/float(self.fps)) if tube else render(im,q,round(start*float(self.fps))+n-1)).tobytes()
                     try:
                         enc.stdin.write(rgb)
                     except BrokenPipeError as exc:
@@ -122,7 +124,7 @@ class Media:
             enc.wait()
             with suppress(BrokenPipeError):enc.stdin.close()
 
-    def export(self,path,p,start=0,end=None,progress=lambda v:None,cancel=lambda:False,encoder=None):
+    def export(self,path,p,start=0,end=None,progress=lambda v:None,cancel=lambda:False,encoder=None,keys=None):
         target=Path(path).resolve()
         if target.exists():raise ValueError('Choose a new output filename')
         self.last_encoder=None
@@ -131,7 +133,7 @@ class Media:
             tmp=Path(folder)/target.name
             codec=None
             if self.photo:
-                render(self.photo,p).save(tmp,quality=96)
+                render(self.photo,evaluate(p,keys or {},0)).save(tmp,quality=96)
             else:
                 end=self.duration if end is None else end
                 previous=-1
@@ -144,7 +146,7 @@ class Media:
                 for codec in candidates:
                     if cancel():return
                     try:
-                        if not self._encode(tmp,p,start,end,codec,report,cancel):return
+                        if not self._encode(tmp,p,start,end,codec,report,cancel,keys):return
                     except _EncoderError:
                         if cancel():return
                         if codec == candidates[-1]:raise

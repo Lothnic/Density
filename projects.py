@@ -1,5 +1,5 @@
 """Project files (.lumen v5), media relinking and autosave recovery snapshots."""
-import hashlib,json,os,tempfile,time
+import copy,hashlib,json,os,tempfile,time
 from pathlib import Path
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QFileDialog,QMessageBox
@@ -98,13 +98,13 @@ class Autosave:
         if seconds>0:self.timer.start(int(seconds*1000))
     def state(self):
         d=self.desk
-        return d.src and (d.src.path,d.p.copy(),[s.value() for s in d.bounds])
+        return d.src and (d.src.path,d.p.copy(),[s.value() for s in d.bounds],json.dumps(d.kf,sort_keys=True))
     def mark(self,dirty=False):self.clean=self.last=None if dirty else self.state()
     def dirty(self):
         s=self.state();return bool(s) and s!=self.clean
     def record(self,at):
         d=self.desk
-        return record(d.src.path,stocks.ids[d.p['Stock']],d.p.copy(),[s.value() for s in d.bounds],at)
+        return record(d.src.path,stocks.ids[d.p['Stock']],d.p.copy(),[s.value() for s in d.bounds],at)|dict(keyframes=copy.deepcopy(d.kf))
     def tick(self):
         s=self.state()
         if not s or s==self.clean or s==self.last:return
