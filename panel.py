@@ -37,18 +37,6 @@ class AgePad(QWidget):
 def build(d,body):
     panel=QWidget();panel.setFixedWidth(410);body.addWidget(panel)
     side=QVBoxLayout(panel);side.setContentsMargins(0,0,0,0);side.setSpacing(12)
-    panel.setStyleSheet("""
-    QTabWidget::pane {border:0;background:#1c2024}
-    QTabBar::tab{background:#22262a;color:#a6b0b8;font-size:13px;padding:11px 13px;border-bottom:2px solid #35393d}
-    QTabBar::tab:selected{color:#ffd199;border-bottom:2px solid #ffc272;background:#292b2c}
-    QTabBar::tab:hover{color:white}
-    QCheckBox{spacing:10px;padding:5px} QCheckBox::indicator{width:18px;height:18px;border:1px solid #888;border-radius:5px;background:#24282c}
-    QCheckBox::indicator:checked{background:#ffc272;border:2px solid #9c6530}
-    QLabel#head{color:#efb976;font:bold 12px 'DejaVu Sans';padding-top:9px}
-    QLabel#num{color:#efc48f;font:12px 'DejaVu Sans Mono'}
-    QPushButton{font-size:13px;padding:7px 9px}
-    QComboBox{font-size:13px;padding:8px}
-    """)
     d.sl={};d.boxes={};d.groups={}
     def row(l):
         h=QHBoxLayout();l.addLayout(h);return h
