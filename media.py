@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image,ImageOps
 from engine import render
 from lutio import publish
+from portable import tool
 
 _VIDEO = {
     'x264': ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17'],
@@ -16,7 +17,7 @@ _VIDEO = {
 def nvenc_available(size=(320, 180), fps=24):
     """Require a real H.264 packet. FFmpeg can list NVENC without a usable driver."""
     w, h = (d + d % 2 for d in size)
-    cmd = ['ffmpeg', '-v', 'error', '-nostdin', '-f', 'lavfi', '-i',
+    cmd = [tool('ffmpeg'), '-v', 'error', '-nostdin', '-f', 'lavfi', '-i',
            f'color=black:size={w}x{h}:rate={fps}', '-frames:v', '1',
            *_VIDEO['nvenc'], '-pix_fmt', 'yuv420p', '-f', 'h264', 'pipe:1']
     try:
@@ -65,7 +66,7 @@ class Media:
             self.size=self.photo.size
         except Image.UnidentifiedImageError:
             self.photo=None
-            d=json.loads(sp.check_output(['ffprobe','-v','error','-of','json','-show_streams','-show_format',self.path]))
+            d=json.loads(sp.check_output([tool('ffprobe'),'-v','error','-of','json','-show_streams','-show_format',self.path]))
             v=next(s for s in d['streams'] if s['codec_type']=='video' and not s.get('disposition',{}).get('attached_pic'))
             self.duration=float(v.get('duration') or d['format']['duration'])
             self.fps=Fraction(v['avg_frame_rate'] if v['avg_frame_rate']!='0/0' else v['r_frame_rate']).limit_denominator(1001)
@@ -77,7 +78,7 @@ class Media:
         w,h=self.size
         if width:
             f=min(1,width/max(w,h));w,h=max(1,round(w*f)),max(1,round(h*f))
-        cmd=['ffmpeg','-loglevel','error','-nostdin','-ss',str(start),'-i',self.path,'-t',str(end-start),'-map','0:V:0','-vf',f'fps={fps},scale={w}:{h}','-pix_fmt','rgb24','-f','rawvideo','pipe:1']
+        cmd=[tool('ffmpeg'),'-loglevel','error','-nostdin','-ss',str(start),'-i',self.path,'-t',str(end-start),'-map','0:V:0','-vf',f'fps={fps},scale={w}:{h}','-pix_fmt','rgb24','-f','rawvideo','pipe:1']
         proc=sp.Popen(cmd,stdout=sp.PIPE)
         try:
             while True:
@@ -91,7 +92,7 @@ class Media:
             proc.wait()
     def _encode(self,tmp,p,start,end,codec,progress,cancel):
         w,h=self.size
-        cmd=['ffmpeg','-loglevel','error','-nostdin','-f','rawvideo','-pix_fmt','rgb24',
+        cmd=[tool('ffmpeg'),'-loglevel','error','-nostdin','-f','rawvideo','-pix_fmt','rgb24',
              '-s',f'{w}x{h}','-r',str(self.fps),'-i','pipe:0','-ss',str(start),'-t',str(end-start),
              '-i',self.path,'-map','0:v','-map','1:a:0?','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2',
              *_VIDEO[codec],'-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',str(tmp)]

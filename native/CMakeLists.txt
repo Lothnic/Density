@@ -19,3 +19,6 @@ if(LUMEN_VULKAN)
   target_compile_definitions(lumencore PRIVATE WITH_VULKAN)
   target_link_libraries(lumencore PRIVATE Vulkan::Vulkan)
 endif()
+if(WIN32)
+  set_target_properties(lumencore PROPERTIES PREFIX "")  # lumencore.dll, as filmcore.py expects
+endif()

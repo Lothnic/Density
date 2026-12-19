@@ -3,10 +3,10 @@ from pathlib import Path
 import hashlib,json,os,warnings,base64
 import formats
 import numpy as np
+from portable import data_dir
 
 def location():
-    data=Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local/share')
-    return Path(os.environ.get('LUMEN_PROFILE_DIR') or data/'LumenDesk'/'films')
+    return Path(os.environ.get('LUMEN_PROFILE_DIR') or data_dir()/'LumenDesk'/'films')
 
 def meta(name,iso,kind,grain,source,edge,status='Experimental',reference='none'):
     n=edge
