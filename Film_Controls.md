@@ -42,6 +42,7 @@ Placement of related effects outside Film is provisional.
 - Light includes exposure, midtones, whites, blacks, contrast, shadows, highlights and master and RGB curves.
 - Color includes temperature, tint, vibrance, saturation, fade and eight HSL bands.
 - Texture includes classic and physical grain, grain scale, colour grain, dust, analogize, push, flash, gate weave, jitter, breathing, flicker, seed, grain ISO, a grain inspector and procedural gate, 35 mm, Super 8 and instant frames.
+- Film fps (Texture → Motion, 0 = off) quantises a clip to film exposures independent of the output rate. Each exposure is rendered once and held, and grain, flicker, gate weave, dust (living Dust life exposures) and scratches (fixed or drifting) follow the seed and exposure index, so seeking reproduces a frame.
 - Optics includes bloom, halation, vignette, acutance, vintage lens, edge burns and light leaks.
 
 Framing and stray light are original approximations. Film markings and neighboring film frames are omitted. Some effects use simplified CPU calculations. The age response, fog grids, lab correction, diffusion kernels, cinema timing and projector flare need paired reference images.

@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image,ImageOps
 from engine import render
+import temporal
 from lutio import publish
 from portable import tool
 from keyframes import evaluate
@@ -103,10 +104,14 @@ class Media:
         n=0
         try:
             with closing(self.frames(start,end)) as frames:
+                held=None
                 for n,im in enumerate(frames,1):
                     if cancel():return False
                     q=evaluate(p,keys or {},start+(n-1)/float(self.fps))
-                    rgb=(tube.read(im,q,1/float(self.fps)) if tube else render(im,q,round(start*float(self.fps))+n-1)).tobytes()
+                    # One film exposure is rendered once and held across the output frames it spans.
+                    e=temporal.exposure(round(start*float(self.fps))+n-1,self.fps,q)
+                    if tube:rgb=tube.read(im,q,1/float(self.fps)).tobytes()
+                    elif e!=held:rgb,held=render(im,q,e).tobytes(),e
                     try:
                         enc.stdin.write(rgb)
                     except BrokenPipeError as exc:
