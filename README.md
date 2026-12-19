@@ -1,0 +1,82 @@
+# Lumen Desk 0.4.0
+
+Desktop photo and single-clip video editor. The archive includes a Linux x86-64 native renderer, its C++20 and Vulkan sources, a physically modelled Kodak Gold 200 profile and a numerical SDR test chart. Import your own .cube or Hald tables as additional film profiles.
+
+## New camera processes
+
+Open a photo or clip. Choose Film → Stock and use the first menu. Instant uses the Gold 200 table and your imported profiles. Physical selects Gold 200 automatically. Tube is a separate video process. The two new desktop processes use the CPU. The Vulkan benchmark below only applies to the earlier stock renderer.
+
+- Physical · Gold 200 develops a three-layer negative and scans the result. Choose Grain · count developed sites for slower stochastic development. Choose Direct in Prints to see the scan without another print effect. The light temperature slider simulates an illuminant, so warmer light comes from lower kelvin values. Development time and temperature are virtual controls. Return to 6500 K, 100% and 38 °C for the reference settings.
+- Tube · colour video keeps charge across frames. Open a clip and press Play to see the trails. Tube EV drives exposure, Traps controls charge retention, Beam controls the available read current and Fatigue affects temporary colour damage. A still has a single read. A fresh export starts from empty targets at the in point. Preview is sampled at 12 fps and may differ from full frame rate output.
+- Kodak Gold 200 in Instant is the faster proof: it samples Gold200_Physical_Preview.cube, baked from the default Physical settings. It cannot encode grain, reflections or frame history.
+
+Batch examples
+
+    sh batch.sh --physical-gold -o developed input.jpg
+    sh batch.sh --tube -o tube_output clip.mp4
+
+See Physical.md for modeling decisions and measurements. Projects for these modes should be opened in 0.4.0 or newer. The desktop reader still expects processed RGB media. Android can create DNG originals on supported cameras.
+
+## Launch on Linux
+
+Extract the whole archive. Open a terminal in the CoreDesk folder and run
+
+    sh run.sh --demo
+
+The demo opens the built-in chart with Kodak Gold 200 and physical grain. Press B for the original. Open Texture → Inspect physical grain, choose 400%, and drag either pane. Toggle the amplified difference view to see the changed pixels. The inspection leaves your edit unchanged.
+
+The scripts try python3 and then /usr/bin/python3 if imports are missing. To specify an interpreter use PYTHON=/path/to/python sh run.sh. Dependencies are Python 3.10+, PyQt5, NumPy, Pillow and SciPy. Install missing libraries in a virtual environment with python3 -m venv .venv, then .venv/bin/python -m pip install -r requirements.txt. Use PYTHON=.venv/bin/python sh run.sh. Install FFmpeg and ffprobe on PATH for video. FFmpeg needs H.264 and AAC support.
+
+## Check your RTX 4060
+
+The lower right corner identifies the film renderer. Auto prefers a Vulkan compute device named 4060, then another discrete GPU, then other hardware. If Vulkan only offers software rendering, Auto uses C++ on the CPU. It falls back to the Python reference if no compatible native library loads.
+
+For an explicit CPU comparison against the hardware 4060 run
+
+    sh benchmark.sh --require-4060 --width 1920 --height 1080 --runs 5
+
+The command stops if the selected device is not a hardware 4060. The initial run warms the shader. Timings include native film processing, host transfers and tiling. Other filters, media decode, UI and encoding are outside this measurement. See Tests_0.4.0.txt for the current suite. On the RTX 4060 Laptop GPU used to package 0.3.1, the 1920 × 1080 Gold 200 stage measured a 55.8 ms median (15.0 frames/s) against 1638.9 ms on the CPU, with frame 0 identical on both backends.
+
+The render and encoding devices are independent. Select Auto H.264, NVIDIA NVENC or CPU x264 in the video controls. Auto probes a real NVENC encode and can restart with x264 if the hardware encoder fails. Explicit NVENC reports failure if unavailable. The footer shows the completed video's encoder. The GUI defaults to Auto. Batch defaults to x264 and honors LUMEN_ENCODER=auto, nvenc or x264.
+
+## Add new stocks
+
+Start from Clean and choose Film → Stock → Add film profile. Try Delta100_study.cube as Black and white, ISO 100. This is a curve-based example. A measured scan match requires paired reference material.
+
+## Make an edit
+
+1. Open a photo or video with Ctrl+O or drop it onto the canvas. The Test chart button loads a new source. Save edits before changing sources.
+2. In Film → Stock, select a profile. A new stock recipe starts with classic grain. Use Texture → Physical grain to activate the crystal simulation. Stock intensity blends the colour table. It leaves grain and optical effects independent. Isolate colour table resets the rest of the edit.
+3. Explore Expired, Diffuse and Prints. See Film_Controls.md for ranges. Use Light for exposure and master or RGB curves. Drag the three interior points or adjust a selected point with the arrow keys. Color has eight selectable HSL bands. Expand the histogram to inspect the rendered preview.
+4. Texture contains Grain ISO, grain scale, color grain, seed, dust, motion and framing. Auto ISO uses the stored model value, which can differ from the film name. Gate, 35 mm, Super 8 and Instant paper fit a center crop into the frame. Optics has halation, bloom, acutance, lens effects, light leaks and burns.
+5. For a clip, scrub and set In and Out in seconds. Space plays a silent proxy targeting 12 fps. Export uses the source average frame rate and first audio stream when present. The preview may run slower while rendering.
+6. Ctrl+Z and Ctrl+Shift+Z undo and redo grade settings. Trims are separate. Ctrl+S writes a v4 .lumen project referencing the original media by absolute path. Readers accept v1–4. Older projects can render differently with the new engine. Keep the source file in place. There is no autosave.
+7. Ctrl+E exports PNG, JPEG or MP4 to a new path using a snapshot of the current grade. Existing media outputs are protected. Outputs are published only when complete. Drives without hard links (FAT/exFAT, some network mounts) use an exclusive-create fallback.
+
+## Batch processing
+
+    sh batch.sh --list-presets
+    sh batch.sh -o renders --preset "Kodak Gold 200" --physical --seed 42 Test_chart.png
+    LUMEN_ENCODER=auto sh batch.sh -o graded --project edit.lumen photo.jpg clip.mp4
+
+Batch uses only the grade from the project. Clip ranges can be supplied separately via --start and --end in seconds. Each input starts with the same seed. Use sh batch.sh --help for options.
+
+## Build and verify
+
+A matching Linux system can use bin/liblumencore.so directly. To rebuild, install a C++20 compiler, CMake 3.18+, the Vulkan development files, Vulkan loader and glslangValidator. OpenMP is optional. The local build takes precedence over bin.
+
+    sh build.sh
+    sh check.sh
+    sh python.sh test_core.py --require-vulkan
+
+For a CPU-only build use LUMEN_VULKAN=OFF sh build.sh. Override the runtime path with LUMEN_BACKEND=auto, cpu, vulkan or python. Explicit Vulkan permits a software driver for verification. The Python path approximates halation with a glow and physical grain with variance-shaped procedural grain. Windows and macOS have no packaged binaries and have not been tested.
+
+## Scope
+
+The editor handles one source and one continuous trim. Its interchange is 8-bit SDR RGB. 16-bit and float greyscale stills are scaled to 8 bits on load. It does not develop camera RAW, preserve HDR, manage ICC or retain alpha and EXIF. Variable frame rate clips are resampled. There is no multitrack timeline. Opening media and fetching playback frames still use the UI thread. The preview renders at proxy dimensions, so grain size and samples can differ from the final export. The inspector uses photos up to 24 MP in native mode and 3 MP in Python mode at full resolution. Larger photos and videos use the labeled preview.
+
+See Renderer.md for the model and accuracy limits.
+
+## Built-in data
+
+Everything in this package is original or derived from public datasheets (see Physical.md). Earlier internal builds carried third-party stock tables, parameters and shader-derived code whose distribution rights were never cleared. Those were moved out of the source tree and are not shipped. For local research only, set LUMEN_PRIVATE_ASSETS to a folder containing private_stocks.py and its tables to add them as extra stocks. Never package that folder. package.sh copies an explicit allowlist.

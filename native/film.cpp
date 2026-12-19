@@ -1,0 +1,186 @@
+#include "film.h"
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <cstring>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+namespace {
+using namespace std;
+struct Kernel {
+    float* buf;
+    Params p;
+    static float mix(float a,float b,float t){return a+(b-a)*t;}
+#include "pixel.inc"
+};
+struct Plan {
+    vector<float> tables;
+    vector<Params> passes;
+    int border=0;
+    void push(Params p,int op){p.op=op;passes.push_back(p);}
+    int gaussian(Params& p,double sigma){
+        p.weights=int(tables.size());
+        // Follow sigma so wide halation tails are not cut off at export size.
+        p.radius=sigma<.30?0:min(512,int(ceil(3*sigma)));
+        double sum=1;
+        tables.push_back(1);
+        for(int k=1;k<=p.radius;k++){
+            double w=exp(-.5*k*k/(sigma*sigma));
+            tables.push_back(float(w));sum+=2*w;
+        }
+        for(int i=0;i<=p.radius;++i)tables[p.weights+i]/=float(sum);
+        return p.radius;
+    }
+    void spread(Params p,int target,float gain){
+        p.source=1;p.target=2;push(p,1);
+        p.source=2;p.target=target;p.gain=gain;push(p,2);
+    }
+    void emulsion(Params& p,const Options& opt,int longSide){
+        // Eight effective populations. Each has a distinct exposure threshold,
+        // independent Poisson occupancy and dye area. Film gate spans the selected gate width.
+        const double pitch=opt.gate*1000./longSide;
+        const double size=pow(2.,(opt.size-4)*.25);
+        const double speed=opt.iso/200.;
+        double radius[8],counts[8],weights[8],sensitivity[8],sum=0;
+        for(int i=0;i<8;i++){
+            weights[i]=pow(5.,i/7.); sum+=weights[i];
+            radius[i]=(2.4*pow(1.32,i)*pow(speed,.32)*size)/pitch;
+            sensitivity[i]=(4./.18)*exp2((i-3.5)*1.15);
+        }
+        for(int i=0;i<8;i++){
+            weights[i]/=sum;
+            // Finite scanner aperture prevents all variance disappearing in proxies.
+            double area=.045+radius[i]*radius[i];
+            counts[i]=max(.5,weights[i]*1750./(area*pow(speed,.28)));
+            tables.push_back(float(weights[i]/counts[i]));
+        }
+        p.curve=int(tables.size());
+        for(int j=0;j<4096;j++){
+            double x=pow(j/4095.,2),slope=0;
+            for(int i=0;i<8;i++){
+                double u=x*sensitivity[i],e=exp(-u);
+                // Developable after four or more absorbed photons (Poisson hit model).
+                double capture=1-e*(1+u+.5*u*u+u*u*u/6);
+                double rate=counts[i]*(opt.reversal?1-capture:capture);
+                tables.push_back(float(max(0.,rate)));
+                slope+=weights[i]*log(2.)*e*pow(u,4)/6;
+            }
+            tables.push_back(float(1/max(.065,slope)));
+        }
+        p.normal=int(tables.size());
+        // Standard normal quantiles, solved by bisection on the normal CDF.
+        for(int i=0;i<4096;++i){
+            double u=(i+.5)/4096.,lo=-9,hi=9;
+            for(int it=0;it<60;++it){
+                double mid=.5*(lo+hi);
+                (.5*erfc(-mid/sqrt(2.))<u?lo:hi)=mid;
+            }
+            tables.push_back(float(.5*(lo+hi)));
+        }
+        int maxR=0;
+        for(int i=0;i<8;){
+            p.lo=i;
+            // Combine unresolved point deposits. Resolved clouds keep their own footprint.
+            if(radius[i]<.30){
+                while(i<8 && radius[i]<.30)++i;
+                p.radius=0;
+            } else {gaussian(p,min(12.,radius[i]));++i;}
+            p.hi=i;push(p,4);
+            if(p.radius)spread(p,3,1);
+            maxR=max(maxR,p.radius);
+        }
+        border+=maxR;
+    }
+    Plan(const Options& o,int longSide,const float* lut,int edge){
+        Params p{};
+        p.seed=o.seed;p.frame=o.frame;p.edge=edge;p.mixStock=o.intensity;
+        if(edge)tables.assign(lut,lut+3*edge*edge*edge);
+        if(!o.halo && !o.amount){push(p,8);return;}
+        p.layers=3;push(p,0);
+        if(o.halo){
+            // radius is micrometres on film. Gate width sets the pixel pitch.
+            double rad=max(.5,double(o.radius)/1000.*longSide/o.gate);
+            for(auto [scale,gain]:{pair{.5,.25},pair{1.,.45},pair{2.2,.3}}){
+                border=max(border,gaussian(p,scale*rad));
+                spread(p,4,float(gain));
+            }
+            p.red=o.halo*o.red;p.green=o.halo*o.green;p.blue=o.halo*o.blue;
+            push(p,3);
+        }
+        p.layers=o.layers;p.amount=o.amount*o.coefficient;p.chroma=o.chroma;
+        p.polarity=o.reversal?-1.f:1.f;
+        if(p.amount)emulsion(p,o,longSide);
+        push(p,7);
+    }
+};
+void cpu(float* buf,const vector<Params>& passes,int n){
+    #ifdef _OPENMP
+    int threads=min(omp_get_max_threads(),min(12,1+n/32000));
+    #pragma omp parallel num_threads(threads)
+    #endif
+    {
+        for(const auto& pass:passes){
+            Kernel k{buf,pass};
+            #ifdef _OPENMP
+            #pragma omp for schedule(static)
+            #endif
+            for(int i=0;i<n;i++) k.pixel(i);
+        }
+    }
+}
+thread_local string message;
+}
+const char* lumen_device(int backend){
+    if(backend==1)return "CPU / C++20";
+#ifdef WITH_VULKAN
+    try{message=deviceName(backend==0);return message.c_str();}
+    catch(const exception& e){message=e.what();}
+#else
+    message="Vulkan disabled in this build";
+#endif
+    return backend==0?"CPU / C++20":nullptr;
+}
+const char* lumen_render(const float* src,float* dst,int w,int h,const float* lut,int edge,const Options* settings){
+    try{
+        if(!settings || !src || !dst || w<=0 || h<=0 || edge<0 || edge>65 || edge==1 ||
+           (edge && !lut))throw invalid_argument("Invalid frame or LUT");
+        const auto o=*settings;
+        for(float v:{o.intensity,o.amount,o.chroma,o.iso,o.size,o.coefficient,o.radius,o.halo,o.red,o.green,o.blue,o.gate})
+            if(!isfinite(v) || v<0 || v>65536)throw invalid_argument("Invalid numeric parameter");
+        if(o.gate<1 || o.gate>100 || o.size>10 || o.iso<1 || o.radius>1000 || o.chroma>1 || o.intensity>1 ||
+           o.halo>1 || o.amount>4 || o.coefficient>10 || w>1000000 || h>1000000)
+            throw invalid_argument("Render parameter outside range");
+        if((o.layers!=1 && o.layers!=3) || o.tile<16 || o.tile>1024 || o.iso<=0 ||
+           (o.intensity && !edge) || (o.backend!=1 && o.backend!=2))
+            throw invalid_argument("Invalid render settings");
+        Plan plan(o,max(w,h),lut,edge);
+        vector<float> buf;
+        for(int y=0;y<h;y+=o.tile)for(int x=0;x<w;x+=o.tile){
+            int tw=min(w-x,o.tile),th=min(h-y,o.tile);
+            int x0=max(0,x-plan.border),y0=max(0,y-plan.border);
+            int W=min(w,x+tw+plan.border)-x0,H=min(h,y+th+plan.border)-y0;
+            int rgb=W*H*3,off=rgb*(plan.passes.size()==1?1:5);
+            buf.resize(off+plan.tables.size());
+            copy(plan.tables.begin(),plan.tables.end(),buf.begin()+off);
+            for(int j=0;j<H;++j)
+                copy_n(src+3*(size_t(y0+j)*w+x0),W*3,buf.data()+3*j*W);
+            auto passes=plan.passes;
+            for(auto& p:passes){
+                p.w=W;p.h=H;p.x0=x0;p.y0=y0;
+                p.lut=off;p.weights+=off;p.curve+=off;p.normal+=off;
+            }
+            if(o.backend==1)cpu(buf.data(),passes,W*H);
+            else {
+#ifdef WITH_VULKAN
+                dispatch(buf.data(),int(buf.size()),off,rgb,passes);
+#else
+                throw runtime_error("Vulkan disabled");
+#endif
+            }
+            for(int j=0;j<th;++j)
+                copy_n(buf.data()+3*((y-y0+j)*W+x-x0),3*tw,dst+3*(size_t(y+j)*w+x));
+        }
+        return nullptr;
+    }catch(const exception& e){message=e.what();return message.c_str();}
+}
