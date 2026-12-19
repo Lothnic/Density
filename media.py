@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image,ImageOps
 from engine import render
+import filmlab
 from lutio import publish
 
 _VIDEO = {
@@ -122,6 +123,7 @@ class Media:
             with suppress(BrokenPipeError):enc.stdin.close()
 
     def export(self,path,p,start=0,end=None,progress=lambda v:None,cancel=lambda:False,encoder=None):
+        p=filmlab.effective(p)
         target=Path(path).resolve()
         if target.exists():raise ValueError('Choose a new output filename')
         self.last_encoder=None

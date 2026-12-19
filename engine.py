@@ -1,7 +1,7 @@
 """Desktop film renderer. Inputs and outputs are display-referred RGB."""
 import numpy as np
 import gold_physics
-import stocks,lab,filmcore,hsl,curves,straylight,frames
+import stocks,lab,filmcore,hsl,curves,straylight,frames,filmlab
 from PIL import Image,ImageFilter,ImageDraw
 
 controls={
@@ -17,6 +17,7 @@ defaults.update(lab.initial,Mix=100,**straylight.initial)
 limits={k:(lo,hi) for group in controls.values() for k,lo,hi in group}
 limits.update({k:v[:2] for k,v in lab.ticks.items()})
 limits.update({k:(0,v) for k,v in lab.other.items()})
+defaults.update(filmlab.initial);limits.update(filmlab.limits)
 def stock_recipe(key):
     r=stocks.profiles[key]
     if r.get('custom'):
@@ -36,6 +37,7 @@ looks.update({stocks.label(r):stock_recipe(k) for k,r in stocks.profiles.items()
 def to_image(x):
     return Image.fromarray(np.clip(x*255+.5,0,255).astype('uint8'))
 def render(im,p,frame=0):
+    p=filmlab.effective(p)
     if p==defaults:return im.copy()
     if p['Renderer']==2:
         from tube import Target

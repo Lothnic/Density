@@ -1,7 +1,7 @@
 from PyQt5.QtCore import Qt,QPointF,QRectF
 from PyQt5.QtGui import QColor,QPainter,QPen,QLinearGradient
 from PyQt5.QtWidgets import *
-import lab,stocks,curves,hsl,scopes,frames
+import lab,stocks,curves,hsl,scopes,frames,filmlab
 from inspector import inspect_grain
 from engine import controls,defaults,looks,limits
 
@@ -45,7 +45,7 @@ def build(d,body):
     QCheckBox{spacing:10px;padding:5px} QCheckBox::indicator{width:18px;height:18px;border:1px solid #888;border-radius:5px;background:#24282c}
     QCheckBox::indicator:checked{background:#ffc272;border:2px solid #9c6530}
     QLabel#head{color:#efb976;font:bold 12px 'DejaVu Sans';padding-top:9px}
-    QLabel#num{color:#efc48f;font:12px 'DejaVu Sans Mono'}
+    QLabel#num,QLineEdit#num{color:#efc48f;font:12px 'DejaVu Sans Mono'}
     QPushButton{font-size:13px;padding:7px 9px}
     QComboBox{font-size:13px;padding:8px}
     """)
@@ -63,7 +63,8 @@ def build(d,body):
         h=row(l);label(h,title or k,'').setFixedWidth(119)
         lo,hi=limits[k];s=QSlider(Qt.Horizontal);s.setRange(lo,hi);s.setValue(d.p[k]);h.addWidget(s,1)
         s.setMinimumHeight(24)
-        num=label(h,'','num');num.setFixedWidth(56);num.setAlignment(Qt.AlignVCenter|Qt.AlignRight)
+        num=QLineEdit();num.setObjectName('num');h.addWidget(num);num.setFixedWidth(56);num.setAlignment(Qt.AlignVCenter|Qt.AlignRight)
+        num.editingFinished.connect(lambda:filmlab.entry(d,k,num))
         s.sliderPressed.connect(d.remember);s.valueChanged.connect(lambda v:d.adjust(k,v))
         d.sl[k]=(s,num)
     def group(l,key):
@@ -71,6 +72,7 @@ def build(d,body):
     def tab(t,title):
         s=QScrollArea();s.setWidgetResizable(True);s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         w=QWidget();s.setWidget(w);t.addTab(s,title);l=QVBoxLayout(w);l.setContentsMargins(9,4,10,10);l.setSpacing(8)
+        filmlab.header(d,l,title)
         return l
     header=row(side);label(header,'DEVELOP','title');header.addStretch()
     button(header,'Reset all',lambda:d.preset('Clean'))
@@ -157,7 +159,7 @@ def build(d,body):
             for k,_,_ in controls['Stray']:slider(l,k)
         l.addStretch()
     scopes.install(d,side)
-    assert set(d.sl)==set(limits)-set(lab.other)-{"Frame style"}-{k for k,_,_ in curves.controls}
+    assert set(d.sl)==set(limits)-set(lab.other)-{"Frame style"}-{k for k,_,_ in curves.controls}-set(filmlab.initial)
 
 def refresh(d):
     curves.refresh(d)
@@ -176,6 +178,7 @@ def refresh(d):
         else:txt=str(p[k])
         num.setText(txt)
     frames.refresh(d)
+    filmlab.refresh(d)
     key=stocks.ids[p['Stock']];r=stocks.profiles.get(key)
     d.presets.setCurrentText(stocks.label(r) if r else next((n for n,v in looks.items() if defaults|v==p),'Custom'))
     d.stockinfo.setText(f"{r['category']}  ·  ISO {r['iso']}  ·  {r['grid']}³" if r else 'Digital base   /   Choose a stock for LUT intensity.')
