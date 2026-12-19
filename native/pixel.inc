@@ -104,6 +104,9 @@ void pixel(int i){
     float rgb[3];
     float light=luma(j);
     if(p.amount>0.f){
+        // Shadow/midtone/highlight response: Bernstein weights sum to one, so unit gains are exact.
+        float t=encode(light),tone=1.f+buf[p.curve-11]*(1.f-t)*(1.f-t)
+            +buf[p.curve-10]*2.f*t*(1.f-t)+buf[p.curve-9]*t*t;
         int a=3*N+j;
         float dr=buf[a],dg=buf[a+1],db=buf[a+2];
         float commonD=p.layers==1?dr:(dr+.9f*dg+.7f*db)/1.516575f;
@@ -117,7 +120,7 @@ void pixel(int i){
                 if(p.polarity>0.f && light>.18f) neutral/=1.f+2.2f*(light-.18f);
                 stops=mix(neutral,stops,p.chroma);
             }
-            rgb[c]=encode(v*exp2(clamp(stops*p.amount,-3.f,3.f)));
+            rgb[c]=encode(v*exp2(clamp(stops*p.amount*tone,-3.f,3.f)));
         }
     } else {
         for(int c=0;c<3;++c)rgb[c]=encode(buf[j+c]);

@@ -73,7 +73,7 @@ For a CPU-only build use LUMEN_VULKAN=OFF sh build.sh. Override the runtime path
 
 ## Scope
 
-The editor handles one source and one continuous trim. Its interchange is 8-bit SDR RGB. 16-bit and float greyscale stills are scaled to 8 bits on load. It does not develop camera RAW, preserve HDR, manage ICC or retain alpha and EXIF. Variable frame rate clips are resampled. There is no multitrack timeline. Opening media and fetching playback frames still use the UI thread. The preview renders at proxy dimensions, so grain size and samples can differ from the final export. The inspector uses photos up to 24 MP in native mode and 3 MP in Python mode at full resolution. Larger photos and videos use the labeled preview.
+The editor handles one source and one continuous trim. Its interchange is 8-bit SDR RGB. 16-bit and float greyscale stills are scaled to 8 bits on load. It does not develop camera RAW, preserve HDR, manage ICC or retain alpha and EXIF. Variable frame rate clips are resampled. There is no multitrack timeline. Opening media and fetching playback frames still use the UI thread. The preview renders at proxy dimensions. Grain keeps the export's film scale and strength, but individual samples differ. The inspector uses photos up to 24 MP in native mode and 3 MP in Python mode at full resolution. Larger photos and videos use the labeled preview.
 
 See Renderer.md for the model and accuracy limits.
 

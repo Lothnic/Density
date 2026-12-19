@@ -12,6 +12,7 @@ struct Options {
     int tile,backend,layers,reversal;
     float intensity,amount,chroma,iso,size,coefficient;
     float radius,halo,red,green,blue,gate;
+    float shadows,midtones,highlights,crisp,diffusion,span;
 };
 #ifdef WITH_VULKAN
 std::string deviceName(bool hardware);

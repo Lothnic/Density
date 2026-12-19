@@ -24,7 +24,7 @@ class Desk(QWidget):
         self.src=self.raw=self.stream=self.worker=None
         self.frame=0
         self.pixmap=None
-        self.preview=Preview(self,render)
+        self.preview=Preview(self,lambda im,p,f:render(im,p,f,span=max(self.src.size)))
         self.preview.ready.connect(self.display)
         self.preview.failed.connect(self.preview_error)
         self.seeking=False

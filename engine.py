@@ -1,7 +1,7 @@
 """Desktop film renderer. Inputs and outputs are display-referred RGB."""
 import numpy as np
 import gold_physics
-import stocks,lab,filmcore,hsl,curves,straylight,frames
+import stocks,lab,filmcore,hsl,curves,straylight,frames,grainctl
 from PIL import Image,ImageFilter,ImageDraw
 
 controls={
@@ -11,9 +11,10 @@ controls={
 'Optics': [('Bloom',0,100),('Halation',0,100),('Vignette',0,100),('Acutance',0,50),('Vintage Lens',0,100)],
 'Emulsion': [('Grain',0,100),('Size',1,10),('Chroma',0,100),('Seed',0,9999),('Grain ISO',0,64),('Dust',0,100),('Analogize',0,200),('Push',0,16),('Flash',0,100)],
 'Motion': [('Flicker',0,100),('Weave',0,100),('Jitter',0,100),('Breathing',0,100)]}
+controls['Emulsion']+=grainctl.controls
 controls.update(HSL=hsl.controls,Curves=curves.controls,Stray=straylight.controls,Frames=frames.controls)
 defaults={k:lo if lo>0 else 0 for group in controls.values() for k,lo,hi in group}
-defaults.update(lab.initial,Mix=100,**straylight.initial)
+defaults.update(lab.initial,Mix=100,**straylight.initial,**grainctl.initial)
 limits={k:(lo,hi) for group in controls.values() for k,lo,hi in group}
 limits.update({k:v[:2] for k,v in lab.ticks.items()})
 limits.update({k:(0,v) for k,v in lab.other.items()})
@@ -35,7 +36,8 @@ looks={
 looks.update({stocks.label(r):stock_recipe(k) for k,r in stocks.profiles.items()})
 def to_image(x):
     return Image.fromarray(np.clip(x*255+.5,0,255).astype('uint8'))
-def render(im,p,frame=0):
+def render(im,p,frame=0,span=0):
+    # span: full-frame long side when im is a proxy or crop, so grain keeps its film scale.
     if p==defaults:return im.copy()
     if p['Renderer']==2:
         from tube import Target
@@ -101,12 +103,14 @@ def render(im,p,frame=0):
             seed=3481+p['Seed']+frame,gate=gate,kelvin=100*p['Illuminant'],
             time_pct=p['Dev time'],temp_c=p['Dev temp'],size=p['Size'],discrete=p['Discrete sites'])
     elif native:
-        x=filmcore.process(x,p,frame)
+        x=filmcore.process(x,p,frame,span=span)
     if not sim and not native and key and p['Mix']:
         x=np.array(stocks.apply(to_image(x),key,p['Camera'],p['Mix']),dtype='f')/255
     x=lab.finish(lab.damage(x,p,r),p)
     if not sim and p['Grain'] and not (native and p['Physical']):
-        step=max(1,(36/gate)*p['Size']*.00065*max(w,h)*(r.get('iso',200)/200)**.25)
+        ref=span or max(w,h)
+        # Cells finer than a proxy pixel are averaged by the downscale below.
+        step=max(1,(36/gate)*p['Size']*.00065*ref*(r.get('iso',200)/200)**.25*grainctl.step(p))*(max(w,h)/ref)
         grain_rng=np.random.default_rng(3481+frame+p["Seed"]) if p["Seed"] else rng
         def noise():
             n=grain_rng.standard_normal((max(1,round(h/step)),max(1,round(w/step))),dtype=np.float32)
@@ -122,6 +126,7 @@ def render(im,p,frame=0):
             var=gold_physics.latent(np.repeat(lab.linear(y)*unit,3,axis=2))[1][...,1:2]
             ref=gold_physics.latent(np.full(3,lab.linear(np.float32(.46))*unit,dtype='f'))[1][1]
             shape=np.sqrt(var/ref)*(.22+3.12*.46*.54)
+        shape=shape*grainctl.tone(y,p)/(1+p['Dye diffusion']/100)
         x+=n*shape*p['Grain']*.0011*r.get('grain_coeff',1)*(r.get('iso',200)/200)**.5
     if p['Saturation']:
         grey=(x[:,:,0]*.2126+x[:,:,1]*.7152+x[:,:,2]*.0722)[:,:,None]

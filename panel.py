@@ -143,7 +143,7 @@ def build(d,body):
             if part=='Emulsion':
                 d.model=box(l,'Physical',['Classic grain','Physical grain'])
                 label(l,'EMULSION WIDTH')
-                box(l,'Gauge',['35 mm still · 36 mm','35 mm cinema · 24 mm','Super 16 · 12.5 mm','Super 8 · 5.8 mm','Medium format · 56 mm'])
+                box(l,'Gauge',['35 mm still · 36 mm','35 mm cinema · 24 mm','Super 16 · 12.5 mm','Super 8 · 5.8 mm','Medium format · 56 mm','16 mm · 10.3 mm','65 mm · 52.5 mm','70 mm print · 48.6 mm','Large format 4×5 · 121 mm'])
                 d.inspectGrain=button(l,'Inspect physical grain…',lambda:inspect_grain(d))
                 d.inspectGrain.setToolTip('Compare physical grain with the same grade at zero grain. Your settings stay unchanged.')
             for k,_,_ in controls[part]:slider(l,k,{'Seed':'Grain seed','Weave':'Gate weave','Warmth':'Temperature','Size':'Grain scale','Chroma':'Color grain'}.get(k))
