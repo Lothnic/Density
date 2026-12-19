@@ -1,6 +1,7 @@
 #include "graph.h"
 #include "colour.h"
 #include "tone.h"
+#include "optics.h"
 
 // One ordered list mirroring 1.0 engine.render. Lines marked "todo" are not ported yet:
 // a lane replaces its line with list.push_back(...) in place, keeping the order.
@@ -10,12 +11,7 @@ Graph::Graph(Backend backend) {
     // todo tube (Renderer 2) returns here
     list.push_back(std::make_unique<InputSpaceStage>());  // colour.to_working
     list.push_back(std::make_unique<ToneStage>());  // exposure .. analogize, contrast, fade, curves.apply, hsl.apply
-    // todo vintage lens
-    // todo lab.diffuse
-    // todo straylight.apply
-    // todo bloom, and Python halation when the native core is off
-    // todo vignette
-    // todo acutance
+    list.push_back(std::make_unique<OpticsStage>());  // vintage lens, lab.diffuse, straylight, bloom (+ Python halation), vignette, acutance
     // todo lab.age
     // todo gold_physics.render (Renderer 1)
     list.push_back(std::make_unique<FilmStage>(backend));  // filmcore.process: halation, physical grain, stock cube

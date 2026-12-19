@@ -38,9 +38,11 @@ int main() {
 
     // The graph keeps 1.0 order and passes a neutral grade through unchanged.
     Graph g;
-    std::string order;
-    for (const auto& stage : g.stages()) order += stage->name() + " ";
-    CHECK(order.find("colour.to_working ") < order.find("tone ") && order.find("tone ") < order.find("film ") && order.find("film ") < order.find("saturation "));
+    std::vector<std::string> names;
+    for (const auto& stage : g.stages()) names.push_back(stage->name());
+    auto at = [&](const char* name) { return std::find(names.begin(), names.end(), name) - names.begin(); };
+    const char* order[] = {"colour.to_working", "tone", "optics", "film", "saturation"};
+    for (size_t i = 1; i < std::size(order); i++) CHECK(at(order[i - 1]) < at(order[i]) && at(order[i]) < std::ssize(names));
     CHECK(g.run(r.image, Settings(), FrameInfo{}).data == r.image.data);
     std::puts("PASS core");
 }

@@ -203,11 +203,13 @@ Image ToneStage::apply(const Image& in, const Settings& s, const FrameInfo& f) c
     const float tints[3] = {1 + tint * .001f, 1 - tint * .0016f, 1 + tint * .001f};
     // numpy.linspace(-1, 1, n) at full-image position i
     auto span = [](int i, int n) { return n > 1 ? float(-1 + 2. * i / (n - 1)) : -1.f; };
+    x.luma.assign(size_t(w) * h, 0.f);
     for (int row = 0; row < h; ++row)
         for (int col = 0; col < w; ++col) {
             float* p = &x.data[(size_t(row) * w + col) * 3];
             for (int c = 0; c < 3; ++c) p[c] *= warm[c];
             const float y = clip01(luma(p)), dark = 1 - y;
+            x.luma[size_t(row) * w + col] = y;  // 1.0 `y`, reused by bloom, Python halation and grain
             for (int c = 0; c < 3; ++c) p[c] += (shadows * dark * dark * dark + highlights * y * y * y) * .002f;
             if (midtones || whites || blacks)
                 for (int c = 0; c < 3; ++c)

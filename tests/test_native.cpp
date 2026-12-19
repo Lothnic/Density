@@ -7,6 +7,7 @@
 #include "check.h"
 #include "film.h"
 #include "graph.h"
+#include "optics.h"
 
 static FrameInfo info(const Reference& r) {
     FrameInfo f;
@@ -33,8 +34,9 @@ int main() {
     Reference harvest = loadReference(dir + "harvest");
     // Uneven tiles reproduce the untiled frame exactly, as 1.0 check_tiles.
     CHECK(compare(FilmStage(Backend::Cpu, 37).apply(input, harvest.settings, info(harvest)), outputs[0], "tile 37").max == 0);
-    // The graph runs the film stage on the same image.
-    CHECK(Graph().run(input, harvest.settings, info(harvest)).data == outputs[0].data);
+    // The graph runs the film stage on the same image, after the look's bloom (optics stage).
+    const Image optic = OpticsStage().apply(input, harvest.settings, info(harvest));
+    CHECK(Graph().run(input, harvest.settings, info(harvest)).data == cpu.apply(optic, harvest.settings, info(harvest)).data);
     // Region offsets move the grain hash: a shifted region is a different draw.
     FrameInfo moved = info(harvest);
     moved.x = 64;

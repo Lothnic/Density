@@ -12,7 +12,7 @@ void curves(Image& x, const Settings& s);
 // 1.0 hsl.apply: eight-band hue/saturation/lightness mixer keyed on the incoming hue.
 void hsl(Image& x, const Settings& s);
 
-// Display-referred in and out, not clipped (1.0 keeps working values outside [0, 1] here).
+// Fills Image::luma with the luma taken after warmth (1.0 `y`), which bloom, halation and grain reuse.
 // 1.0 reuses the luma taken after warmth for bloom, halation and grain; later stages recompute it.
 class ToneStage : public Stage {
 public:
