@@ -8,6 +8,7 @@ from PyQt5.QtCore import QObject,QRunnable,QThreadPool,Qt,QSize,pyqtSignal
 from PyQt5.QtGui import QIcon,QPixmap
 from PyQt5.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QLineEdit,QPushButton,QListWidget,QListWidgetItem,QLabel,QFileDialog
 from media import Media
+from portable import data_dir
 
 PHOTO={e for e,f in Image.registered_extensions().items() if f in Image.OPEN}
 VIDEO={'.mp4','.mov','.m4v','.mkv','.avi','.webm','.mts','.m2ts','.mxf','.mpg','.mpeg'}
@@ -15,8 +16,7 @@ SCHEMA='''create table if not exists items(path text primary key,name text,kind 
 size integer,width integer,height integer,duration real,mtime real,thumb text,media text)'''
 
 def home():
-    data=Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local/share')
-    return Path(os.environ.get('LUMEN_LIBRARY_DIR') or data/'LumenDesk'/'library')
+    return Path(os.environ.get('LUMEN_LIBRARY_DIR') or data_dir()/'LumenDesk'/'library')
 
 def connect():
     home().mkdir(parents=True,exist_ok=True)
