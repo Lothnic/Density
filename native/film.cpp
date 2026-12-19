@@ -40,9 +40,21 @@ struct Plan {
         // Eight effective populations. Each has a distinct exposure threshold,
         // independent Poisson occupancy and dye area. Film gate spans the selected gate width.
         const double pitch=opt.gate*1000./longSide;
+        // span is the full-frame long side (export pixels). Proxies keep its crystals per film area.
+        const double proxy=opt.span>0?opt.span/longSide:1.;
         const double size=pow(2.,(opt.size-4)*.25);
         const double speed=opt.iso/200.;
-        double radius[8],counts[8],weights[8],sensitivity[8],sum=0;
+        // Pixel variance kept by a normalized cloud: continuous model and the discrete kernel below.
+        auto blurred=[](double s){return 1/(1+4*M_PI*s*s);};
+        auto kernel=[](double s){
+            if(s<.30)return 1.;
+            double sum=1,sq=1;
+            for(int k=1;k<=min(512,int(ceil(3*s)));k++){double w=exp(-.5*k*k/(s*s));sum+=2*w;sq+=2*w*w;}
+            return pow(sq/(sum*sum),2);
+        };
+        double radius[8],cloud[8],counts[8],weights[8],sensitivity[8],sum=0;
+        // Tonal grain response as offsets from 1, read by the develop pass at curve-11.
+        for(float t:{opt.shadows,opt.midtones,opt.highlights})tables.push_back(t-1.f);
         for(int i=0;i<8;i++){
             weights[i]=pow(5.,i/7.); sum+=weights[i];
             radius[i]=(2.4*pow(1.32,i)*pow(speed,.32)*size)/pitch;
@@ -50,10 +62,19 @@ struct Plan {
         }
         for(int i=0;i<8;i++){
             weights[i]/=sum;
-            // Finite scanner aperture prevents all variance disappearing in proxies.
-            double area=.045+radius[i]*radius[i];
+            // Finite scanner aperture (at span resolution) prevents all variance disappearing.
+            double area=.045/(proxy*proxy)+radius[i]*radius[i];
             counts[i]=max(.5,weights[i]*1750./(area*pow(speed,.28)));
-            tables.push_back(float(weights[i]/counts[i]));
+            // Dye diffusion widens clouds (softer, weaker). Crispness tightens them at equal RMS.
+            cloud[i]=min(12.,radius[i])*(1+opt.diffusion);
+            double crisp=cloud[i]/(1+opt.crisp);
+            double keep=sqrt(.09/(proxy*proxy)+crisp*crisp)/sqrt(.09/(proxy*proxy)+cloud[i]*cloud[i]);
+            cloud[i]=crisp;
+            // Proxies match the full frame's cloud variance after downscaling. Exactly 1 at full size.
+            // Full-frame point deposits stay uncorrelated, so their proxy needs no correction.
+            if(crisp*proxy>=.30)keep*=sqrt(crisp<.30?blurred(crisp):
+                blurred(crisp)/blurred(crisp*proxy)*kernel(crisp*proxy)/kernel(crisp));
+            tables.push_back(float(weights[i]/counts[i]*keep));
         }
         p.curve=int(tables.size());
         for(int j=0;j<4096;j++){
@@ -82,10 +103,10 @@ struct Plan {
         for(int i=0;i<8;){
             p.lo=i;
             // Combine unresolved point deposits. Resolved clouds keep their own footprint.
-            if(radius[i]<.30){
-                while(i<8 && radius[i]<.30)++i;
+            if(cloud[i]<.30){
+                while(i<8 && cloud[i]<.30)++i;
                 p.radius=0;
-            } else {gaussian(p,min(12.,radius[i]));++i;}
+            } else {gaussian(p,cloud[i]);++i;}
             p.hi=i;push(p,4);
             if(p.radius)spread(p,3,1);
             maxR=max(maxR,p.radius);
@@ -148,9 +169,10 @@ const char* lumen_render(const float* src,float* dst,int w,int h,const float* lu
         if(!settings || !src || !dst || w<=0 || h<=0 || edge<0 || edge>65 || edge==1 ||
            (edge && !lut))throw invalid_argument("Invalid frame or LUT");
         const auto o=*settings;
-        for(float v:{o.intensity,o.amount,o.chroma,o.iso,o.size,o.coefficient,o.radius,o.halo,o.red,o.green,o.blue,o.gate,o.threshold,o.clip,o.keep,o.broad})
+        for(float v:{o.intensity,o.amount,o.chroma,o.iso,o.size,o.coefficient,o.radius,o.halo,o.red,o.green,o.blue,o.gate,
+                     o.threshold,o.clip,o.keep,o.broad,o.shadows,o.midtones,o.highlights,o.crisp,o.diffusion,o.span})
             if(!isfinite(v) || v<0 || v>65536)throw invalid_argument("Invalid numeric parameter");
-        if(o.gate<1 || o.gate>100 || o.size>10 || o.iso<1 || o.radius>1000 || o.chroma>1 || o.intensity>1 ||
+        if(o.gate<1 || o.gate>300 || max({o.shadows,o.midtones,o.highlights,o.crisp,o.diffusion})>4 || o.size>10 || o.iso<1 || o.radius>1000 || o.chroma>1 || o.intensity>1 ||
            o.halo>1 || o.threshold>.95f || o.clip>3 || o.keep>1 || o.broad>1 || o.amount>4 || o.coefficient>10 || w>1000000 || h>1000000)
             throw invalid_argument("Render parameter outside range");
         if((o.layers!=1 && o.layers!=3) || o.tile<16 || o.tile>1024 || o.iso<=0 ||

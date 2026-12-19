@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'Difference' in dlg.right_title.text()
     dlg.reject()
     assert desk.p == state
-    desk.src = SimpleNamespace(photo=None, fps=24)
+    desk.src = SimpleNamespace(photo=None, fps=24, size=(90, 80))
     desk.frame = 107
     desk.raw = image.crop((0, 0, 90, 80))
     dlg = inspect()

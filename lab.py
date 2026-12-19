@@ -31,7 +31,7 @@ ticks={'Traps':(0,100,65,1),'Tube EV':(-20,20,0,.1),'Beam':(0,100,40,1),'Fatigue
        'Print contrast':(40,120,70,.01),'Grade':(0,10,4,.5),'Paper warmth':(-20,20,0,.05),
        'Shadows tone':(0,50,0,.02),'Highlights tone':(0,50,0,.02),'White point':(80,100,100,.01),
        'Black point':(0,20,0,.01),'Sharpen':(0,40,0,.05)}
-other={'Discrete sites':1,'Renderer':2,'Gauge':4,'Roll':999999,'Lab correction':1,'Stock':len(stocks.profiles),'Camera':2,'Physical':1}|{k:len(v)-1 for k,v in choices.items()}
+other={'Discrete sites':1,'Renderer':2,'Gauge':8,'Roll':999999,'Lab correction':1,'Stock':len(stocks.profiles),'Camera':2,'Physical':1}|{k:len(v)-1 for k,v in choices.items()}
 initial={k:0 for k in other}|{k:v[2] for k,v in ticks.items()}|{'Storage':1,'Highlight toner':1,'Camera':2}
 def rgb(v):return np.asarray(v,dtype=np.float32)
 def y(x):return (x@rgb([.2126,.7152,.0722]))[...,None]

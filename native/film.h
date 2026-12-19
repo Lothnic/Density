@@ -13,6 +13,7 @@ struct Options {
     float intensity,amount,chroma,iso,size,coefficient;
     float radius,halo,red,green,blue,gate;
     float threshold,clip,keep,broad;
+    float shadows,midtones,highlights,crisp,diffusion,span;
 };
 #ifdef WITH_VULKAN
 std::string deviceName(bool hardware);
