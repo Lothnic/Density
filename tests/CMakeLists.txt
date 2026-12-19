@@ -1,4 +1,4 @@
-foreach(name core native luts tone colour)
+foreach(name core native luts tone colour graph)
   add_executable(test_${name} test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE lumencore2)
   add_test(NAME ${name} COMMAND test_${name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
