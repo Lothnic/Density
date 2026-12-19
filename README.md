@@ -51,7 +51,7 @@ Start from Clean and choose Film → Stock → Add film profile. Try Delta100_st
 4. Texture contains Grain ISO, grain scale, color grain, seed, dust, motion and framing. Auto ISO uses the stored model value, which can differ from the film name. Gate, 35 mm, Super 8 and Instant paper fit a center crop into the frame. Optics has halation, bloom, acutance, lens effects, light leaks and burns.
 5. For a clip, scrub and set In and Out in seconds. Space plays a silent proxy targeting 12 fps. Export uses the source average frame rate and first audio stream when present. The preview may run slower while rendering.
 6. Ctrl+Z and Ctrl+Shift+Z undo and redo grade settings. Trims are separate. Ctrl+S writes a v4 .lumen project referencing the original media by absolute path. Readers accept v1–4. Older projects can render differently with the new engine. Keep the source file in place. There is no autosave.
-7. Ctrl+E exports PNG, JPEG or MP4 to a new path using a snapshot of the current grade. Existing media outputs are protected. Outputs are published only when complete. Drives without hard links (FAT/exFAT, some network mounts) use an exclusive-create fallback.
+7. Ctrl+E exports PNG, JPEG, WebP, 16-bit TIFF, OpenEXR (half float, linear) or MP4 to a new path using a snapshot of the current grade. TIFF and EXR take the unquantized float render unless dust, motion or a frame style is active. Clips can also export a PNG, TIFF or EXR sequence: frames named <name>_000123.ext appear in a new <name> folder once complete. Formats whose library is missing are not offered. Existing media outputs are protected. Outputs are published only when complete. Drives without hard links (FAT/exFAT, some network mounts) use an exclusive-create fallback.
 
 ## Batch processing
 

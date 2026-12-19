@@ -35,7 +35,7 @@ looks={
 looks.update({stocks.label(r):stock_recipe(k) for k,r in stocks.profiles.items()})
 def to_image(x):
     return Image.fromarray(np.clip(x*255+.5,0,255).astype('uint8'))
-def render(im,p,frame=0):
+def render(im,p,frame=0,precise=False):
     if p==defaults:return im.copy()
     if p['Renderer']==2:
         from tube import Target
@@ -126,6 +126,9 @@ def render(im,p,frame=0):
     if p['Saturation']:
         grey=(x[:,:,0]*.2126+x[:,:,1]*.7152+x[:,:,2]*.0722)[:,:,None]
         x=grey+(x-grey)*(1+p['Saturation']/100)
+    if precise and not (p['Dust'] or p['Weave'] or p['Jitter'] or p['Breathing'] or p.get('Frame style',0)):
+        # ponytail: float result for 16-bit/float writers. Dust, motion and frames stay 8-bit PIL operations.
+        return np.clip(x,0,1).astype('f')
     out=to_image(x)
     if p['Dust']:
         pen=ImageDraw.Draw(out)

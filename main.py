@@ -1,4 +1,4 @@
-import os,sys,json,profile_dialog,engine,stocks,panel,filmcore
+import os,sys,json,profile_dialog,engine,stocks,panel,filmcore,stills
 from engine import limits
 from pathlib import Path
 from PyQt5.QtWidgets import *
@@ -294,10 +294,10 @@ class Desk(QWidget):
         self.stop();a,b=[s.value() for s in self.bounds]
         if self.src.duration and a>=b:return self.warn('Out must follow In')
         photo=bool(self.src.photo)
-        path,fmt=QFileDialog.getSaveFileName(self,'Choose a new file','','PNG (*.png);;JPEG (*.jpg)' if photo else 'MP4 (*.mp4)')
+        kinds=stills.PHOTO if photo else {'.mp4':'MP4',**stills.SEQUENCE}
+        path,fmt=QFileDialog.getSaveFileName(self,'Choose a new file','',';;'.join(f'{v} (*{k})' for k,v in kinds.items()))
         if not path:return
-        ext='.mp4' if not photo else '.jpg' if 'JPEG' in fmt else '.png'
-        if not path.lower().endswith(('.png','.jpg','.jpeg') if photo else ('.mp4',)):path+=ext
+        if stills.ext(path) not in kinds:path+=next((k for k,v in kinds.items() if fmt.startswith(v+' (')),next(iter(kinds)))
         self.worker=Writer();self.worker.encoder=self.encoder.currentData();self.worker.src=self.src;self.worker.args=(path,self.p.copy(),a,b)
         self.output.setEnabled(False);self.cancel.show();self.status.setText('Rendering…')
         self.worker.update.connect(lambda n:self.status.setText(f'Export   /   {n}%'))
@@ -307,7 +307,7 @@ class Desk(QWidget):
     def done(self):
         self.backend.setText(('Tube · CPU' if self.p['Renderer']==2 else 'Physical · CPU') if self.p['Renderer'] else filmcore.device())
         self.output.setEnabled(True);self.cancel.hide()
-        msg='Saved  /  '+Path(self.worker.args[0]).name if Path(self.worker.args[0]).exists() else 'Export cancelled'
+        msg='Saved  /  '+self.worker.src.last_output.name if self.worker.src.last_output else 'Export cancelled'
         if msg.startswith('Saved') and self.worker.src.last_encoder:
             msg+='  /  '+self.worker.src.last_encoder
         if self.worker.error:msg='Export failed';self.warn(self.worker.error)
