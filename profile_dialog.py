@@ -120,7 +120,7 @@ class StatusDelegate(QStyledItemDelegate):
     """Show each film profile's status after its name in the stock menu. Item text stays the name."""
     def __init__(self, combo):
         super().__init__(combo)
-        self.base = combo.itemDelegate()  # keeps the combo's own separator drawing
+        self.base = combo.itemDelegate()  # keeps the combo's own separator drawing; install with combo.view().setItemDelegate, since QComboBox.setItemDelegate deletes this base
 
     def separator(self, index):
         return index.data(Qt.AccessibleDescriptionRole) == 'separator'

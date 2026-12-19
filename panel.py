@@ -97,7 +97,7 @@ def build(d,body):
     d.presets.model().item(d.presets.count()-1).setEnabled(False)
     d.presets.setStyleSheet('QComboBox {combobox-popup: 0;}')
     d.presets.setMaxVisibleItems(12)
-    d.presets.setItemDelegate(profile_dialog.StatusDelegate(d.presets))
+    d.presets.view().setItemDelegate(profile_dialog.StatusDelegate(d.presets))  # view(): QComboBox::setItemDelegate deletes the base delegate
     d.presets.activated[str].connect(d.preset)
     button(l,'Add film profile…',d.add_profile)
     slider(l,'Mix','Intensity')

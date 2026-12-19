@@ -63,12 +63,13 @@ app=QApplication([])
 assert key3 in stocks.profiles
 combo=QComboBox();combo.addItems(['Clean',stocks.label(stocks.profiles[key3]),'Kodak Gold 200'])
 combo.insertSeparator(1)
-dl=profile_dialog.StatusDelegate(combo);combo.setItemDelegate(dl)
+dl=profile_dialog.StatusDelegate(combo);combo.view().setItemDelegate(dl)
 texts=[]
 for i in range(combo.count()):
     o=QStyleOptionViewItem();dl.initStyleOption(o,combo.model().index(i,0));texts.append(o.text)
 assert texts==['Clean','','Custom · Look cal   ·   Calibrated','Kodak Gold 200   ·   Experimental'],texts
 assert combo.itemText(2)=='Custom · Look cal'
+dl.sizeHint(QStyleOptionViewItem(),combo.model().index(1,0))  # base separator delegate must still be alive
 dlg=profile_dialog.ProfileDialog(None,tmp/'cal.lstock')
 assert dlg.values()[1:]==('Look',400,'negative',1.2,'Test')
 print('PASS 4 versioned formats, checksums, status rules, .lstock import/export, legacy keys and menu status')
