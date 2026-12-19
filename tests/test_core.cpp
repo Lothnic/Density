@@ -41,7 +41,7 @@ int main() {
     std::vector<std::string> names;
     for (const auto& stage : g.stages()) names.push_back(stage->name());
     auto at = [&](const char* name) { return std::find(names.begin(), names.end(), name) - names.begin(); };
-    const char* order[] = {"colour.to_working", "tone", "optics", "film", "grain", "saturation"};
+    const char* order[] = {"tube", "colour.to_working", "tone", "optics", "film", "damage", "grain", "saturation", "dust", "scratches", "weave", "frames"};
     for (size_t i = 1; i < std::size(order); i++) CHECK(at(order[i - 1]) < at(order[i]) && at(order[i]) < std::ssize(names));
     CHECK(g.run(r.image, Settings(), FrameInfo{}).data == r.image.data);
     std::puts("PASS core");

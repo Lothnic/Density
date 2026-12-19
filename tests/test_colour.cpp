@@ -76,9 +76,11 @@ int main() {
     for (const std::string& n : colourInputs())
         for (float v : convertColour(convertColour(grey, "sRGB", n), n, "sRGB").data) CHECK(std::fabs(v - .4f) < 1e-4);
 
-    // The graph runs the input transform before the film stage.
+    // The graph runs the input transform (test_core checks the order).
     Graph graph;
-    CHECK(graph.stages().size() >= 2 && graph.stages().front()->name() == "colour.to_working");
+    bool working = false;
+    for (const auto& stage : graph.stages()) working |= stage->name() == "colour.to_working";
+    CHECK(working);
 
     std::puts("ICC profiles vs 1.0 colour.icc (relative colorimetric RGB -> XYZ, 17^3 grid)");
     for (const std::string& n : colourOutputs()) {
