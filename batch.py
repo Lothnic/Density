@@ -47,7 +47,7 @@ def grade_for(args):
         settings=dict(Renderer=1,Stock=stocks.ids.index('GOLD_200'),Grain=32,Size=4,Halation=15)
     elif args.project:
         data = json.loads(args.project.read_text(encoding='utf-8'))
-        if not isinstance(data, dict) or type(data.get('version')) != int or data['version'] not in (1,2,3,4):
+        if not isinstance(data, dict) or type(data.get('version')) != int or data['version'] not in (1,2,3,4,5):
             raise ValueError('Unsupported project version')
         settings = data.get('settings')
         if not isinstance(settings, dict):

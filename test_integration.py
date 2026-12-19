@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
     project=tmp/'sample.lumen'
     QFileDialog.getSaveFileName=lambda *a:(str(project),'')
     desk.save()
-    assert json.loads(project.read_text())['version']==4
+    assert json.loads(project.read_text())['version']==5
     desk.preset('Clean');desk.load(str(project))
     idle()
     assert desk.p==old

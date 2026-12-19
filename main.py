@@ -1,4 +1,4 @@
-import os,sys,json,profile_dialog,engine,stocks,panel,filmcore
+import os,sys,json,profile_dialog,engine,stocks,panel,filmcore,projects
 from engine import limits
 from pathlib import Path
 from PyQt5.QtWidgets import *
@@ -102,6 +102,7 @@ class Desk(QWidget):
         foot=row(root);self.status=label(foot,'LOCAL   /   Originals stay untouched','info');foot.addStretch()
         self.backend=label(foot,filmcore.device(),'info')
         self.cancel=btn(foot,'Cancel export',self.abort);self.cancel.hide()
+        self.project=None;self.autosave=projects.Autosave(self)
     def choice(self,k,v):
         self.remember()
         if k=='Renderer' and self.p['Renderer']==2:self.pages.setCurrentIndex(0)
@@ -176,11 +177,13 @@ class Desk(QWidget):
         if not path:return
         self.stop()
         try:
-            d={}
+            d={};project=relinked=None
             if path.endswith('.lumen'):
-                d=json.loads(Path(path).read_text())
-                if d['version'] not in (1,2,3,4):raise ValueError('Unsupported project version')
-                path=d['media']
+                project,d=path,projects.read(path)
+                path=projects.locate(d,project)
+                if not path:
+                    path=relinked=projects.relink(self,d['media'])
+                    if not path:return
             src=Media(path)
             p=defaults|stocks.resolve(d)
             if set(p)!=set(defaults) or any(type(v)!=int or not limits[k][0]<=v<=limits[k][1] for k,v in p.items()):raise ValueError('Invalid edit settings')
@@ -201,6 +204,7 @@ class Desk(QWidget):
             for s,v in zip(self.bounds,[start,end]):s.setRange(0,src.duration);s.setValue(v)
             self.name.setText(f'{Path(path).name[:32]}   /   {src.size[0]} × {src.size[1]}')
             self.sync();self.paint()
+            self.project=project;self.autosave.mark(dirty=bool(relinked))
         except Exception as e:self.warn(e)
     def paint(self):
         self.delay.stop()
@@ -276,17 +280,14 @@ class Desk(QWidget):
         except Exception as e:self.stop();self.warn(e)
     def save(self):
         if not self.src:return self.warn('Open media first')
-        path=QFileDialog.getSaveFileName(self,'Save edit','','Lumen edit (*.lumen)')[0]
+        path=QFileDialog.getSaveFileName(self,'Save edit',self.project or '','Lumen edit (*.lumen)')[0]
         if not path:return
         if not path.endswith('.lumen'):path+='.lumen'
         try:
             if Path(path).resolve()==Path(self.src.path):raise ValueError('Choose a separate edit file')
-            data=json.dumps(dict(version=4,stock_id=stocks.ids[self.p['Stock']],media=self.src.path,settings=self.p,range=[s.value() for s in self.bounds]),indent=2)
-            # Write beside the target, then swap, so a failed write never truncates the old edit.
-            tmp=Path(path+'.tmp')
-            try:
-                tmp.write_text(data,encoding='utf-8');os.replace(tmp,path)
-            finally:tmp.unlink(missing_ok=True)
+            # Written beside the target, then swapped, so a failed write never truncates the old edit.
+            projects.write_atomic(path,json.dumps(self.autosave.record(path),indent=2))
+            self.project=path;self.autosave.mark();projects.mark_handled()
             self.status.setText('Saved edit  /  '+Path(path).name)
         except Exception as e:self.warn(e)
     def export(self):
@@ -328,4 +329,5 @@ if __name__=='__main__':
     app=QApplication(sys.argv);window=Desk();window.show()
     if sys.argv[1:]==['--demo']:window.demo()
     elif len(sys.argv)>1:window.load(sys.argv[1])
+    else:projects.offer_recovery(window)
     sys.exit(app.exec_())
