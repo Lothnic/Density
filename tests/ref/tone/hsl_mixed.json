@@ -1,0 +1,15 @@
+{
+ "frame": 0,
+ "height": 96,
+ "seed": 3481,
+ "settings": {
+  "Aqua Hue": -15,
+  "Blue Saturation": -60,
+  "Magenta Lightness": 25,
+  "Orange Saturation": 40,
+  "Red Hue": 20,
+  "Yellow Lightness": -30
+ },
+ "stage": "hsl",
+ "width": 128
+}

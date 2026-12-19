@@ -1,0 +1,21 @@
+{
+ "frame": 0,
+ "height": 96,
+ "seed": 3481,
+ "settings": {
+  "Curve Blue 128": 0,
+  "Curve Blue 192": 0,
+  "Curve Blue 64": 50,
+  "Curve Green 128": 0,
+  "Curve Green 192": 0,
+  "Curve Green 64": 0,
+  "Curve Master 128": 20,
+  "Curve Master 192": 0,
+  "Curve Master 64": 30,
+  "Curve Red 128": 0,
+  "Curve Red 192": -40,
+  "Curve Red 64": 0
+ },
+ "stage": "curves",
+ "width": 128
+}

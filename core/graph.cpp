@@ -1,4 +1,5 @@
 #include "graph.h"
+#include "tone.h"
 
 // One ordered list mirroring 1.0 engine.render. Lines marked "todo" are not ported yet:
 // a lane replaces its line with list.push_back(...) in place, keeping the order.
@@ -7,10 +8,7 @@ Graph::Graph(Backend backend) {
     // todo rawdev.apply
     // todo tube (Renderer 2) returns here
     // todo colour.to_working
-    // todo exposure, warmth, shadows/highlights, midtones/whites/blacks, tint, vibrance, push, flash, analogize
-    // todo contrast, fade
-    // todo curves.apply
-    // todo hsl.apply
+    list.push_back(std::make_unique<ToneStage>());  // exposure .. analogize, contrast, fade, curves.apply, hsl.apply
     // todo vintage lens
     // todo lab.diffuse
     // todo straylight.apply
@@ -23,7 +21,7 @@ Graph::Graph(Backend backend) {
     // todo stocks.apply when the native core is off
     // todo lab.damage, lab.finish
     // todo Python grain (non-physical)
-    // todo saturation
+    list.push_back(std::make_unique<SaturationStage>());
     // todo dust, scratches
     // todo weave, jitter, breathing
     // todo frames.apply
