@@ -2,6 +2,7 @@
 #include "colour.h"
 #include "tone.h"
 #include "optics.h"
+#include "grain.h"
 
 // One ordered list mirroring 1.0 engine.render. Lines marked "todo" are not ported yet:
 // a lane replaces its line with list.push_back(...) in place, keeping the order.
@@ -18,7 +19,7 @@ Graph::Graph(Backend backend) {
     // stocks.apply (Pillow 8-bit cube) only ran when the native core was off; 2.0 always has it, so
     // FilmStage applies the stock table (lut.h stockTable). Callers resolve "Stock" with withStock first.
     // todo lab.damage, lab.finish
-    // todo Python grain (non-physical)
+    list.push_back(std::make_unique<GrainStage>());  // Python classic grain (non-physical)
     list.push_back(std::make_unique<SaturationStage>());
     // todo dust, scratches
     // todo weave, jitter, breathing
