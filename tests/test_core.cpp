@@ -1,4 +1,5 @@
 // Settings, JSON sidecar and reference image round trip.
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include "check.h"
@@ -39,7 +40,7 @@ int main() {
     Graph g;
     std::string order;
     for (const auto& stage : g.stages()) order += stage->name() + " ";
-    CHECK(order.find("tone ") < order.find("film ") && order.find("film ") < order.find("saturation "));
+    CHECK(order.find("colour.to_working ") < order.find("tone ") && order.find("tone ") < order.find("film ") && order.find("film ") < order.find("saturation "));
     CHECK(g.run(r.image, Settings(), FrameInfo{}).data == r.image.data);
     std::puts("PASS core");
 }

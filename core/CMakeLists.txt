@@ -1,13 +1,14 @@
-add_library(lumencore2 STATIC image.cpp settings.cpp film.cpp graph.cpp lut.cpp tone.cpp)
+add_library(lumencore2 STATIC image.cpp settings.cpp film.cpp graph.cpp lut.cpp tone.cpp colour.cpp)
 target_include_directories(lumencore2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 find_package(OpenMP)
-# lut.cpp: Hald images, ICC descriptions, user profile metadata and digests.
+# lut.cpp: Hald images, ICC descriptions, user profile metadata and digests (OpenSSL, zlib).
+# colour.cpp: OpenColorIO transforms, LittleCMS profiles, OpenImageIO still embedding.
 find_package(OpenSSL REQUIRED)
 find_package(nlohmann_json REQUIRED)
 find_package(PkgConfig REQUIRED)
 # OpenImageIO through pkg-config: its CMake config demands the optional command-line tools.
-pkg_check_modules(LUT_DEPS REQUIRED IMPORTED_TARGET OpenImageIO lcms2 zlib)
-target_link_libraries(lumencore2 PRIVATE PkgConfig::LUT_DEPS OpenSSL::Crypto nlohmann_json::nlohmann_json)
+pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET OpenImageIO OpenColorIO lcms2 zlib)
+target_link_libraries(lumencore2 PUBLIC PkgConfig::DEPS PRIVATE OpenSSL::Crypto nlohmann_json::nlohmann_json)
 if(OpenMP_CXX_FOUND)
   target_link_libraries(lumencore2 PRIVATE OpenMP::OpenMP_CXX)
 endif()
