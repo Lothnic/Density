@@ -8,7 +8,7 @@ from PyQt5.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 )
 
-import stocks, filmcore
+import stocks, filmcore, temporal
 from engine import render
 
 
@@ -19,8 +19,9 @@ class Signals(QObject):
 
 class PairRender(QRunnable):
     """Workers own immutable inputs and have no GUI references."""
-    def __init__(self, image, settings, frame):
+    def __init__(self, image, settings, frame, span=0):
         super().__init__()
+        self.span = span
         self.source = image
         self.settings = settings.copy()
         self.frame = frame
@@ -34,7 +35,7 @@ class PairRender(QRunnable):
                 if self.cancel.is_set():
                     return
                 p = self.settings | dict(Physical=1, Grain=amount)
-                out.append(render(self.source, p, self.frame))
+                out.append(render(self.source, p, self.frame, span=self.span))
             if not self.cancel.is_set():
                 self.signals.ready.emit(tuple(out))
         except Exception as exc:
@@ -90,6 +91,8 @@ class Inspector(QDialog):
             source, kind = desk.raw, 'Video preview'
             frame = desk.frame
             kind += f'   /   Frame {frame}'
+            # Same exposure index and grain scale as the preview being inspected.
+            frame = temporal.exposure(frame, desk.src.fps, p)
         else:
             # The Python fallback needs several full-frame float64 arrays.
             limit = 24000000 if filmcore.enabled() else 3000000
@@ -162,7 +165,7 @@ class Inspector(QDialog):
         close.setDefault(True)
         close.clicked.connect(self.reject)
         footer.addWidget(close)
-        job = PairRender(source, p, frame)
+        job = PairRender(source, p, frame, max(desk.src.size))
         job.signals.ready.connect(self.update_pair)
         job.signals.failed.connect(self.failed)
         self.finished.connect(lambda _, cancel=job.cancel: cancel.set())

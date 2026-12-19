@@ -1,6 +1,6 @@
 # Lumen Desk 1.0.0
 
-Desktop photo and single-clip video editor. The archive includes a Linux x86-64 native renderer, its C++20 and Vulkan sources, a physically modelled Kodak Gold 200 profile and a numerical SDR test chart. Import your own .cube or Hald tables as additional film profiles.
+Desktop photo and single-clip video editor. The archive includes a Linux x86-64 native renderer, its C++20 and Vulkan sources, a physically modelled Gold 200 profile (shown as Harvest 200) and a numerical SDR test chart. Import your own .cube or Hald tables as additional film profiles.
 
 ## New camera processes
 
@@ -8,14 +8,14 @@ Open a photo or clip. Choose Film → Stock and use the first menu. Instant uses
 
 - Physical · Gold 200 develops a three-layer negative and scans the result. Choose Grain · count developed sites for slower stochastic development. Choose Direct in Prints to see the scan without another print effect. The light temperature slider simulates an illuminant, so warmer light comes from lower kelvin values. Development time and temperature are virtual controls. Return to 6500 K, 100% and 38 °C for the reference settings.
 - Tube · colour video keeps charge across frames. Open a clip and press Play to see the trails. Tube EV drives exposure, Traps controls charge retention, Beam controls the available read current and Fatigue affects temporary colour damage. A still has a single read. A fresh export starts from empty targets at the in point. Preview is sampled at 12 fps and may differ from full frame rate output.
-- Kodak Gold 200 in Instant is the faster proof: it samples Gold200_Physical_Preview.cube, baked from the default Physical settings. It cannot encode grain, reflections or frame history.
+- Harvest 200 in Instant is the faster proof: it samples Gold200_Physical_Preview.cube, baked from the default Physical settings. It cannot encode grain, reflections or frame history.
 
 Batch examples
 
     sh batch.sh --physical-gold -o developed input.jpg
     sh batch.sh --tube -o tube_output clip.mp4
 
-See Physical.md for modeling decisions and measurements. Projects for these modes should be opened in 0.4.0 or newer. The desktop reader still expects processed RGB media. Android can create DNG originals on supported cameras.
+See Physical.md for modeling decisions and measurements. Projects for these modes should be opened in 0.4.0 or newer. Camera RAW files (DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2) open through rawpy with RAW exposure, temperature and tint controls. Android can create DNG originals on supported cameras.
 
 ## Launch on Linux
 
@@ -23,21 +23,27 @@ Extract the whole archive. Open a terminal in the CoreDesk folder and run
 
     sh run.sh --demo
 
-The demo opens the built-in chart with Kodak Gold 200 and physical grain. Press B for the original. Open Texture → Inspect physical grain, choose 400%, and drag either pane. Toggle the amplified difference view to see the changed pixels. The inspection leaves your edit unchanged.
+The demo opens the built-in chart with Harvest 200 (Gold 200) and physical grain. Press B for the original. Open Texture → Inspect physical grain, choose 400%, and drag either pane. Toggle the amplified difference view to see the changed pixels. The inspection leaves your edit unchanged.
 
-The scripts try python3 and then /usr/bin/python3 if imports are missing. To specify an interpreter use PYTHON=/path/to/python sh run.sh. Dependencies are Python 3.10+, PyQt5, NumPy, Pillow and SciPy. Install missing libraries in a virtual environment with python3 -m venv .venv, then .venv/bin/python -m pip install -r requirements.txt. Use PYTHON=.venv/bin/python sh run.sh. Install FFmpeg and ffprobe on PATH for video. FFmpeg needs H.264 and AAC support.
+The scripts try python3 and then /usr/bin/python3 if imports are missing. To specify an interpreter use PYTHON=/path/to/python sh run.sh. Dependencies are Python 3.10+, PyQt5, NumPy, Pillow, SciPy, rawpy (camera RAW) and OpenColorIO (colour management). Install missing libraries in a virtual environment with python3 -m venv .venv, then .venv/bin/python -m pip install -r requirements.txt. Use PYTHON=.venv/bin/python sh run.sh. Install FFmpeg and ffprobe on PATH for video. FFmpeg needs H.264 and AAC support.
 
-## Check your RTX 4060
+## Check your GPU
 
-The lower right corner identifies the film renderer. Auto prefers a Vulkan compute device named 4060, then another discrete GPU, then other hardware. If Vulkan only offers software rendering, Auto uses C++ on the CPU. It falls back to the Python reference if no compatible native library loads.
+The lower right corner identifies the film renderer. Auto prefers a discrete Vulkan GPU, then an integrated one. If Vulkan only offers software rendering, Auto uses C++ on the CPU. It falls back to the Python reference if no compatible native library loads.
 
-For an explicit CPU comparison against the hardware 4060 run
+For an explicit CPU comparison against the hardware GPU run
 
-    sh benchmark.sh --require-4060 --width 1920 --height 1080 --runs 5
+    sh benchmark.sh --require-gpu --width 1920 --height 1080 --runs 5
 
-The command stops if the selected device is not a hardware 4060. The initial run warms the shader. Timings include native film processing, host transfers and tiling. Other filters, media decode, UI and encoding are outside this measurement. See Tests_0.4.0.txt for the current suite. On the RTX 4060 Laptop GPU used to package 0.3.1, the 1920 × 1080 Gold 200 stage measured a 55.8 ms median (15.0 frames/s) against 1638.9 ms on the CPU, with frame 0 identical on both backends.
+The command stops if Vulkan does not select a hardware GPU. The initial run warms the shader. Timings include native film processing, host transfers and tiling. Other filters, media decode, UI and encoding are outside this measurement. Run sh check.sh for the current suite. On the RTX 4060 Laptop GPU used to package 0.3.1, the 1920 × 1080 Gold 200 stage measured a 55.8 ms median (15.0 frames/s) against 1638.9 ms on the CPU, with frame 0 identical on both backends.
 
 The render and encoding devices are independent. Select Auto H.264, NVIDIA NVENC or CPU x264 in the video controls. Auto probes a real NVENC encode and can restart with x264 if the hardware encoder fails. Explicit NVENC reports failure if unavailable. The footer shows the completed video's encoder. The GUI defaults to Auto. Batch defaults to x264 and honors LUMEN_ENCODER=auto, nvenc or x264. Video export also offers H.265 (NVENC or x265), ProRes 422 HQ and 4444 (.mov), DNxHR HQ and HQX (.mov) and AV1 (NVENC or SVT-AV1). Only codecs that pass a real one-frame encode at the clip size are listed. Before a video export a dialog shows the pixel format, bit depth, range, frame rate and audio choice. Batch takes --codec auto, nvenc, x264, h265, prores_hq, prores_4444, dnxhr_hq, dnxhr_hqx or av1. Frames are rendered as 8-bit RGB; 10-bit codecs do not add source precision.
+
+## Desk layout
+
+The header tabs switch workspaces: Library (imported folders, search, thumbnails and relink; Ctrl+L), Develop, Film Lab, Motion and Deliver. Tab collapses the sidebars, except while typing in a value field. Each Film Lab module has Bypass (render it at its defaults, settings kept) and Reset. Type a value into the field beside a slider to set it exactly.
+
+For a clip, the ◇ button beside a slider sets a keyframe at the playhead; right-click it to cycle linear, ease-in-out and hold. Once a setting has keyframes, any change to it (slider, typed value, reset, preset or recipe) keys it at the playhead. Undo covers keyframe edits. Export and batch --project follow the keyframes; a bypassed module ignores them.
 
 ## Add new stocks
 

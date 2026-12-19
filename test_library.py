@@ -57,4 +57,10 @@ assert not w.busy and w.list.count()==4
 w.query.setText('clip');assert w.list.count()==1
 w.open(w.list.item(0));assert Desk.loaded==[str(shots/'clip.mp4')]
 w.stop.set()
+# Allowlisted photo types only; a project with no media path or a corrupt cache never breaks a scan.
+assert library.kind('a.eps') is None and library.kind('a.ps') is None and library.kind('a.dng')=='photo'
+(shots/'null.lumen').write_text(json.dumps(dict(version=5,settings={},media=dict(relative='gone.mp4',absolute=None))))
+assert library.scan()==[]
+(d/'data'/'library.sqlite').write_bytes(b'not a database'*100)
+assert library.scan()==[] and library.search()
 print('PASS library index, search, thumbnails, missing + relink, rebuild from folders, dock')

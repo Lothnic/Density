@@ -146,7 +146,7 @@ def render(im,p,frame=0,precise=False,span=0):
     if p['Saturation']:
         grey=(x[:,:,0]*.2126+x[:,:,1]*.7152+x[:,:,2]*.0722)[:,:,None]
         x=grey+(x-grey)*(1+p['Saturation']/100)
-    if precise and not (p['Dust'] or p['Weave'] or p['Jitter'] or p['Breathing'] or p.get('Frame style',0)):
+    if precise and not (p['Dust'] or p.get('Scratches') or p['Weave'] or p['Jitter'] or p['Breathing'] or p.get('Frame style',0)):
         # ponytail: float result for 16-bit/float writers. Dust, motion and frames stay 8-bit PIL operations.
         return np.clip(x,0,1).astype('f')
     out=to_image(x)

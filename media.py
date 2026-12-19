@@ -137,6 +137,8 @@ class Media:
             with suppress(BrokenPipeError):enc.stdin.close()
 
     def export(self,path,p,start=0,end=None,progress=lambda v:None,cancel=lambda:False,encoder=None,keys=None,audio=True):
+        # Bypass wins over keyframes, as in the preview: drop keys of bypassed modules.
+        keys={k:v for k,v in (keys or {}).items() if k not in filmlab.bypassed(p)}
         p=filmlab.effective(p)
         target=Path(path).resolve()
         if target.exists():raise ValueError('Choose a new output filename')

@@ -69,4 +69,14 @@ answers=[];projects.offer_recovery(desk2)   # nothing left to offer
 desk2.adjust('Exposure',-3);desk2.autosave.tick();assert projects.pending()
 desk2.save();assert projects.pending() is None   # saving clears the offer
 desk.close();desk2.close();shutil.rmtree(tmp)
+# Restore that fails keeps the snapshot aside instead of losing it.
+desk2.adjust('Exposure',5);desk2.autosave.tick();snap=projects.pending()
+rec=json.loads(snap.read_text());rec['media']=dict(relative=None,absolute='/nonexistent/x.png');snap.write_text(json.dumps(rec))
+answers=[QMessageBox.Yes,QMessageBox.No]
+desk3=Desk();desk3.warn=errors.append;projects.offer_recovery(desk3)
+assert projects.pending() is None and snap.with_name('kept-'+snap.name).exists() and 'kept' in str(errors[-1])
+desk3.close()
+# Saving keeps permissions and survives unreachable media.
+t=tmp/'perm.lumen';t.write_text('{}');os.chmod(t,0o664);projects.write_atomic(t,'{}');assert t.stat().st_mode&0o777==0o664
+assert 'sha256' not in projects.record(tmp/'gone.png',None,{},[0,0],t)['media']
 print('PASS v5 save, fingerprint, relative/absolute resolve, v4 migration, relink check, autosave keep-5, recovery offer')

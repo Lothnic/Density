@@ -11,7 +11,9 @@ from media import Media
 import projects
 from portable import data_dir
 
-PHOTO={e for e,f in Image.registered_extensions().items() if f in Image.OPEN}
+import rawdev
+# Allowlist: the background scan must never feed untrusted files to Ghostscript (.eps/.ps) or other exotic decoders.
+PHOTO={'.jpg','.jpeg','.png','.tif','.tiff','.webp','.bmp',*rawdev.EXTS}
 VIDEO={'.mp4','.mov','.m4v','.mkv','.avi','.webm','.mts','.m2ts','.mxf','.mpg','.mpeg'}
 SCHEMA='''create table if not exists items(path text primary key,name text,kind text,fingerprint text,
 size integer,width integer,height integer,duration real,mtime real,thumb text,media text)'''
@@ -20,9 +22,15 @@ def home():
     return Path(os.environ.get('LUMEN_LIBRARY_DIR') or data_dir()/'LumenDesk'/'library')
 
 def connect():
-    home().mkdir(parents=True,exist_ok=True)
-    db=sqlite3.connect(home()/'library.sqlite',timeout=30)
-    db.execute(SCHEMA);return db
+    home().mkdir(parents=True,exist_ok=True);f=home()/'library.sqlite'
+    for retry in (True,False):
+        db=sqlite3.connect(f,timeout=30)
+        try:db.execute(SCHEMA);return db
+        except sqlite3.DatabaseError as e:
+            db.close()
+            # A corrupt cache is rebuilt by scan(). Locked or busy is an OperationalError: never delete then.
+            if not retry or isinstance(e,sqlite3.OperationalError):raise
+            f.unlink()
 
 def sources():
     f=home()/'library.json'
@@ -84,7 +92,7 @@ def scan(cancel=lambda:False):
             except Exception:errors.append(p);found.discard(p)
             db.commit()
         # Media used by an indexed project stays listed, flagged missing, until relinked.
-        for (m,) in db.execute("select distinct media from items where kind='project'").fetchall():
+        for (m,) in db.execute("select distinct media from items where kind='project' and media is not null").fetchall():
             if m in found:continue
             if os.path.isfile(m) and kind(m):
                 try:_index(db,m,known.get(m));found.add(m);continue

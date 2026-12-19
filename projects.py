@@ -1,9 +1,10 @@
 """Project files (.lumen v5), media relinking and autosave recovery snapshots."""
-import copy,hashlib,json,os,tempfile,time
+import copy,hashlib,json,os,stat,tempfile,time
 from pathlib import Path
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QFileDialog,QMessageBox
 import stocks
+from portable import data_dir
 
 VERSION=5
 MiB=1<<20
@@ -22,8 +23,11 @@ def record(media,stock_id,settings,span,at):
     media=str(Path(media).resolve())
     try:rel=os.path.relpath(media,Path(at).resolve().parent)
     except ValueError:rel=None   # another drive on Windows
+    # Unreachable media (unplugged drive) must not block saving the edit; relink then skips the check.
+    try:fp=fingerprint(media)
+    except OSError:fp={}
     return dict(version=VERSION,stock_id=stock_id,settings=settings,range=span,
-                media=dict(relative=rel,absolute=media,**fingerprint(media)))
+                media=dict(relative=rel,absolute=media,**fp))
 
 def read(path):
     """Load and migrate a v1-v5 project to v5."""
@@ -53,16 +57,18 @@ def relink(parent,m):
     return path or None
 
 def write_atomic(path,text):
-    path=Path(path)
+    # Replace a symlink's target, not the link, and keep an existing file's permissions.
+    path=Path(os.path.realpath(path))
     with tempfile.NamedTemporaryFile('w',encoding='utf-8',dir=path.parent,prefix='.'+path.name,delete=False) as f:
-        try:f.write(text);f.flush();os.fsync(f.fileno())
+        try:
+            if path.exists():os.chmod(f.name,stat.S_IMODE(path.stat().st_mode))
+            f.write(text);f.flush();os.fsync(f.fileno())
         except BaseException:f.close();os.unlink(f.name);raise
     try:os.replace(f.name,path)
     except BaseException:os.unlink(f.name);raise
 
 def recovery_dir():
-    data=Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local/share')
-    return Path(os.environ.get('LUMEN_RECOVERY_DIR') or data/'LumenDesk'/'recovery')
+    return Path(os.environ.get('LUMEN_RECOVERY_DIR') or data_dir()/'LumenDesk'/'recovery')
 
 def snapshots():
     return sorted(recovery_dir().glob('[0-9]'*20+'.lumen'))
@@ -98,7 +104,8 @@ class Autosave:
         if seconds>0:self.timer.start(int(seconds*1000))
     def state(self):
         d=self.desk
-        return d.src and (d.src.path,d.p.copy(),[s.value() for s in d.bounds],json.dumps(d.kf,sort_keys=True))
+        # Keyframed values in d.p follow the playhead; the keyframes themselves are the state.
+        return d.src and (d.src.path,{k:v for k,v in d.p.items() if k not in d.kf},[s.value() for s in d.bounds],json.dumps(d.kf,sort_keys=True))
     def mark(self,dirty=False):self.clean=self.last=None if dirty else self.state()
     def dirty(self):
         s=self.state();return bool(s) and s!=self.clean
@@ -115,9 +122,13 @@ def offer_recovery(desk):
     """On launch: offer to restore the newest unsaved snapshot into desk."""
     path=pending()
     if not path:return
+    if QMessageBox.question(desk,'Lumen Desk','Restore the unsaved edit from your last session?')==QMessageBox.Yes:
+        desk.load(str(path))
+        if desk.src:
+            desk.project=json.loads(path.read_text(encoding='utf-8')).get('project')
+            desk.autosave.mark(dirty=True)
+        else:
+            # Restore failed (missing media...): set the snapshot aside, out of pruning, and say where.
+            kept=path.with_name('kept-'+path.name);os.replace(path,kept)
+            desk.warn(f'The unsaved edit was kept at\n{kept}\nOpen it with Open edit once its media is available.')
     mark_handled(int(path.stem))
-    if QMessageBox.question(desk,'Lumen Desk','Restore the unsaved edit from your last session?')!=QMessageBox.Yes:return
-    desk.load(str(path))
-    if desk.src:
-        desk.project=json.loads(path.read_text(encoding='utf-8')).get('project')
-        desk.autosave.mark(dirty=True)

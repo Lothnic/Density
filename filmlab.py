@@ -5,7 +5,7 @@ NAMES=['Stock','Expired','Diffuse','Prints','Light','Color','Texture','Optics']
 initial={'Bypass '+n:0 for n in NAMES}
 limits={k:(0,1) for k in initial}
 # Display units per slider tick where the panel shows something other than the raw tick.
-UNITS={'Leak spread':.05,'Burn reach':.05,'Burn warmth':.05,'Leak warmth':.05,'Grain ISO':50,'Exposure':.1,'Push':.25}
+UNITS={'Leak spread':.05,'Burn reach':.05,'Burn warmth':.05,'Leak warmth':.05,'Grain ISO':50,'Exposure':.1,'RAW exposure':.1,'Push':.25}
 
 def modules():
     from engine import controls as c
@@ -19,14 +19,14 @@ def modules():
             'Light':keys('Light','Curves'),'Color':keys('Colour','HSL'),
             'Texture':['Physical','Gauge']+keys('Emulsion','Motion','Frames'),'Optics':keys('Optics','Halo','Stray')}
 
+def bypassed(p):
+    return {k for n,keys in modules().items() if p.get('Bypass '+n) for k in keys}
+
 def effective(p):
     """Grade as rendered: each bypassed module takes its defaults, bypass flags cleared."""
     if not any(p.get(k) for k in initial):return p
     from engine import defaults
-    q=dict(p)
-    for n,keys in modules().items():
-        if p.get('Bypass '+n):q.update({k:defaults[k] for k in keys})
-    return q|initial
+    return p|{k:defaults[k] for k in bypassed(p)}|initial
 
 def reset(d,name):
     from engine import defaults

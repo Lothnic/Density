@@ -57,7 +57,7 @@ class Desk(QWidget):
             if key:b.setShortcut(QKeySequence(key))
             return b
         head=row(root);label(head,'◒   LUMEN  DESK','title');head.addStretch()
-        btn(head,'Library',lambda:self.library.setVisible(not self.library.isVisible()),'Ctrl+L')
+        btn(head,'Library',lambda:self.shell.show('Library'),'Ctrl+L')
         btn(head,'Test chart',self.demo)
         btn(head,'Open media',self.choose,'Ctrl+O')
         btn(head,'Open edit',self.restore)
@@ -112,10 +112,14 @@ class Desk(QWidget):
         if not self.p['Stock']:return self.warn('Choose a named stock first')
         self.remember();self.p=defaults|dict(Stock=self.p['Stock'],Camera=0);self.sync()
     def remember(self):
-        self.history=(self.history+[self.p.copy()])[-80:];self.redos.clear()
+        self.history=(self.history+[(self.p.copy(),copy.deepcopy(self.kf))])[-80:];self.redos.clear()
     def undo(self,redo):
         a,b=(self.redos,self.history) if redo else (self.history,self.redos)
-        if a:b.append(self.p);self.p=a.pop();self.sync()
+        if a:
+            b.append((self.p,self.kf));p,self.kf=a.pop()
+            self.p=keyframes.evaluate(p,self.kf,self.now());self.sync()
+    def now(self):
+        return 0 if not self.src or self.src.photo else self.raw_time
     def preset(self,name):
         name=stocks.aliases.get(name,name)
         if name in looks:
@@ -138,13 +142,17 @@ class Desk(QWidget):
         self.sync()
     def adjust(self,k,v):
         if not self.sl[k][0].isSliderDown():self.remember()
-        if k in self.kf:keyframes.put(self.kf,k,self.raw_time,v)
         self.p[k]=v;self.sync()
     def key_toggle(self,k):
-        keyframes.toggle(self.kf,k,self.raw_time,self.p[k]);self.sync()
+        self.remember();keyframes.toggle(self.kf,k,self.raw_time,self.p[k])
+        self.p=keyframes.evaluate(self.p,self.kf,self.now());self.sync()
     def key_ease(self,k):
-        keyframes.cycle(self.kf,k,self.raw_time);self.sync()
+        self.remember();keyframes.cycle(self.kf,k,self.raw_time);self.sync()
     def sync(self):
+        # Any edit of a keyframed setting (slider, typed value, reset, preset, recipe) keys it at the playhead.
+        t=self.now()
+        for k,keys in self.kf.items():
+            if self.p[k]!=keyframes.value(keys,t):keyframes.put(self.kf,k,t,self.p[k])
         panel.refresh(self)
         if hasattr(self,'space'):self.space.setText(colour.describe(self.p))
         if hasattr(self,'shell'):self.shell.refresh()
@@ -200,7 +208,7 @@ class Desk(QWidget):
             if src.photo:
                 raw=src.photo.copy();raw.thumbnail((1300,950))
             else:raw=next(src.frames(start,src.duration,1100))
-            self.src=src;self.raw=raw;self.p=p;self.kf=kf;self.history=[];self.redos=[]
+            self.src=src;self.raw=raw;self.p=keyframes.evaluate(p,kf,start);self.kf=kf;self.history=[];self.redos=[]
             self.frame=0 if src.photo else round(start*float(src.fps))
             self.raw_time=start
             self.pixmap=None
@@ -219,7 +227,7 @@ class Desk(QWidget):
         if self.raw is None or self.seeking:return
         t=self.pos.value()/1000;self.clock.setText(self.readout(t))
         # Keyframed settings follow the displayed frame's time, as in export.
-        now=0 if self.src.photo else self.raw_time
+        now=self.now()
         q=keyframes.evaluate(self.p,self.kf,now)
         if q!=self.p:self.p=q;panel.refresh(self)
         keyframes.refresh(self,now,not self.src.photo)
@@ -325,14 +333,15 @@ class Desk(QWidget):
         self.stop();a,b=[s.value() for s in self.bounds]
         if self.src.duration and a>=b:return self.warn('Out must follow In')
         photo=bool(self.src.photo);codec,audio=self.encoder.currentData(),True
-        if not photo:
-            box=vcodec.dialog(self,self.src,codec)
-            if not box.exec_():return
-            codec,audio=box.choice();vext='.'+vcodec.CODECS[codec][1]
-        kinds=stills.PHOTO if photo else {vext:vext[1:].upper(),**stills.SEQUENCE}
+        # Format first: codec and audio only apply to a movie, never to a frame sequence.
+        kinds=stills.PHOTO if photo else {'.mp4':'MP4','.mov':'MOV',**stills.SEQUENCE}
         path,fmt=QFileDialog.getSaveFileName(self,'Choose a new file','',';;'.join(f'{v} (*{k})' for k,v in kinds.items()))
         if not path:return
         if stills.ext(path) not in kinds:path+=next((k for k,v in kinds.items() if fmt.startswith(v+' (')),next(iter(kinds)))
+        if not photo and stills.ext(path) not in stills.SEQUENCE:
+            box=vcodec.dialog(self,self.src,codec)
+            if not box.exec_():return
+            codec,audio=box.choice();path=str(Path(path).with_suffix('.'+vcodec.CODECS[codec][1]))
         self.worker=Writer();self.worker.encoder=codec;self.worker.audio=audio;self.worker.src=self.src;self.worker.keys=copy.deepcopy(self.kf);self.worker.args=(path,self.p.copy(),a,b)
         self.output.setEnabled(False);self.cancel.show();self.status.setText('Rendering…')
         self.worker.update.connect(lambda n:self.status.setText(f'Export   /   {n}%'))
@@ -363,6 +372,8 @@ class Desk(QWidget):
 if __name__=='__main__':
     app=QApplication(sys.argv);window=Desk();window.show()
     if sys.argv[1:]==['--demo']:window.demo()
-    elif len(sys.argv)>1:window.load(sys.argv[1])
-    else:projects.offer_recovery(window)
+    else:
+        # Recover first, so opening a file from the file manager never prunes or hides a crash snapshot.
+        projects.offer_recovery(window)
+        if len(sys.argv)>1 and not window.src:window.load(sys.argv[1])
     sys.exit(app.exec_())

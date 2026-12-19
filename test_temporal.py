@@ -56,4 +56,7 @@ with TemporaryDirectory() as tmp:
     held=[np.abs(v[i]-v[i+1]).mean() for i in range(0,len(v)-1,2)]
     moved=[np.abs(v[i]-v[i+1]).mean() for i in range(1,len(v)-1,2)]
     assert len(v)==12 and max(held)<.25*min(moved),(held,moved)
+from engine import render as _r,defaults as _d
+_im=Image.new('RGB',(200,150),(120,120,120));_p=_d|dict(Scratches=100,Seed=3)
+assert np.abs(np.asarray(_r(_im,_p),dtype='f')/255-np.asarray(_r(_im,_p,precise=True),dtype='f')/255).max()<.01,'precise renders keep scratches'
 print('PASS film cadence, order-independent exposures, dust life, fixed and drifting scratches, smooth weave and flicker, held export frames')

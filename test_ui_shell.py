@@ -1,6 +1,7 @@
 """Workspace switching, Tab collapse, status area, panel registration and theme."""
 import os
 os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+os.environ.setdefault('LUMEN_LIBRARY_DIR', __import__('tempfile').mkdtemp())
 import tempfile, subprocess as sp
 from pathlib import Path
 from PIL import Image
@@ -46,6 +47,14 @@ s.show('Motion')
 assert not s.left.isVisible() and not s.right.isVisible()
 QTest.keyClick(desk, Qt.Key_Tab)
 assert s.left.isVisible() and s.right.isVisible()
+# Tab in a text field moves focus instead of collapsing; the Library workspace shows the library panel.
+s.show('Library')
+assert desk.library.isVisible()
+desk.library.query.setFocus()
+QTest.keyClick(desk.library.query, Qt.Key_Tab)
+assert not s.collapsed and s.left.isVisible()
+s.show('Film Lab')
+assert not desk.library.isVisible()
 
 # Status area: histogram toggle, resolution, playback rate and renderer.
 s.histogram.click()

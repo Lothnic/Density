@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert b.list.count()==4 and all(not b.list.item(i).icon().isNull() for i in range(4))
     b.list.setCurrentRow([b.list.item(i).data(0x0100)['name'] for i in range(4)].index('Golden Summer'))
     b.apply()
-    assert w.p==gs and w.history[-1]==before
+    assert w.p==gs and w.history[-1][0]==before
     w.undo(False);assert w.p==before
     QInputDialog.getText=lambda *a:('Saved twice',True)
     b.save();assert b.list.count()==5 and recipes.find('Saved twice')
