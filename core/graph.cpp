@@ -1,4 +1,5 @@
 #include "graph.h"
+#include "print.h"
 
 // One ordered list mirroring 1.0 engine.render. Lines marked "todo" are not ported yet:
 // a lane replaces its line with list.push_back(...) in place, keeping the order.
@@ -17,13 +18,15 @@ Graph::Graph(Backend backend) {
     // todo bloom, and Python halation when the native core is off
     // todo vignette
     // todo acutance
-    // todo lab.age
+    list.push_back(std::make_unique<AgeStage>());  // lab.age: expired stock response
     // todo gold_physics.render (Renderer 1)
     list.push_back(std::make_unique<FilmStage>(backend));  // filmcore.process: halation, physical grain, stock cube
     // todo stocks.apply when the native core is off
-    // todo lab.damage, lab.finish
+    list.push_back(std::make_unique<DamageStage>());  // lab.damage: expired texture, mottle, edge fog
+    list.push_back(std::make_unique<PrintStage>());   // lab.finish: prints and viewing modes
     // todo Python grain (non-physical)
-    // todo saturation
+    list.push_back(std::make_unique<SaturationStage>());
+    // encode (print.h) ends the float pipeline here: the caller clips (precise) or takes 8-bit levels
     // todo dust, scratches
     // todo weave, jitter, breathing
     // todo frames.apply

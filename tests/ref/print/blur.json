@@ -1,0 +1,10 @@
+{
+ "frame": 0,
+ "height": 72,
+ "seed": 3481,
+ "settings": {
+  "sigma": 4.5
+ },
+ "stage": "blur",
+ "width": 96
+}
