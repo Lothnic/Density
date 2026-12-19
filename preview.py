@@ -1,6 +1,7 @@
 """One preview in flight. Only the newest pending request is retained."""
 from PyQt5.QtCore import QThread, Qt, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QImage
+import temporal
 
 
 def to_qimage(image):
@@ -86,6 +87,7 @@ class Preview(Latest):
             self.source=source;self.stamp=seconds
             return to_qimage(self.tube.read(image,settings,dt))
         self.tube=self.source=self.stamp=None
+        frame = temporal.exposure(frame, getattr(source, 'fps', None), settings)
         return to_qimage(self.renderer(image, settings, frame))
 
 

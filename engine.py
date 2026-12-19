@@ -2,6 +2,7 @@
 import numpy as np
 import gold_physics
 import stocks,lab,filmcore,hsl,curves,straylight,frames
+import temporal
 from PIL import Image,ImageFilter,ImageDraw
 
 controls={
@@ -11,6 +12,7 @@ controls={
 'Optics': [('Bloom',0,100),('Halation',0,100),('Vignette',0,100),('Acutance',0,50),('Vintage Lens',0,100)],
 'Emulsion': [('Grain',0,100),('Size',1,10),('Chroma',0,100),('Seed',0,9999),('Grain ISO',0,64),('Dust',0,100),('Analogize',0,200),('Push',0,16),('Flash',0,100)],
 'Motion': [('Flicker',0,100),('Weave',0,100),('Jitter',0,100),('Breathing',0,100)]}
+controls['Motion']+=temporal.controls
 controls.update(HSL=hsl.controls,Curves=curves.controls,Stray=straylight.controls,Frames=frames.controls)
 defaults={k:lo if lo>0 else 0 for group in controls.values() for k,lo,hi in group}
 defaults.update(lab.initial,Mix=100,**straylight.initial)
@@ -36,6 +38,7 @@ looks.update({stocks.label(r):stock_recipe(k) for k,r in stocks.profiles.items()
 def to_image(x):
     return Image.fromarray(np.clip(x*255+.5,0,255).astype('uint8'))
 def render(im,p,frame=0):
+    # frame is the film exposure index; callers with a clip clock map it with temporal.exposure.
     if p==defaults:return im.copy()
     if p['Renderer']==2:
         from tube import Target
@@ -43,7 +46,7 @@ def render(im,p,frame=0):
     w,h=im.size
     rng=np.random.default_rng(3481+frame)
     x=np.asarray(im,dtype='f')/255
-    ev=p['Exposure']/10+rng.normal()*p['Flicker']*.0012
+    ev=p['Exposure']/10+(temporal.flicker(p,frame) if p['Film fps'] else rng.normal())*p['Flicker']*.0012
     sim=p['Renderer']==1
     if sim and stocks.ids[p['Stock']]!='GOLD_200':
         raise ValueError('Physical rendering requires Kodak Gold 200')
@@ -127,16 +130,18 @@ def render(im,p,frame=0):
         grey=(x[:,:,0]*.2126+x[:,:,1]*.7152+x[:,:,2]*.0722)[:,:,None]
         x=grey+(x-grey)*(1+p['Saturation']/100)
     out=to_image(x)
-    if p['Dust']:
+    if p['Dust'] and p['Film fps']:temporal.dust(out,p,frame)
+    elif p['Dust']:
         pen=ImageDraw.Draw(out)
         for _ in range(int(p['Dust']*.7)):
             a,b=rng.integers(w),rng.integers(h)
             r=max(1,int(rng.uniform(.0003,.0017)*max(w,h)))
             col=int(rng.choice([33,223]))
             pen.ellipse((a,b,a+r,b+r),fill=(col,)*3)
+    out=temporal.scratches(out,p,frame)
     if (p['Weave'] or p['Jitter'] or p['Breathing']) and min(w,h)>4:
         m=p['Weave']*.00008
-        a,b=rng.uniform(0,2*m,2)
+        a,b=temporal.weave(p,frame,m) if p['Film fps'] else rng.uniform(0,2*m,2)
         z=p['Breathing']*.00016*(1+np.sin(frame*.095));j=p['Jitter']*.00008
         out=out.transform((w,h),Image.Transform.AFFINE,(1-2*m-2*z,0,(a+z)*w,0,1-2*m-2*j-2*z,(b+z+j*(1+np.sin(frame*1.72)))*h),Image.Resampling.BILINEAR)
     return frames.apply(out,p,frame)
