@@ -1,6 +1,6 @@
 # Lumen · model notes and limits
 
-18 December 2026 · Lumen Desk 0.4.0 and Lumen Camera 0.3.0
+18 December 2026 · Lumen Desk 1.0.0 and Lumen Camera 0.3.0
 
 ## Gold 200
 

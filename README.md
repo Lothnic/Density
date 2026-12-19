@@ -1,4 +1,4 @@
-# Lumen Desk 0.4.0
+# Lumen Desk 1.0.0
 
 Desktop photo and single-clip video editor. The archive includes a Linux x86-64 native renderer, its C++20 and Vulkan sources, a physically modelled Kodak Gold 200 profile and a numerical SDR test chart. Import your own .cube or Hald tables as additional film profiles.
 
@@ -71,6 +71,10 @@ A matching Linux system can use bin/liblumencore.so directly. To rebuild, instal
 
 For a CPU-only build use LUMEN_VULKAN=OFF sh build.sh. Override the runtime path with LUMEN_BACKEND=auto, cpu, vulkan or python. Explicit Vulkan permits a software driver for verification. The Python path approximates halation with a glow and physical grain with variance-shaped procedural grain. Windows and macOS have no packaged binaries and have not been tested.
 
+## Packaging
+
+VERSION holds the release number. sh package.sh writes LumenDesk_<version>.zip next to this folder; OUT=dir changes the destination. It ships *.py, *.sh, *.md, *.cube, *.qss, recipes/, styles/, native sources and bin/liblumencore.so by pattern and refuses anything under _private_assets or resolving outside this folder. sh package_appimage.sh builds LumenDesk-<version>-x86_64.AppImage with a bundled CPython, requirements.txt and the native library; it downloads appimagetool and Python into SCRATCH (default /tmp/lumendesk-appimage) on first use. Host FFmpeg and Vulkan loader are used. sh package_windows.sh writes LumenDesk_<version>_windows.zip with run.bat and WINDOWS.txt, which explains the embeddable Python setup. lumen-desk.desktop and lumen-desk.svg are the desktop entry and icon.
+
 ## Scope
 
 The editor handles one source and one continuous trim. Its interchange is 8-bit SDR RGB. 16-bit and float greyscale stills are scaled to 8 bits on load. It does not develop camera RAW, preserve HDR, manage ICC or retain alpha and EXIF. Variable frame rate clips are resampled. There is no multitrack timeline. Opening media and fetching playback frames still use the UI thread. The preview renders at proxy dimensions, so grain size and samples can differ from the final export. The inspector uses photos up to 24 MP in native mode and 3 MP in Python mode at full resolution. Larger photos and videos use the labeled preview.
@@ -79,4 +83,4 @@ See Renderer.md for the model and accuracy limits.
 
 ## Built-in data
 
-Everything in this package is original or derived from public datasheets (see Physical.md). Earlier internal builds carried third-party stock tables, parameters and shader-derived code whose distribution rights were never cleared. Those were moved out of the source tree and are not shipped. For local research only, set LUMEN_PRIVATE_ASSETS to a folder containing private_stocks.py and its tables to add them as extra stocks. Never package that folder. package.sh copies an explicit allowlist.
+Everything in this package is original or derived from public datasheets (see Physical.md). Earlier internal builds carried third-party stock tables, parameters and shader-derived code whose distribution rights were never cleared. Those were moved out of the source tree and are not shipped. For local research only, set LUMEN_PRIVATE_ASSETS to a folder containing private_stocks.py and its tables to add them as extra stocks. Never package that folder. package.sh copies a pattern allowlist and refuses that folder.

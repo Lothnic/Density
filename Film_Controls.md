@@ -1,4 +1,4 @@
-# Lumen Desk 0.4.0 • Film controls
+# Lumen Desk 1.0.0 • Film controls
 
 This is a companion to the architecture plan. The desktop Develop area has five sections. Film contains Stock, Expired, Diffuse and Prints. Light, Color, Texture and Optics are peers of Film. The film stage supports CPU and Vulkan compute. The grain inspector compares the rendered output at three zoom levels.
 

@@ -1,4 +1,4 @@
-# Film renderer 0.4.0
+# Film renderer 1.0.0
 
 ## Image path
 
