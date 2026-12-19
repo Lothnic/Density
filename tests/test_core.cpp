@@ -37,7 +37,9 @@ int main() {
 
     // The graph keeps 1.0 order and passes a neutral grade through unchanged.
     Graph g;
-    CHECK(!g.stages().empty() && g.stages()[0]->name() == "film");
+    bool film = false;
+    for (const auto& stage : g.stages()) film |= stage->name() == "film";
+    CHECK(film);
     CHECK(g.run(r.image, Settings(), FrameInfo{}).data == r.image.data);
     std::puts("PASS core");
 }

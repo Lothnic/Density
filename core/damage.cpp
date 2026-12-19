@@ -1,0 +1,109 @@
+// 1.0 lab.damage: aged-emulsion texture, colour mottle and edge fog, scaled by lab.age_params.
+#include <algorithm>
+#include <cmath>
+#include "frames.h"
+
+namespace {
+const int STORAGE_C[3] = {5, 20, 35};
+const double FOG[4][3] = {{1, .6, .3}, {.35, .7, 1}, {1, .4, .9}, {1, 1, 1}};  // lab.CASTS[hue][0]
+
+double luma(const double* p) { return p[0] * .2126 + p[1] * .7152 + p[2] * .0722; }
+
+// scipy gaussian_filter, mode "nearest", truncate 4, one float32 axis at a time (rows first).
+void gauss(std::vector<float>& x, int w, int h, double sd) {
+    int r = int(4 * sd + .5);
+    std::vector<double> k(2 * r + 1);
+    double sum = 0;
+    for (int i = -r; i <= r; ++i) sum += k[i + r] = std::exp(-.5 * i * i / (sd * sd));
+    for (auto& v : k) v /= sum;
+    for (int axis = 0; axis < 2; ++axis) {
+        std::vector<float> out(x.size());
+        for (int y = 0; y < h; ++y)
+            for (int xx = 0; xx < w; ++xx)
+                for (int c = 0; c < 3; ++c) {
+                    double s = 0;
+                    for (int i = -r; i <= r; ++i) {
+                        int sx = axis ? std::clamp(xx + i, 0, w - 1) : xx, sy = axis ? y : std::clamp(y + i, 0, h - 1);
+                        s += k[i + r] * x[(size_t(sy) * w + sx) * 3 + c];
+                    }
+                    out[(size_t(y) * w + xx) * 3 + c] = float(s);
+                }
+        x.swap(out);
+    }
+}
+
+// lab.resize: per channel mode "F" bilinear.
+std::vector<float> resize3(const std::vector<float>& x, int w, int h, int ow, int oh) {
+    std::vector<float> out(size_t(ow) * oh * 3), ch(size_t(w) * h);
+    for (int c = 0; c < 3; ++c) {
+        for (size_t i = 0; i < ch.size(); ++i) ch[i] = x[i * 3 + c];
+        auto r = pil::resize(ch, w, h, ow, oh, pil::Bilinear);
+        for (size_t i = 0; i < r.size(); ++i) out[i * 3 + c] = r[i];
+    }
+    return out;
+}
+
+// lab.blur: downscale wide blurs by sigma/3 first.
+std::vector<float> blur(const std::vector<float>& x, int w, int h, double sigma) {
+    double s = std::max(1.0, sigma / 3);
+    if (s <= 1) {
+        auto out = x;
+        gauss(out, w, h, sigma);
+        return out;
+    }
+    int sw = std::max(1, int(std::nearbyint(w / s))), sh = std::max(1, int(std::nearbyint(h / s)));
+    auto small = resize3(x, w, h, sw, sh);
+    gauss(small, sw, sh, sigma / s);
+    return resize3(small, sw, sh, w, h);
+}
+}  // namespace
+
+Image DamageStage::apply(const Image& in, const Settings& p, const FrameInfo&) const {
+    if (!p.number("Years")) return in;
+    int w = in.width, h = in.height;
+    // engine.render passes the stock profile with the Grain ISO override already applied.
+    double iso = p.number("Grain ISO") ? 50 * p.number("Grain ISO") : p.number("profile.iso", 200);
+    double age = p.number("Years") * std::pow(2.0, (STORAGE_C[p.integer("Storage", 1)] - 20) / 10.0);
+    double a = 1 - std::exp(-age / 40 * std::pow(std::max(50.0, iso) / 200, .4));
+    int hue = p.flag("profile.is_bw") ? 3 : p.integer("Character");
+    double fog[3], fmax = 0;
+    for (int c = 0; c < 3; ++c) fmax = std::max(fmax, fog[c] = .1 * a * FOG[hue][c]);
+    double fw[3];
+    for (int c = 0; c < 3; ++c) fw[c] = fog[c] / std::max(fmax, 1e-6);
+    std::vector<double> x(in.data.begin(), in.data.end());
+    uint64_t key = rnd::key({305 + p.integer("Roll")});
+    if (p.number("Texture")) {
+        double amt = p.number("Texture") / 20 * a;
+        auto b = blur(in.data, w, h, std::max(.55, std::max(w, h) * .0012));
+        for (size_t i = 0; i < x.size(); ++i) x[i] += (b[i] - x[i]) * amt * .6;
+    }
+    if (p.number("Mottle")) {
+        std::vector<float> grid(13 * 17 * 3);
+        for (size_t i = 0; i < grid.size(); ++i) grid[i] = float(rnd::normal(key, int64_t(i)));
+        for (size_t i = 0; i < grid.size(); i += 3) {
+            float mean = (grid[i] + grid[i + 1] + grid[i + 2]) / 3;
+            for (int c = 0; c < 3; ++c) grid[i + c] = .65f * mean + .35f * grid[i + c];
+        }
+        auto noise = resize3(grid, 17, 13, w, h);
+        double k = p.number("Mottle") / 20 * a * .145;
+        for (size_t i = 0; i < x.size(); i += 3) {
+            double shade = std::pow(std::max(1 - luma(&x[i]) / .7, 0.0), 1.2);
+            for (int c = 0; c < 3; ++c) x[i + c] += noise[i + c] * fw[c] * shade * k;
+        }
+    }
+    if (p.number("Edge Fog")) {
+        double edge[4];
+        for (int i = 0; i < 4; ++i) edge[i] = .45 + rnd::uniform(key, 1000 + i);
+        double k = a * .25 * (p.number("Edge Fog") / 20);
+        for (int y = 0; y < h; ++y)
+            for (int xx = 0; xx < w; ++xx) {
+                double u = w > 1 ? double(xx) / (w - 1) : 0, v = h > 1 ? double(y) / (h - 1) : 0;
+                double f = edge[0] * std::exp(-u * 13) + edge[1] * std::exp(-(1 - u) * 13) +
+                           edge[2] * std::exp(-v * 13) + edge[3] * std::exp(-(1 - v) * 13);
+                for (int c = 0; c < 3; ++c) x[(size_t(y) * w + xx) * 3 + c] += f * fw[c] * k;
+            }
+    }
+    Image out(w, h);
+    for (size_t i = 0; i < x.size(); ++i) out.data[i] = float(std::clamp(x[i], 0.0, 1.0));
+    return out;
+}
