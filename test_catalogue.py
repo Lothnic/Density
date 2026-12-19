@@ -12,7 +12,7 @@ for key in catalogue.CATALOGUE:
     r=stocks.profiles[key]
     assert key in stocks.builtin_keys and r['status']=='Experimental' and r['origin']
     assert not any(m in r['display_name'].lower() for m in marks),r['display_name']
-    assert r['cube'] in (root/'package.sh').read_text()
+    assert r['cube'].endswith('.cube') and '/' not in r['cube']  # package.sh ships top-level *.cube
     t=lutio.load(root/r['cube'])
     assert t.shape==(33,33,33,3) and np.abs(t-catalogue.bake(key)).max()<1e-6,key
     ramp=stocks.sample(t,grey)

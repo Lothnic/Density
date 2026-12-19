@@ -1,24 +1,42 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-name="LumenDesk_0.4.0"
-out="$(cd .. && pwd)/$name.zip"
+here="$(pwd -P)"
+ver="$(cat VERSION)"
+name="LumenDesk_$ver"
+outdir="${OUT:-$(cd .. && pwd)}"
+out="$(cd "$outdir" && pwd)/$name.zip"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# Explicit allowlist: sources, native build inputs, prebuilt library, original
-# tables, docs, tests and benchmark. Anything not listed here is not shipped.
-mkdir -p "$tmp/CoreDesk"
-for f in *.py *.sh *.md *.qss requirements.txt Tests_0.4.0.txt Test_chart.png \
-         Gold200_Physical_Preview.cube Gold200_Results.csv Delta100_study.cube recipes/*.lrecipe \
-         Portrait160.cube Night500T.cube Slide100.cube MonoFine100.cube MonoCine250.cube Expired400.cube Reel8.cube \
-         native/CMakeLists.txt native/*.cpp native/*.h native/*.inc native/*.comp native/*.cmake run.bat bin/liblumencore.so; do
+# Allowlist by pattern: sources, scripts, docs, LUTs, styles, recipes, native
+# build inputs and the prebuilt library. New files matching these ship
+# automatically. Builds, venvs, media, private assets and links that leave
+# this folder never ship.
+for f in main.py VERSION requirements.txt bin/liblumencore.so; do
     [ -e "$f" ] || { echo "missing $f" >&2; exit 1; }
-    mkdir -p "$tmp/CoreDesk/$(dirname "$f")"
-    cp -p "$f" "$tmp/CoreDesk/$f"
 done
+{
+    for f in *.py *.sh *.md *.cube *.qss VERSION requirements.txt Tests_*.txt \
+             Test_chart.png Gold200_Results.csv lumen-desk.desktop lumen-desk.svg \
+             native/CMakeLists.txt native/*.cpp native/*.h native/*.inc native/*.comp native/*.cmake run.bat \
+             bin/liblumencore.so; do
+        if [ -f "$f" ]; then echo "$f"; fi
+    done
+    for d in recipes styles; do
+        if [ -d "$d" ]; then find "$d" -type f ! -path '*/__pycache__/*' ! -name '*.pyc'; fi
+    done
+} > "$tmp/list"
+
+mkdir -p "$tmp/CoreDesk"
+while IFS= read -r f; do
+    case "$f" in *_private_assets*) echo "refusing $f" >&2; exit 1;; esac
+    case "$(realpath "$f")" in "$here"/*) ;; *) echo "refusing $f: outside $here" >&2; exit 1;; esac
+    mkdir -p "$tmp/CoreDesk/$(dirname "$f")"
+    cp -pL "$f" "$tmp/CoreDesk/$f"
+done < "$tmp/list"
 
 rm -f "$out"
-(cd "$tmp" && zip -qr "$out" CoreDesk)
+(cd "$tmp" && zip -qrX "$out" CoreDesk)
 echo "wrote $out"
-unzip -l "$out" | tail -3
+unzip -l "$out" | tail -1
