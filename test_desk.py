@@ -40,6 +40,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert w.p==defaults|looks['Kodak Gold 200'] and [s.value() for s in w.bounds]==[.5,1.5]
     w.src.export(d/'cancel.mp4',w.p,cancel=lambda:True)
     assert not (d/'cancel.mp4').exists()
+    QDialog.exec_=lambda self:QDialog.Accepted  # accept the video export dialog as shown
     export('trim.mp4')
     streams=json.loads(sp.check_output(['ffprobe','-v','error','-of','json','-show_streams',str(d/'trim.mp4')]))['streams']
     assert [s['codec_name'] for s in streams]==['h264','aac']

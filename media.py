@@ -12,11 +12,8 @@ from keyframes import evaluate
 import rawdev
 import colour
 import stills
-
-_VIDEO = {
-    'x264': ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17'],
-    'nvenc': ['-c:v', 'h264_nvenc', '-preset', 'p5', '-rc', 'vbr', '-cq', '17', '-b:v', '0'],
-}
+import vcodec
+from vcodec import VIDEO as _VIDEO
 
 
 def nvenc_available(size=(320, 180), fps=24):
@@ -35,10 +32,12 @@ def nvenc_available(size=(320, 180), fps=24):
 def _encoders(size, fps, encoder=None):
     mode = os.environ.get('LUMEN_ENCODER', 'x264') if encoder is None else encoder
     mode = mode.strip().lower()
+    if mode in vcodec.CODECS and mode not in ('auto', 'nvenc', 'x264'):
+        return vcodec.candidates(mode, size, fps)
     if mode == 'x264':
         return ['x264']
     if mode not in ('auto', 'nvenc'):
-        raise ValueError('LUMEN_ENCODER must be x264, auto or nvenc')
+        raise ValueError('LUMEN_ENCODER must be one of '+', '.join(vcodec.CODECS))
     if nvenc_available(size, fps):
         return ['nvenc', 'x264'] if mode == 'auto' else ['nvenc']
     if mode == 'nvenc':
@@ -79,6 +78,7 @@ class Media:
             self.fps=Fraction(v['avg_frame_rate'] if v['avg_frame_rate']!='0/0' else v['r_frame_rate']).limit_denominator(1001)
             if not 0<self.fps<=240 or not self.duration>0:raise ValueError('Invalid clip timing')
             self.size=(v['width'],v['height'])
+            self.audio=any(s['codec_type']=='audio' for s in d['streams'])
             if any(int(s.get('rotation',0))%180 for s in v.get('side_data_list',[])): self.size=self.size[::-1]
     def frames(self,start,end,width=0,rate=None):
         fps=rate or self.fps
@@ -97,12 +97,13 @@ class Media:
             if proc.poll() is None:proc.kill()
             proc.stdout.close()
             proc.wait()
-    def _encode(self,tmp,p,start,end,codec,progress,cancel,keys=None):
+    def _encode(self,tmp,p,start,end,codec,progress,cancel,keys=None,audio=True):
         w,h=self.size
         cmd=[tool('ffmpeg'),'-loglevel','error','-nostdin','-f','rawvideo','-pix_fmt','rgb24',
-             '-s',f'{w}x{h}','-r',str(self.fps),'-i','pipe:0','-ss',str(start),'-t',str(end-start),
-             '-i',self.path,'-map','0:v','-map','1:a:0?','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'+colour.video_filter(p),
-             *_VIDEO[codec],'-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',str(tmp)]
+             '-s',f'{w}x{h}','-r',str(self.fps),'-i','pipe:0',
+             *(['-ss',str(start),'-t',str(end-start),'-i',self.path] if audio else []),
+             '-map','0:v',*(['-map','1:a:0?'] if audio else []),'-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'+colour.video_filter(p),
+             *_VIDEO[codec],'-pix_fmt',vcodec.PIX[codec][0],*vcodec.audio_args(codec),'-movflags','+faststart',str(tmp)]
         from tube import Target
         tube=Target() if p.get('Renderer')==2 else None
         enc=sp.Popen(cmd,stdin=sp.PIPE)
@@ -134,12 +135,12 @@ class Media:
             enc.wait()
             with suppress(BrokenPipeError):enc.stdin.close()
 
-    def export(self,path,p,start=0,end=None,progress=lambda v:None,cancel=lambda:False,encoder=None,keys=None):
+    def export(self,path,p,start=0,end=None,progress=lambda v:None,cancel=lambda:False,encoder=None,keys=None,audio=True):
         target=Path(path).resolve()
         if target.exists():raise ValueError('Choose a new output filename')
         self.last_encoder=self.last_output=None
         if cancel():return
-        if not self.photo and stills.ext(target)!='.mp4':
+        if not self.photo and stills.ext(target) in stills.SEQUENCE:
             self.last_output=stills.sequence(self,target,p,start,self.duration if end is None else end,progress,cancel,keys) or None
             return
         with tempfile.TemporaryDirectory(dir=target.parent) as folder:
@@ -159,7 +160,7 @@ class Media:
                 for codec in candidates:
                     if cancel():return
                     try:
-                        if not self._encode(tmp,p,start,end,codec,report,cancel,keys):return
+                        if not self._encode(tmp,p,start,end,codec,report,cancel,keys,audio):return
                     except _EncoderError:
                         if cancel():return
                         if codec == candidates[-1]:raise
