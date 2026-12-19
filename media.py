@@ -9,6 +9,7 @@ import temporal
 from lutio import publish
 from portable import tool
 from keyframes import evaluate
+import rawdev
 
 _VIDEO = {
     'x264': ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17'],
@@ -64,7 +65,9 @@ class Media:
         self.duration=0
         self.last_encoder=None
         try:
-            with Image.open(path) as im:self.photo=_rgb8(ImageOps.exif_transpose(im))
+            if rawdev.is_raw(path):self.photo=rawdev.load(path)
+            else:
+                with Image.open(path) as im:self.photo=_rgb8(ImageOps.exif_transpose(im))
             self.size=self.photo.size
         except Image.UnidentifiedImageError:
             self.photo=None

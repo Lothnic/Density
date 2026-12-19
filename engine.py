@@ -1,7 +1,7 @@
 """Desktop film renderer. Inputs and outputs are display-referred RGB."""
 import numpy as np
 import gold_physics
-import stocks,lab,filmcore,hsl,curves,straylight,frames
+import stocks,lab,filmcore,hsl,curves,straylight,frames,rawdev
 import temporal
 from PIL import Image,ImageFilter,ImageDraw
 
@@ -13,7 +13,7 @@ controls={
 'Emulsion': [('Grain',0,100),('Size',1,10),('Chroma',0,100),('Seed',0,9999),('Grain ISO',0,64),('Dust',0,100),('Analogize',0,200),('Push',0,16),('Flash',0,100)],
 'Motion': [('Flicker',0,100),('Weave',0,100),('Jitter',0,100),('Breathing',0,100)]}
 controls['Motion']+=temporal.controls
-controls.update(HSL=hsl.controls,Curves=curves.controls,Stray=straylight.controls,Frames=frames.controls)
+controls.update(RAW=rawdev.controls,HSL=hsl.controls,Curves=curves.controls,Stray=straylight.controls,Frames=frames.controls)
 defaults={k:lo if lo>0 else 0 for group in controls.values() for k,lo,hi in group}
 defaults.update(lab.initial,Mix=100,**straylight.initial)
 limits={k:(lo,hi) for group in controls.values() for k,lo,hi in group}
@@ -40,6 +40,7 @@ def to_image(x):
 def render(im,p,frame=0):
     # frame is the film exposure index; callers with a clip clock map it with temporal.exposure.
     if p==defaults:return im.copy()
+    im=rawdev.apply(im,p)
     if p['Renderer']==2:
         from tube import Target
         return Target().read(im,p)
