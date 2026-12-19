@@ -118,6 +118,7 @@ class Desk(QWidget):
         a,b=(self.redos,self.history) if redo else (self.history,self.redos)
         if a:b.append(self.p);self.p=a.pop();self.sync()
     def preset(self,name):
+        name=stocks.aliases.get(name,name)
         if name in looks:
             self.remember()
             if name in stocks.names:

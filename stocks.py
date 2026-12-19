@@ -1,15 +1,18 @@
 """Film stock registry: the built-in physical Gold 200 table plus user-imported profiles."""
 from pathlib import Path
 from functools import lru_cache
-import os,sys,userstocks,lutio
+import os,sys,userstocks,lutio,catalogue
 import numpy as np
 from PIL import Image,ImageFilter
 root=Path(__file__).resolve().parent
 # Built-in stocks use only original data. Gold 200's table is baked from gold_physics (bake_mobile.py).
 # halation_radius is in micrometres on film.
-BUILTIN={'GOLD_200':dict(display_name='Kodak Gold 200',iso=200,category='Color Negative · physical model',
+BUILTIN={'GOLD_200':dict(display_name='Harvest 200',iso=200,category='Color Negative · physical model',
     is_bw=False,grid=33,grain_coeff=1,halation_radius=80,halation_strength=.3,halation_rgb=[1,.35,.12],
     bloom=.1,cube='Gold200_Physical_Preview.cube')}
+BUILTIN.update(catalogue.profiles())
+# Old display names that projects, scripts and batch presets may still use.
+aliases={'Kodak Gold 200':'Harvest 200'}
 profiles={k:v.copy() for k,v in BUILTIN.items()}
 # Optional local research assets. Never shipped; see README.
 private=None

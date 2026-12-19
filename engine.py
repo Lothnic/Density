@@ -33,6 +33,7 @@ looks={
 'Coastal slide':dict(Saturation=40,Contrast=32,Warmth=-8,Grain=12,Highlights=-15),
 'Home movie':dict(Warmth=32,Fade=28,Grain=50,Size=6,Chroma=27,Weave=37,Flicker=44,Dust=40,Bloom=27,Vignette=48)}
 looks.update({stocks.label(r):stock_recipe(k) for k,r in stocks.profiles.items()})
+looks.update({a:looks[b] for a,b in stocks.aliases.items() if b in looks})
 def to_image(x):
     return Image.fromarray(np.clip(x*255+.5,0,255).astype('uint8'))
 def render(im,p,frame=0):
