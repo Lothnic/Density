@@ -1,11 +1,10 @@
 // Ported from 1.0 native/film.cpp. Kernel, Plan and tiling are unchanged; the ctypes entry
 // points are replaced by FilmStage, which builds Options from a Settings snapshot.
 #include "film.h"
+#include "lut.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <fstream>
-#include <sstream>
 #include <stdexcept>
 #ifdef _OPENMP
 #include <omp.h>
@@ -200,28 +199,6 @@ void render(const float* src,float* dst,int w,int h,const float* lut,int edge,co
             copy_n(buf.data()+3*((y-y0+j)*W+x-x0),3*tw,dst+3*(size_t(y+j)*w+x));
     }
 }
-// .cube rows in file order (red fastest), which is the kernel's table layout.
-// ponytail: read per apply, no cache; cache by path when video export profiles it. Validation lives in 1.0 lutio.
-vector<float> readCube(const string& path,int& edge){
-    ifstream in(path);
-    if(!in)throw runtime_error("Cannot read film cube "+path);
-    vector<float> rows;
-    edge=0;
-    string line;
-    while(getline(in,line)){
-        line=line.substr(0,line.find('#'));
-        istringstream words(line);
-        string first;
-        if(!(words>>first))continue;
-        if(first=="LUT_3D_SIZE"){words>>edge;continue;}
-        if(isalpha(static_cast<unsigned char>(first[0])))continue;  // TITLE, DOMAIN_MIN/MAX
-        float g,b;
-        if(!(words>>g>>b))throw runtime_error("Bad row in "+path);
-        rows.insert(rows.end(),{stof(first),g,b});
-    }
-    if(edge<2 || edge>65 || rows.size()!=size_t(3)*edge*edge*edge)throw runtime_error("Bad film cube "+path);
-    return rows;
-}
 bool contains(string s,const char* word){
     transform(s.begin(),s.end(),s.begin(),[](unsigned char c){return char(tolower(c));});
     return s.find(word)!=string::npos;
@@ -251,9 +228,8 @@ Image FilmStage::apply(const Image& in,const Settings& s,const FrameInfo& f) con
     o.layers=s.flag("profile.is_bw")?1:3;
     const string category=s.text("profile.category");
     o.reversal=contains(category,"positive") || contains(category,"reversal");
-    int edge=0;
-    vector<float> lut;
-    if(stock)lut=readCube(cube,edge);
+    // ponytail: read per apply, no cache; cache by path when video export profiles it.
+    const Lut lut=stock?stockTable(cube):Lut{};
     o.intensity=stock?float(s.number("Mix")/100):0.f;
     o.amount=s.number("Physical")?float(s.number("Grain")/32):0.f;
     o.chroma=float(s.number("Chroma")/100);
@@ -282,6 +258,6 @@ Image FilmStage::apply(const Image& in,const Settings& s,const FrameInfo& f) con
     o.span=float(f.span);
     Image out(in.width,in.height);
     const int longSide=max(f.fullWidth?f.fullWidth:in.width,f.fullHeight?f.fullHeight:in.height);
-    render(in.data.data(),out.data.data(),in.width,in.height,lut.data(),edge,o,longSide,f.x,f.y);
+    render(in.data.data(),out.data.data(),in.width,in.height,lut.rgb.data(),lut.edge,o,longSide,f.x,f.y);
     return out;
 }

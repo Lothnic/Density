@@ -1,0 +1,11 @@
+{
+ "frame": 0,
+ "height": 96,
+ "seed": 3481,
+ "settings": {
+  "cube": "Slide100.cube",
+  "input": "wide"
+ },
+ "stage": "lut",
+ "width": 128
+}

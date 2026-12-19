@@ -1,0 +1,12 @@
+﻿TITLE "Ünï # x"
+# comment
+lut_3d_size 2
+DOMAIN_MIN 0 0 -0DOMAIN_MAX 1 1 1e0
++0.5 .25 1.
+0e0	1E-10.125 # row
+0 1 0
+1 1 0
+0 0 1
+1 0 1
+0 1 1
+1 1 1
