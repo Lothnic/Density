@@ -1,7 +1,7 @@
 """Desktop film renderer. Inputs and outputs are display-referred RGB."""
 import numpy as np
 import gold_physics
-import stocks,lab,filmcore,hsl,curves,straylight,frames,rawdev,colour,grainctl
+import stocks,lab,filmcore,hsl,curves,straylight,frames,rawdev,colour,grainctl,filmlab
 import temporal
 import halation
 from PIL import Image,ImageFilter,ImageDraw
@@ -23,6 +23,7 @@ defaults.update(lab.initial,Mix=100,**straylight.initial,**grainctl.initial)
 limits={k:(lo,hi) for group in controls.values() for k,lo,hi in group}
 limits.update({k:v[:2] for k,v in lab.ticks.items()})
 limits.update({k:(0,v) for k,v in lab.other.items()})
+defaults.update(filmlab.initial);limits.update(filmlab.limits)
 def stock_recipe(key):
     r=stocks.profiles[key]
     if r.get('custom'):
@@ -45,6 +46,7 @@ def to_image(x):
 def render(im,p,frame=0,precise=False,span=0):
     # frame is the film exposure index; callers with a clip clock map it with temporal.exposure.
     # span: full-frame long side when im is a proxy or crop, so grain keeps its film scale.
+    p=filmlab.effective(p)
     if p==defaults:return im.copy()
     im=rawdev.apply(im,p)
     if p['Renderer']==2:

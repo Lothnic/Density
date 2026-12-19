@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image,ImageOps
 from engine import render
 import temporal
+import filmlab
 from lutio import publish
 from portable import tool
 from keyframes import evaluate
@@ -136,6 +137,7 @@ class Media:
             with suppress(BrokenPipeError):enc.stdin.close()
 
     def export(self,path,p,start=0,end=None,progress=lambda v:None,cancel=lambda:False,encoder=None,keys=None,audio=True):
+        p=filmlab.effective(p)
         target=Path(path).resolve()
         if target.exists():raise ValueError('Choose a new output filename')
         self.last_encoder=self.last_output=None

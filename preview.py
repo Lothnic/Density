@@ -2,6 +2,7 @@
 from PyQt5.QtCore import QThread, Qt, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QImage
 import temporal
+import filmlab
 
 
 def to_qimage(image):
@@ -76,7 +77,7 @@ class Preview(Latest):
 
     def submit(self, image, settings, frame, seconds=0, source=None):
         # Media creates a fresh RGB image for each frame. Its pixels are read-only.
-        super().submit(image, settings.copy(), frame, seconds, source)
+        super().submit(image, dict(filmlab.effective(settings)), frame, seconds, source)
 
     def process(self, image, settings, frame, seconds, source):
         if settings.get('Renderer')==2:
