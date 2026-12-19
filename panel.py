@@ -4,6 +4,7 @@ from PyQt5.QtWidgets import *
 import lab,stocks,curves,hsl,scopes,frames
 from inspector import inspect_grain
 from engine import controls,defaults,looks,limits
+import profile_dialog
 
 class AgePad(QWidget):
     def __init__(self,desk):
@@ -96,6 +97,7 @@ def build(d,body):
     d.presets.model().item(d.presets.count()-1).setEnabled(False)
     d.presets.setStyleSheet('QComboBox {combobox-popup: 0;}')
     d.presets.setMaxVisibleItems(12)
+    d.presets.setItemDelegate(profile_dialog.StatusDelegate(d.presets))
     d.presets.activated[str].connect(d.preset)
     button(l,'Add film profile…',d.add_profile)
     slider(l,'Mix','Intensity')

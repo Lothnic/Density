@@ -4,11 +4,12 @@ from pathlib import Path
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
-    QFormLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout,
+    QFormLayout, QLabel, QLineEdit, QSpinBox, QStyledItemDelegate, QVBoxLayout,
 )
 
 FILTERS = (
-    '3D LUTs (*.cube *.CUBE *.png *.PNG *.tif *.TIF *.tiff *.TIFF);;'
+    '3D LUTs (*.cube *.CUBE *.png *.PNG *.tif *.TIF *.tiff *.TIFF *.lstock);;'
+    'Lumen stock (*.lstock);;'
     'Cube (*.cube *.CUBE);;Hald images (*.png *.PNG *.tif *.TIF *.tiff *.TIFF)'
 )
 
@@ -92,12 +93,51 @@ class ProfileDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
+        if self.path.lower().endswith('.lstock'):
+            self.prefill()
         self.name.setFocus()
         self.name.selectAll()
+
+    def prefill(self):
+        """A .lstock carries its own details. Its table and status are read again on install."""
+        import formats
+        try:
+            c = formats.load(self.path)['content']
+            self.name.setText(c['name'])
+            self.kind.setCurrentIndex(max(0, self.kind.findData(c['kind'])))
+            self.iso.setValue(c['iso'])
+            self.grain.setValue(c['grain'])
+            self.source.setText(c['source'])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # install reports the error
 
     def values(self):
         return (self.path, self.name.text().strip(), self.iso.value(), self.kind.currentData(),
                 self.grain.value(), self.source.text().strip() or 'User import')
+
+
+class StatusDelegate(QStyledItemDelegate):
+    """Show each film profile's status after its name in the stock menu. Item text stays the name."""
+    def __init__(self, combo):
+        super().__init__(combo)
+        self.base = combo.itemDelegate()  # keeps the combo's own separator drawing
+
+    def separator(self, index):
+        return index.data(Qt.AccessibleDescriptionRole) == 'separator'
+
+    def paint(self, painter, option, index):
+        (self.base if self.separator(index) else super()).paint(painter, option, index)
+
+    def sizeHint(self, option, index):
+        return (self.base if self.separator(index) else super()).sizeHint(option, index)
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        import formats, stocks
+        # ponytail: linear scan per painted row, fine for menus of a few hundred stocks
+        r = next((r for r in stocks.profiles.values() if stocks.label(r) == option.text), None)
+        if r:
+            option.text += '   ·   ' + formats.status(r)
 
 
 def choose(parent):
