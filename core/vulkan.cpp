@@ -1,6 +1,7 @@
 #include "film.h"
 #include <vulkan/vulkan.h>
 #include "shader.h"
+#include "crystal_shader.h"
 #include <algorithm>
 #include <cstring>
 #include <mutex>
@@ -26,6 +27,8 @@ struct GPU {
     VkPipelineLayout layout{};
     VkShaderModule module{};
     VkPipeline pipeline{};
+    VkShaderModule crystalModule{};
+    VkPipeline crystalPasses[2]{};  // crystal.comp cell and scan passes; null without 64-bit support
     VkDescriptorPool pool{};
     VkDescriptorSet set{};
     VkCommandPool commands{};
@@ -44,6 +47,8 @@ struct GPU {
             vkDestroyCommandPool(d,commands,nullptr);
             vkDestroyDescriptorPool(d,pool,nullptr);
             vkDestroyPipeline(d,pipeline,nullptr);
+            for(auto p:crystalPasses)vkDestroyPipeline(d,p,nullptr);
+            vkDestroyShaderModule(d,crystalModule,nullptr);
             vkDestroyShaderModule(d,module,nullptr);
             vkDestroyPipelineLayout(d,layout,nullptr);
             vkDestroyDescriptorSetLayout(d,setLayout,nullptr);
@@ -52,7 +57,10 @@ struct GPU {
         if(instance)vkDestroyInstance(instance,nullptr);
     }
     void init(){
+        VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+        app.apiVersion=VK_API_VERSION_1_2;
         VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+        ci.pApplicationInfo=&app;
         check(vkCreateInstance(&ci,nullptr,&instance));
         uint n=0;
         check(vkEnumeratePhysicalDevices(instance,&n,nullptr));
@@ -79,8 +87,23 @@ struct GPU {
         float priority=1;
         VkDeviceQueueCreateInfo qi{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
         qi.queueFamilyIndex=family;qi.queueCount=1;qi.pQueuePriorities=&priority;
+        // The crystal engine needs 64-bit integers and floats and int64 buffer atomics (Vulkan 1.2).
+        VkPhysicalDeviceProperties pr;vkGetPhysicalDeviceProperties(physical,&pr);
+        VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        bool crystal=false;
+        if(pr.apiVersion>=VK_API_VERSION_1_2){
+            f2.pNext=&f12;
+            vkGetPhysicalDeviceFeatures2(physical,&f2);
+            crystal=f2.features.shaderInt64 && f2.features.shaderFloat64 && f12.shaderBufferInt64Atomics;
+        }
+        VkPhysicalDeviceVulkan12Features want12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        VkPhysicalDeviceFeatures2 want{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        want.pNext=&want12;
+        want.features.shaderInt64=want.features.shaderFloat64=want12.shaderBufferInt64Atomics=VK_TRUE;
         VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         di.queueCreateInfoCount=1;di.pQueueCreateInfos=&qi;
+        if(crystal)di.pNext=&want;
         check(vkCreateDevice(physical,&di,nullptr,&d));vkGetDeviceQueue(d,family,0,&queue);
         VkDescriptorSetLayoutBinding binding{0,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
         VkDescriptorSetLayoutCreateInfo si{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
@@ -98,6 +121,17 @@ struct GPU {
         pi.stage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         pi.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;pi.stage.module=module;pi.stage.pName="main";
         check(vkCreateComputePipelines(d,VK_NULL_HANDLE,1,&pi,nullptr,&pipeline));
+        if(crystal){
+            sh.codeSize=sizeof(crystalCode);sh.pCode=crystalCode;
+            check(vkCreateShaderModule(d,&sh,nullptr,&crystalModule));
+            pi.stage.module=crystalModule;
+            for(int pass=0;pass<2;++pass){
+                VkSpecializationMapEntry entry{0,0,sizeof(int)};
+                VkSpecializationInfo spec{1,&entry,sizeof(int),&pass};
+                pi.stage.pSpecializationInfo=&spec;
+                check(vkCreateComputePipelines(d,VK_NULL_HANDLE,1,&pi,nullptr,&crystalPasses[pass]));
+            }
+        }
         VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1};
         VkDescriptorPoolCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         info.maxSets=1;info.poolSizeCount=1;info.pPoolSizes=&size;
@@ -179,6 +213,34 @@ struct GPU {
         check(vkQueueWaitIdle(queue));
         memcpy(host,mapped,blocks[0].size);
     }
+    void crystal(void* host,VkDeviceSize bytes,const CrystalPush& push,const uint32_t groups[2][3]){
+        if(!crystalPasses[0])throw runtime_error("Vulkan device lacks 64-bit integers, doubles or int64 atomics");
+        reserve(bytes);
+        memcpy(mapped,host,bytes);
+        check(vkResetCommandBuffer(cb,0));
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        check(vkBeginCommandBuffer(cb,&begin));
+        VkBufferCopy all{0,0,bytes};
+        vkCmdCopyBuffer(cb,stage.b,data.b,1,&all);
+        constexpr auto compute=VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,transfer=VK_PIPELINE_STAGE_TRANSFER_BIT;
+        constexpr auto rw=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
+        barrier(transfer,compute,VK_ACCESS_TRANSFER_WRITE_BIT,rw);
+        vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,1,&set,0,nullptr);
+        vkCmdPushConstants(cb,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(push),&push);
+        for(int pass=0;pass<2;++pass){
+            vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_COMPUTE,crystalPasses[pass]);
+            vkCmdDispatch(cb,groups[pass][0],groups[pass][1],groups[pass][2]);
+            barrier(compute,pass?transfer:compute,rw,pass?VK_ACCESS_TRANSFER_READ_BIT:rw);
+        }
+        vkCmdCopyBuffer(cb,data.b,stage.b,1,&all);
+        barrier(transfer,VK_PIPELINE_STAGE_HOST_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT);
+        check(vkEndCommandBuffer(cb));
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount=1;submit.pCommandBuffers=&cb;
+        check(vkQueueSubmit(queue,1,&submit,VK_NULL_HANDLE));
+        check(vkQueueWaitIdle(queue));
+        memcpy(host,mapped,bytes);
+    }
 };
 mutex renderLock;
 unique_ptr<GPU>& holder(){
@@ -209,4 +271,11 @@ std::string deviceName(bool hardware){
 void dispatch(float* host,int total,int start,int rgb,const std::vector<Params>& passes){
     std::lock_guard lock(renderLock);
     gpu().run(host,total,start,rgb,passes);
+}
+void crystalDispatch(void* host,size_t bytes,const CrystalPush& push,uint32_t cellsX,uint32_t cellsY,uint32_t width,
+                     uint32_t height){
+    // crystal.comp pass 0: 8 x 8 invocations of BLOCK x BLOCK (4 x 4) cell columns each.
+    const uint32_t groups[2][3]={{(cellsX+31)/32,(cellsY+31)/32,1},{(width+7)/8,(height+7)/8,1}};
+    std::lock_guard lock(renderLock);
+    gpu().crystal(host,bytes,push,groups);
 }

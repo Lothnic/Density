@@ -26,6 +26,8 @@ PushPull pushPull(double stops);
 void latent(const Vec3& h, Vec3& mean, Vec3* var = nullptr);  // expected dye density (and variance)
 Vec3 scanDensity(const Vec3& density);
 Vec3 positive(const Vec3& density);  // linear RGB with the soft shoulder
+// positive()'s tables for GPU ports: dyes[bands][3], scanner[bands][3], mid[3], inverse[3][3].
+std::vector<float> scanTables();
 float encode(float v);
 float decode(float v);
 
