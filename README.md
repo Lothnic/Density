@@ -51,7 +51,7 @@ Start from Clean and choose Film → Stock → Add film profile. Try Delta100_st
 4. Texture contains Grain ISO, grain scale, color grain, seed, dust, motion and framing. Auto ISO uses the stored model value, which can differ from the film name. Gate, 35 mm, Super 8 and Instant paper fit a center crop into the frame. Optics has halation, bloom, acutance, lens effects, light leaks and burns.
 5. For a clip, scrub and set In and Out in seconds. Space plays a silent proxy targeting 12 fps. Export uses the source average frame rate and first audio stream when present. The preview may run slower while rendering.
 6. Ctrl+Z and Ctrl+Shift+Z undo and redo grade settings. Trims are separate. Ctrl+S writes a v4 .lumen project referencing the original media by absolute path. Readers accept v1–4. Older projects can render differently with the new engine. Keep the source file in place. There is no autosave.
-7. Ctrl+E exports PNG, JPEG or MP4 to a new path using a snapshot of the current grade. Existing media outputs are protected. Outputs are published only when complete. Drives without hard links (FAT/exFAT, some network mounts) use an exclusive-create fallback.
+7. Ctrl+E exports PNG, JPEG, TIFF or MP4 to a new path using a snapshot of the current grade. Existing media outputs are protected. Outputs are published only when complete. Drives without hard links (FAT/exFAT, some network mounts) use an exclusive-create fallback.
 
 ## Batch processing
 
@@ -73,7 +73,7 @@ For a CPU-only build use LUMEN_VULKAN=OFF sh build.sh. Override the runtime path
 
 ## Scope
 
-The editor handles one source and one continuous trim. Its interchange is 8-bit SDR RGB. 16-bit and float greyscale stills are scaled to 8 bits on load. It does not develop camera RAW, preserve HDR, manage ICC or retain alpha and EXIF. Variable frame rate clips are resampled. There is no multitrack timeline. Opening media and fetching playback frames still use the UI thread. The preview renders at proxy dimensions, so grain size and samples can differ from the final export. The inspector uses photos up to 24 MP in native mode and 3 MP in Python mode at full resolution. Larger photos and videos use the labeled preview.
+The editor handles one source and one continuous trim. Its interchange is 8-bit SDR RGB. 16-bit and float greyscale stills are scaled to 8 bits on load. It does not develop camera RAW, preserve HDR or retain alpha and EXIF. Color → Colour management sets the input space (sRGB, Rec.709, Display P3, Adobe RGB, linear, ACEScg) and the export space (sRGB, Rec.709, Display P3, Adobe RGB) through a built-in OpenColorIO config. Stills embed the matching ICC profile and MP4s carry primaries, transfer, matrix and range tags. The footer shows the active pair. The preview is sRGB. Variable frame rate clips are resampled. There is no multitrack timeline. Opening media and fetching playback frames still use the UI thread. The preview renders at proxy dimensions, so grain size and samples can differ from the final export. The inspector uses photos up to 24 MP in native mode and 3 MP in Python mode at full resolution. Larger photos and videos use the labeled preview.
 
 See Renderer.md for the model and accuracy limits.
 

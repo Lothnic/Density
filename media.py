@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image,ImageOps
 from engine import render
 from lutio import publish
+import colour
 
 _VIDEO = {
     'x264': ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17'],
@@ -93,7 +94,7 @@ class Media:
         w,h=self.size
         cmd=['ffmpeg','-loglevel','error','-nostdin','-f','rawvideo','-pix_fmt','rgb24',
              '-s',f'{w}x{h}','-r',str(self.fps),'-i','pipe:0','-ss',str(start),'-t',str(end-start),
-             '-i',self.path,'-map','0:v','-map','1:a:0?','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2',
+             '-i',self.path,'-map','0:v','-map','1:a:0?','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'+colour.video_filter(p),
              *_VIDEO[codec],'-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',str(tmp)]
         from tube import Target
         tube=Target() if p.get('Renderer')==2 else None
@@ -103,7 +104,7 @@ class Media:
             with closing(self.frames(start,end)) as frames:
                 for n,im in enumerate(frames,1):
                     if cancel():return False
-                    rgb=(tube.read(im,p,1/float(self.fps)) if tube else render(im,p,round(start*float(self.fps))+n-1)).tobytes()
+                    rgb=colour.to_output(tube.read(im,p,1/float(self.fps)) if tube else render(im,p,round(start*float(self.fps))+n-1),p).tobytes()
                     try:
                         enc.stdin.write(rgb)
                     except BrokenPipeError as exc:
@@ -130,7 +131,7 @@ class Media:
             tmp=Path(folder)/target.name
             codec=None
             if self.photo:
-                render(self.photo,p).save(tmp,quality=96)
+                colour.save(render(self.photo,p),tmp,p,quality=96)
             else:
                 end=self.duration if end is None else end
                 previous=-1

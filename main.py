@@ -1,4 +1,4 @@
-import os,sys,json,profile_dialog,engine,stocks,panel,filmcore
+import os,sys,json,profile_dialog,engine,stocks,panel,filmcore,colour
 from engine import limits
 from pathlib import Path
 from PyQt5.QtWidgets import *
@@ -100,6 +100,7 @@ class Desk(QWidget):
         self.transport.hide()
         panel.build(self,body);self.sync()
         foot=row(root);self.status=label(foot,'LOCAL   /   Originals stay untouched','info');foot.addStretch()
+        self.space=label(foot,colour.describe(self.p),'info')
         self.backend=label(foot,filmcore.device(),'info')
         self.cancel=btn(foot,'Cancel export',self.abort);self.cancel.hide()
     def choice(self,k,v):
@@ -141,6 +142,7 @@ class Desk(QWidget):
         self.p[k]=v;self.sync()
     def sync(self):
         panel.refresh(self)
+        if hasattr(self,'space'):self.space.setText(colour.describe(self.p))
         if hasattr(self,'backend'):self.backend.setText(('Tube · CPU' if self.p['Renderer']==2 else 'Physical · CPU') if self.p['Renderer'] else filmcore.device())
         # Retire the old result immediately, even during the debounce interval.
         self.preview.invalidate()
@@ -294,10 +296,10 @@ class Desk(QWidget):
         self.stop();a,b=[s.value() for s in self.bounds]
         if self.src.duration and a>=b:return self.warn('Out must follow In')
         photo=bool(self.src.photo)
-        path,fmt=QFileDialog.getSaveFileName(self,'Choose a new file','','PNG (*.png);;JPEG (*.jpg)' if photo else 'MP4 (*.mp4)')
+        path,fmt=QFileDialog.getSaveFileName(self,'Choose a new file','','PNG (*.png);;JPEG (*.jpg);;TIFF (*.tif)' if photo else 'MP4 (*.mp4)')
         if not path:return
-        ext='.mp4' if not photo else '.jpg' if 'JPEG' in fmt else '.png'
-        if not path.lower().endswith(('.png','.jpg','.jpeg') if photo else ('.mp4',)):path+=ext
+        ext='.mp4' if not photo else '.jpg' if 'JPEG' in fmt else '.tif' if 'TIFF' in fmt else '.png'
+        if not path.lower().endswith(('.png','.jpg','.jpeg','.tif','.tiff') if photo else ('.mp4',)):path+=ext
         self.worker=Writer();self.worker.encoder=self.encoder.currentData();self.worker.src=self.src;self.worker.args=(path,self.p.copy(),a,b)
         self.output.setEnabled(False);self.cancel.show();self.status.setText('Rendering…')
         self.worker.update.connect(lambda n:self.status.setText(f'Export   /   {n}%'))

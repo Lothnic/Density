@@ -35,7 +35,7 @@ video encoder. Output paths go to stdout and progress goes to stderr.""")
     mode.add_argument('--classic', dest='physical', action='store_const', const=0, help='use classic grain')
     parser.add_argument('--grain', type=int, help='override grain amount (0–100)')
     parser.add_argument('--seed', type=int, help='override grain seed (0–9999)')
-    parser.add_argument('--format', choices=['png','jpg'], default='png', help='photo output format (default png)')
+    parser.add_argument('--format', choices=['png','jpg','tif'], default='png', help='photo output format (default png)')
     parser.add_argument('--start', type=float, default=0, help='start of each clip in seconds')
     parser.add_argument('--end', type=float, help='end of each clip in seconds (default full duration)')
     return parser
