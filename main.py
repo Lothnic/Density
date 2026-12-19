@@ -10,6 +10,7 @@ from engine import render,controls,defaults,looks
 from media import Media
 import rawdev
 from preview import Preview, Seek, to_qimage
+import transport
 
 class Writer(QThread):
     update=pyqtSignal(int)
@@ -88,15 +89,16 @@ class Desk(QWidget):
         self.stage.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Expanding)
         self.transport=QWidget();left.addWidget(self.transport);bar=QVBoxLayout(self.transport)
         r=row(bar);self.play=btn(r,'Play',self.toggle,'Space')
-        self.pos=keyframes.Scrubber(self);r.addWidget(self.pos);self.pos.sliderReleased.connect(self.seek);self.pos.actionTriggered.connect(self.step)
+        self.pos=keyframes.Scrubber(self);col=QVBoxLayout();col.setSpacing(2);r.addLayout(col);col.addWidget(self.pos);self.wave=transport.Wave();col.addWidget(self.wave);self.pos.sliderReleased.connect(self.seek);self.pos.actionTriggered.connect(self.step)
         self.pos.sliderPressed.connect(self.stop)
         self.clock=label(r,'0.00 s','info')
-        self.pos.sliderMoved.connect(lambda ms:self.clock.setText(f'{ms/1000:.2f} s'))
+        self.pos.sliderMoved.connect(lambda ms:self.clock.setText(self.readout(ms/1000)))
         r=row(bar);self.bounds=[]
         for text in ['In','Out']:
             label(r,text);spin=QDoubleSpinBox();spin.setDecimals(3);spin.setSuffix(' s');r.addWidget(spin)
             self.bounds.append(spin)
             btn(r,'Set '+text.lower(),lambda s=spin:s.setValue(self.pos.value()/1000))
+            btn(r,'Go to '+text.lower(),lambda s=spin:self.goto(s.value()),'Shift+'+text[0])
         r.addStretch()
         self.encoder=QComboBox()
         for key,name in [('auto','Auto H.264'),('nvenc','NVIDIA NVENC'),('x264','CPU x264')]:
@@ -218,6 +220,7 @@ class Desk(QWidget):
             self.compare.setChecked(False);self.transport.setVisible(bool(src.duration))
             self.pos.setRange(0,max(0,int(src.duration*1000)-1));self.pos.setValue(round(start*1000))
             for s,v in zip(self.bounds,[start,end]):s.setRange(0,src.duration);s.setValue(v)
+            self.wave.load(None if src.photo else src.path,src.duration)
             self.name.setText(f'{Path(path).name[:32]}   /   {src.size[0]} × {src.size[1]}')
             self.sync();self.paint()
             self.project=project;self.autosave.mark(dirty=bool(relinked))
@@ -225,7 +228,7 @@ class Desk(QWidget):
     def paint(self):
         self.delay.stop()
         if self.raw is None or self.seeking:return
-        t=self.pos.value()/1000;self.clock.setText(f'{t:.2f} s')
+        t=self.pos.value()/1000;self.clock.setText(self.readout(t))
         # Keyframed settings follow the displayed frame's time, as in export.
         now=0 if self.src.photo else self.raw_time
         q=keyframes.evaluate(self.p,self.kf,now)
@@ -259,20 +262,37 @@ class Desk(QWidget):
         if self.seeking:
             self.seeking=False
             self.pos.setValue(round(self.raw_time*1000))
-            self.clock.setText(f'{self.raw_time:.2f} s')
+            self.clock.setText(self.readout(self.raw_time))
             self.delay.start(0)
     def step(self,action):
+        n={QAbstractSlider.SliderSingleStepAdd:1,QAbstractSlider.SliderSingleStepSub:-1}.get(action)
+        if n and self.src and not self.src.photo:self.pos.setSliderPosition(self.frame_ms(n))
         if action!=QAbstractSlider.SliderMove:self.seek_delay.start(0)
     def seek(self):
         if not self.src or self.src.photo:return
         t=min(self.pos.value()/1000,max(0,self.src.duration-1/float(self.src.fps)))
+        fps=float(self.src.fps);t=transport.time_of(self.wave.pts,fps,transport.index(self.wave.pts,fps,t))
         self.stop()
         self.delay.stop()
         self.preview.invalidate()
         self.seeking=True
         self.pos.setValue(round(t*1000))
-        self.clock.setText(f'{t:.2f} s …')
+        self.clock.setText(self.readout(t,True))
         self.decoder.submit(self.src,t)
+    def readout(self,t,pending=False):
+        fps=float(self.src.fps) if self.src and not self.src.photo else 1
+        return transport.readout(t,transport.index(self.wave.pts,fps,t),pending)
+    def frame_ms(self,n):
+        # Step by source frames from the newest target, so repeated keys accumulate during a seek.
+        fps=float(self.src.fps);pts=self.wave.pts
+        return round(transport.time_of(pts,fps,transport.index(pts,fps,self.pos.value()/1000)+n)*1000)
+    def goto(self,t):
+        if self.src and not self.src.photo:self.pos.setValue(round(t*1000));self.seek()
+    def keyPressEvent(self,e):
+        # Reached only when the focused widget ignores the key, so curves and spin boxes keep their arrows.
+        n={Qt.Key_Left:-1,Qt.Key_Comma:-1,Qt.Key_Right:1,Qt.Key_Period:1}.get(e.key())
+        if n and self.src and not self.src.photo:self.pos.setValue(self.frame_ms(n));self.seek_delay.start(0)
+        else:super().keyPressEvent(e)
     def seek_ready(self,result):
         self.seeking=False
         self.raw,self.frame,self.raw_time=result

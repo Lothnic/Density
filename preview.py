@@ -96,7 +96,9 @@ class Seek(Latest):
     ready = pyqtSignal(object)
 
     def process(self, source, seconds):
-        stream = source.frames(seconds, source.duration, 1100)
+        # FFmpeg starts at the first frame at or after -ss. Back off half a millisecond so a
+        # frame-aligned time returns that frame rather than the next one.
+        stream = source.frames(max(0, seconds - .0005), source.duration, 1100)
         try:
             return next(stream), round(seconds*float(source.fps)), seconds
         except StopIteration:
