@@ -1,4 +1,5 @@
 import os,sys,json,profile_dialog,engine,stocks,panel,filmcore
+import vcodec
 from engine import limits
 from pathlib import Path
 from PyQt5.QtWidgets import *
@@ -12,7 +13,7 @@ class Writer(QThread):
     update=pyqtSignal(int)
     def run(self):
         self.error=''
-        try:self.src.export(*self.args,encoder=self.encoder,progress=self.update.emit,cancel=self.isInterruptionRequested)
+        try:self.src.export(*self.args,encoder=self.encoder,audio=getattr(self,'audio',True),progress=self.update.emit,cancel=self.isInterruptionRequested)
         except Exception as exc:self.error=str(exc)
 
 class Desk(QWidget):
@@ -293,12 +294,16 @@ class Desk(QWidget):
         if not self.src:return self.warn('Open media first')
         self.stop();a,b=[s.value() for s in self.bounds]
         if self.src.duration and a>=b:return self.warn('Out must follow In')
-        photo=bool(self.src.photo)
-        path,fmt=QFileDialog.getSaveFileName(self,'Choose a new file','','PNG (*.png);;JPEG (*.jpg)' if photo else 'MP4 (*.mp4)')
+        photo=bool(self.src.photo);codec,audio=self.encoder.currentData(),True
+        if not photo:
+            box=vcodec.dialog(self,self.src,codec)
+            if not box.exec_():return
+            codec,audio=box.choice();vext=vcodec.CODECS[codec][1]
+        path,fmt=QFileDialog.getSaveFileName(self,'Choose a new file','','PNG (*.png);;JPEG (*.jpg)' if photo else f'{vext.upper()} (*.{vext})')
         if not path:return
-        ext='.mp4' if not photo else '.jpg' if 'JPEG' in fmt else '.png'
-        if not path.lower().endswith(('.png','.jpg','.jpeg') if photo else ('.mp4',)):path+=ext
-        self.worker=Writer();self.worker.encoder=self.encoder.currentData();self.worker.src=self.src;self.worker.args=(path,self.p.copy(),a,b)
+        ext=f'.{vext}' if not photo else '.jpg' if 'JPEG' in fmt else '.png'
+        if not path.lower().endswith(('.png','.jpg','.jpeg') if photo else (ext,)):path+=ext
+        self.worker=Writer();self.worker.encoder=codec;self.worker.audio=audio;self.worker.src=self.src;self.worker.args=(path,self.p.copy(),a,b)
         self.output.setEnabled(False);self.cancel.show();self.status.setText('Rendering…')
         self.worker.update.connect(lambda n:self.status.setText(f'Export   /   {n}%'))
         self.worker.finished.connect(self.done);self.worker.start()

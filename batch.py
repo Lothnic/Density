@@ -2,12 +2,14 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import sys
 
 import filmcore,stocks
 from engine import defaults, limits, looks
 from media import Media
+import vcodec
 
 
 def arguments():
@@ -19,7 +21,7 @@ def arguments():
   python3 batch.py -o renders --preset "Kodak Gold 200" --physical --seed 42 photo.jpg video.mp4
   python3 batch.py -o prints --project grade.lumen --format jpg *.png
 
-Output names use <stem>_lumen.png, .jpg or .mp4. Each input starts with the
+Output names use <stem>_lumen.png, .jpg, .mp4 or .mov. Each input starts with the
 same seed. LUMEN_BACKEND selects the renderer. LUMEN_ENCODER selects the
 video encoder. Output paths go to stdout and progress goes to stderr.""")
     parser.add_argument('inputs', nargs='*', type=Path, metavar='FILE', help='one or more photos or clips')
@@ -38,6 +40,7 @@ video encoder. Output paths go to stdout and progress goes to stderr.""")
     parser.add_argument('--format', choices=['png','jpg'], default='png', help='photo output format (default png)')
     parser.add_argument('--start', type=float, default=0, help='start of each clip in seconds')
     parser.add_argument('--end', type=float, help='end of each clip in seconds (default full duration)')
+    parser.add_argument('--codec', choices=list(vcodec.CODECS), help='video codec (default LUMEN_ENCODER, else x264); mov for ProRes and DNxHR')
     return parser
 
 
@@ -77,7 +80,8 @@ def export_one(src, args, grade, tag):
         raise ValueError('Input is missing or is not a regular file')
     media = Media(src)
     photo = media.photo is not None
-    ext = args.format if photo else 'mp4'
+    codec = args.codec or os.environ.get('LUMEN_ENCODER', 'x264').strip().lower()
+    ext = args.format if photo else vcodec.CODECS.get(codec, ('', 'mp4'))[1]
     dest = args.output / f'{src.stem}_lumen.{ext}'
     if dest.exists() or dest.is_symlink():
         raise FileExistsError(f'Output already exists at {dest}')
@@ -93,7 +97,7 @@ def export_one(src, args, grade, tag):
             last = pct
 
     media.export(dest, grade, start=0 if photo else args.start, end=None if photo else args.end,
-                 progress=progress)
+                 progress=progress, encoder=args.codec)
     if media.last_encoder:
         print(f'{tag}  Encoder  {media.last_encoder}', file=sys.stderr)
     print(dest, flush=True)
