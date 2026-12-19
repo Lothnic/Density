@@ -1,4 +1,4 @@
-add_library(lumencore2 STATIC image.cpp settings.cpp film.cpp graph.cpp)
+add_library(lumencore2 STATIC image.cpp settings.cpp film.cpp graph.cpp grain.cpp)
 target_include_directories(lumencore2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 find_package(OpenMP)
 if(OpenMP_CXX_FOUND)

@@ -1,4 +1,5 @@
 #include "graph.h"
+#include "grain.h"
 
 // One ordered list mirroring 1.0 engine.render. Lines marked "todo" are not ported yet:
 // a lane replaces its line with list.push_back(...) in place, keeping the order.
@@ -22,7 +23,7 @@ Graph::Graph(Backend backend) {
     list.push_back(std::make_unique<FilmStage>(backend));  // filmcore.process: halation, physical grain, stock cube
     // todo stocks.apply when the native core is off
     // todo lab.damage, lab.finish
-    // todo Python grain (non-physical)
+    list.push_back(std::make_unique<GrainStage>());  // Python classic grain (non-physical)
     // todo saturation
     // todo dust, scratches
     // todo weave, jitter, breathing
