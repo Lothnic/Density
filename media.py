@@ -10,6 +10,7 @@ from lutio import publish
 from portable import tool
 from keyframes import evaluate
 import rawdev
+import colour
 
 _VIDEO = {
     'x264': ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17'],
@@ -99,7 +100,7 @@ class Media:
         w,h=self.size
         cmd=[tool('ffmpeg'),'-loglevel','error','-nostdin','-f','rawvideo','-pix_fmt','rgb24',
              '-s',f'{w}x{h}','-r',str(self.fps),'-i','pipe:0','-ss',str(start),'-t',str(end-start),
-             '-i',self.path,'-map','0:v','-map','1:a:0?','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2',
+             '-i',self.path,'-map','0:v','-map','1:a:0?','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'+colour.video_filter(p),
              *_VIDEO[codec],'-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',str(tmp)]
         from tube import Target
         tube=Target() if p.get('Renderer')==2 else None
@@ -113,8 +114,8 @@ class Media:
                     q=evaluate(p,keys or {},start+(n-1)/float(self.fps))
                     # One film exposure is rendered once and held across the output frames it spans.
                     e=temporal.exposure(round(start*float(self.fps))+n-1,self.fps,q)
-                    if tube:rgb=tube.read(im,q,1/float(self.fps)).tobytes()
-                    elif e!=held:rgb,held=render(im,q,e).tobytes(),e
+                    if tube:rgb=colour.to_output(tube.read(im,q,1/float(self.fps)),q).tobytes()
+                    elif e!=held:rgb,held=colour.to_output(render(im,q,e),q).tobytes(),e
                     try:
                         enc.stdin.write(rgb)
                     except BrokenPipeError as exc:
@@ -141,7 +142,7 @@ class Media:
             tmp=Path(folder)/target.name
             codec=None
             if self.photo:
-                render(self.photo,evaluate(p,keys or {},0)).save(tmp,quality=96)
+                colour.save(render(self.photo,evaluate(p,keys or {},0)),tmp,p,quality=96)
             else:
                 end=self.duration if end is None else end
                 previous=-1

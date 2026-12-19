@@ -1,7 +1,7 @@
 from PyQt5.QtCore import Qt,QPointF,QRectF
 from PyQt5.QtGui import QColor,QPainter,QPen,QLinearGradient
 from PyQt5.QtWidgets import *
-import lab,stocks,curves,hsl,scopes,frames,keyframes,rawdev
+import lab,stocks,curves,hsl,scopes,frames,keyframes,rawdev,colour
 from inspector import inspect_grain
 from engine import controls,defaults,looks,limits
 import profile_dialog
@@ -152,6 +152,7 @@ def build(d,body):
             for k,_,_ in controls[part]:slider(l,k,{'Seed':'Grain seed','Weave':'Gate weave','Warmth':'Temperature','Size':'Grain scale','Chroma':'Color grain'}.get(k))
         if name=='Light':curves.build(d,l)
         if name=='Color':hsl.build(d,l,slider)
+        if name=='Color':label(l,'COLOUR MANAGEMENT');box(l,'Input space',colour.INPUTS);box(l,'Output space',colour.OUTPUTS)
         if name=='Texture':
             label(l,'FRAME')
             frames.build(d,l,slider,box)

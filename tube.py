@@ -2,11 +2,13 @@
 import numpy as np
 from PIL import Image
 from scipy.ndimage import convolve1d
+import colour
 
 class Target:
     def __init__(self):
         self.q=None
     def read(self,im,p,dt=1/30):
+        im=colour.to_working(im,p)
         w,h=im.size
         # Constant target sampling density at different video export sizes.
         scale=min(1,960/max(w,h))
