@@ -1,0 +1,97 @@
+#pragma once
+// Crystal engine: a per-crystal simulation of the emulsion, reusing the gold model's spectral
+// exposure and scanner. Crystals are never stored: each 1 um^3 cell of a layer regenerates its
+// crystals from a counter-based hash of (stock, seed, frame, layer, cell), so any region of the
+// frame is reproducible and tiles agree. CPU reference; see docs/crystal.md. Status: Experimental.
+#include <cstdint>
+#include <vector>
+#include "film/gold.h"
+#include "image.h"
+
+// One sensitised layer. Depths are heights above the film base in um (light arrives from the top).
+struct CrystalLayer {
+    int dye = 0;               // gold layer index: 0 red-sensitive/cyan, 1 green/magenta, 2 blue/yellow
+    float bottom = 0, top = 3; // um; whole micrometres (cells are 1 um^3)
+    float fraction = .15f;     // silver halide volume fraction
+    float diameter = .7f;      // median equivalent circular diameter, um (lognormal, clamped .2-2)
+    float spread = .45f;       // lognormal sigma of the diameter
+    float tabular = .3f;       // share of tabular crystals; the rest are cubic
+    float aspect = 6;          // tabular diameter / thickness
+    float qe = .2f;            // mean quantum efficiency (absorbed photons that form latent silver)
+    // Calibration targets: dye density at the grey exposure, its rise from 10^-.5 to 10^.5 times grey,
+    // and the density with every crystal developed.
+    float grey = .9f, gamma = .6f, dmax = 2.2f;
+    float base = .2f;          // diffuse density of the unexposed base under this layer's dye
+    // Set by calibrate(): lognormal sigma of each crystal's relative quantum efficiency (sensitivity
+    // specks; it sets the latitude), photons per um^2 at relative exposure 1, and dye density per um^3
+    // of developed silver per um^2.
+    double sensitivity = 0, photons = 0, yield = 0;
+};
+
+struct CrystalStock {
+    uint32_t id = 1;                 // hashed with the seed: different stocks draw different crystals
+    std::vector<CrystalLayer> layers;
+    bool mono = false;               // one panchromatic silver layer, scanned as neutral density
+    float fog = .003f;               // chance an unexposed crystal develops at nominal development
+    float cloud = .4f, growth = .7f; // dye cloud sigma per um of crystal diameter: at zero development, added at nominal
+};
+
+CrystalStock colourStock();  // three layers calibrated to the gold model's grey and maximum density
+CrystalStock monoStock();    // one 5 um panchromatic layer
+// Fits sensitivity, photons and yield of every layer to its grey, gamma and dmax targets. Call after editing a layer.
+void calibrate(CrystalStock& stock);
+
+struct CrystalSettings {
+    double ev = 0, kelvin = 6500, time = 100, temp = 38, push = 0, halo = 0;
+    double gate = 36;  // image width (long side) on film, mm
+};
+
+// Region of the full image in image pixels. The input covers the region plus margin on every side;
+// output pixels are image pixels divided by scale (the microscope zoom).
+struct CrystalRegion {
+    int x = 0, y = 0, width = 0, height = 0;
+    int margin = 0, scale = 1;
+};
+
+struct Crystal {
+    float x, y, z;               // centre, um from the full image's top-left corner and the base
+    float diameter, thickness;   // equivalent circular diameter and thickness, um
+    float photons;               // expected absorbed photons
+    uint16_t hits;               // sampled absorbed photons
+    uint8_t layer, tabular, latent, developed;
+};
+
+// Optional inspection buffers filled by renderRegion.
+struct CrystalInspect {
+    float box[6] = {};             // x0, y0, z0, x1, y1, z1 in um: crystals centred inside are listed
+    size_t limit = 100000;         // list at most this many; `total` counts them all
+    std::vector<Crystal> crystals;
+    size_t total = 0;
+    std::vector<float> density;    // layers x outHeight x outWidth dye density above base (fog included)
+    std::vector<uint8_t> developed;  // outHeight x outWidth, bit L set when a developed crystal of layer L is centred there
+};
+
+// Margin (image pixels) a region needs so that its pixels equal the full-frame render.
+int crystalMargin(const CrystalStock& stock, const CrystalSettings& s, int fullWidth, int fullHeight);
+
+// sRGB of region r at width*scale x height*scale. `linear` is linear RGB of the region plus margin,
+// (width + 2 margin) x (height + 2 margin).
+Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t seed, int frame,
+                   int fullWidth, int fullHeight, const CrystalRegion& r, const Image& linear,
+                   CrystalInspect* inspect = nullptr);
+
+// Datasheet-style measurements on a uniformly exposed patch of one layer.
+// Expected (not sampled) dye density at relative exposure h, from the calibration sample.
+double expectedDensity(const CrystalStock& stock, int layer, double h, const CrystalSettings& s = {});
+// Simulated dye density map of a side x side um patch at relative exposure h, `pixel` um per sample.
+std::vector<float> densityPatch(const CrystalStock& stock, int layer, double h, uint32_t seed, double side,
+                                double pixel, const CrystalSettings& s = {});
+// Mean diffuse density (base + dye) of a simulated patch at each log10 exposure.
+std::vector<double> densityCurve(const CrystalStock& stock, int layer, const std::vector<double>& logH,
+                                 uint32_t seed, const CrystalSettings& s = {});
+struct Granularity { double rms, density, h; };
+// RMS granularity x 1000 through a 48 um circular aperture at diffuse density 1.0 above base + fog.
+Granularity granularity(const CrystalStock& stock, int layer, uint32_t seed, const CrystalSettings& s = {});
+// Radially averaged noise power spectrum of an n x n density map (n a power of two is not required):
+// pairs of (cycles/mm, power in density^2 um^2), from the mean-removed map.
+std::vector<std::pair<double, double>> noisePower(const std::vector<float>& map, int n, double pixel);

@@ -1,4 +1,4 @@
-add_library(lumencore2 STATIC image.cpp settings.cpp film.cpp graph.cpp film/gold.cpp)
+add_library(lumencore2 STATIC image.cpp settings.cpp film.cpp graph.cpp film/gold.cpp film/crystal.cpp)
 target_include_directories(lumencore2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 find_package(OpenMP)
 if(OpenMP_CXX_FOUND)
@@ -15,3 +15,6 @@ if(LUMEN_VULKAN)
   target_compile_definitions(lumencore2 PRIVATE WITH_VULKAN)
   target_link_libraries(lumencore2 PRIVATE Vulkan::Vulkan)
 endif()
+# Crystal engine C API for the 1.x bridge (core/crystal_c.h).
+add_library(lumencrystal SHARED crystal_c.cpp film/crystal.cpp film/gold.cpp settings.cpp image.cpp)
+target_include_directories(lumencrystal PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
