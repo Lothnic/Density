@@ -8,6 +8,7 @@ import sys
 import filmcore,stocks
 from engine import defaults, limits, looks
 from media import Media
+import stills
 
 
 def arguments():
@@ -19,7 +20,7 @@ def arguments():
   python3 batch.py -o renders --preset "Kodak Gold 200" --physical --seed 42 photo.jpg video.mp4
   python3 batch.py -o prints --project grade.lumen --format jpg *.png
 
-Output names use <stem>_lumen.png, .jpg or .mp4. Each input starts with the
+Output names use <stem>_lumen.<format> or .mp4. Each input starts with the
 same seed. LUMEN_BACKEND selects the renderer. LUMEN_ENCODER selects the
 video encoder. Output paths go to stdout and progress goes to stderr.""")
     parser.add_argument('inputs', nargs='*', type=Path, metavar='FILE', help='one or more photos, camera RAW files (needs rawpy) or clips')
@@ -35,7 +36,8 @@ video encoder. Output paths go to stdout and progress goes to stderr.""")
     mode.add_argument('--classic', dest='physical', action='store_const', const=0, help='use classic grain')
     parser.add_argument('--grain', type=int, help='override grain amount (0–100)')
     parser.add_argument('--seed', type=int, help='override grain seed (0–9999)')
-    parser.add_argument('--format', choices=['png','jpg','tif'], default='png', help='photo output format (default png)')
+    parser.add_argument('--format', choices=[e[1:] for e in stills.PHOTO], default='png', help='photo output format (default png)')
+    parser.add_argument('--sequence', choices=[e[1:] for e in stills.SEQUENCE], help='write clips as numbered frames in <stem>_lumen/')
     parser.add_argument('--start', type=float, default=0, help='start of each clip in seconds')
     parser.add_argument('--end', type=float, help='end of each clip in seconds (default full duration)')
     return parser
@@ -77,7 +79,7 @@ def export_one(src, args, grade, tag):
         raise ValueError('Input is missing or is not a regular file')
     media = Media(src)
     photo = media.photo is not None
-    ext = args.format if photo else 'mp4'
+    ext = args.format if photo else args.sequence or 'mp4'
     dest = args.output / f'{src.stem}_lumen.{ext}'
     if dest.exists() or dest.is_symlink():
         raise FileExistsError(f'Output already exists at {dest}')
@@ -96,7 +98,7 @@ def export_one(src, args, grade, tag):
                  progress=progress)
     if media.last_encoder:
         print(f'{tag}  Encoder  {media.last_encoder}', file=sys.stderr)
-    print(dest, flush=True)
+    print(media.last_output, flush=True)
 
 
 def main(argv=None):

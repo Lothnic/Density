@@ -11,6 +11,7 @@ from portable import tool
 from keyframes import evaluate
 import rawdev
 import colour
+import stills
 
 _VIDEO = {
     'x264': ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17'],
@@ -64,7 +65,7 @@ class Media:
     def __init__(self,path):
         self.path=str(Path(path).resolve())
         self.duration=0
-        self.last_encoder=None
+        self.last_encoder=self.last_output=None
         try:
             if rawdev.is_raw(path):self.photo=rawdev.load(path)
             else:
@@ -136,13 +137,16 @@ class Media:
     def export(self,path,p,start=0,end=None,progress=lambda v:None,cancel=lambda:False,encoder=None,keys=None):
         target=Path(path).resolve()
         if target.exists():raise ValueError('Choose a new output filename')
-        self.last_encoder=None
+        self.last_encoder=self.last_output=None
         if cancel():return
+        if not self.photo and stills.ext(target)!='.mp4':
+            self.last_output=stills.sequence(self,target,p,start,self.duration if end is None else end,progress,cancel,keys) or None
+            return
         with tempfile.TemporaryDirectory(dir=target.parent) as folder:
             tmp=Path(folder)/target.name
             codec=None
             if self.photo:
-                colour.save(render(self.photo,evaluate(p,keys or {},0)),tmp,p,quality=96)
+                stills.save(tmp,self.photo,evaluate(p,keys or {},0))
             else:
                 end=self.duration if end is None else end
                 previous=-1
@@ -166,5 +170,5 @@ class Media:
                         break
             if not cancel():
                 publish(tmp,target)
-                self.last_encoder=codec
+                self.last_encoder,self.last_output=codec,target
                 progress(100)

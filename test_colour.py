@@ -53,7 +53,8 @@ with tempfile.TemporaryDirectory() as t:
         media.export(t/f'p3.{ext}',p)
         with Image.open(t/f'p3.{ext}') as o:assert o.info['icc_profile']==colour.icc('Display P3')
     with Image.open(t/'p3.tif') as o:
-        assert np.array_equal(np.asarray(o),np.asarray(colour.to_output(Image.fromarray(a),p)))
+        # TIFF is 16-bit and converted in float; Pillow reads it back as 8-bit.
+        assert np.abs(np.asarray(o,'i')-np.asarray(colour.to_output(Image.fromarray(a),p),'i')).max()<=1
     print('PASS still export ICC')
     if shutil.which('ffmpeg'):
         sp.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=s=64x48:r=12','-t','0.5','-pix_fmt','yuv420p',str(t/'c.mp4')],check=True)
