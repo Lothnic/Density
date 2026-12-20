@@ -11,7 +11,7 @@
 //   void tally(int layer, int i, int j, float x, float y, float z, float diameter, float thickness,
 //              double photons, int hits, bool tabular, bool latent, bool developed)  ((i, j): centre pixel).
 
-// param() layout: header, then 32 per layer from C_L(layer).
+// param() layout: header, then 64 per layer from C_L(layer).
 #define C_IPX 0       // output pixels per um
 #define C_PX 1        // um per output pixel
 #define C_GX 2        // output grid origin, output pixels
@@ -38,7 +38,6 @@
 #define L_SPREAD 1
 #define L_TABULAR 2
 #define L_ASPECT 3
-#define L_SENSITIVITY 4
 #define L_PHOTONS 5
 #define L_QE 6
 #define L_COUNT 7     // mean crystals per cell
@@ -47,8 +46,9 @@
 #define L_TOP 10
 #define L_PLANE 11    // offset of the layer's exposure plane
 #define L_DYE 12
-#define L_CDF 16      // 16 entries: cumulative Poisson(L_COUNT), from poisson()'s own recurrence
-#define C_L(L) (C_LAYER + 32 * (L))
+#define L_CLASS 32    // 16 entries: relative sensitivity of gold latent class r (gold rate ratio ^ exponent)
+#define L_CLASS_CDF 48  // 16 entries: cumulative class probability, proportional to the class's gold dye mass
+#define C_L(L) (C_LAYER + 64 * (L))
 #define C_SIZE(layers) C_L(layers)
 
 #define K64(hi, lo) ((uint64_t(hi) << 32) | uint64_t(lo))  // glslang rejects 64-bit hex literals here
@@ -135,8 +135,14 @@ Shape shape(int b, uint64_t ck, int cx, int cy, int cz) {
     s.thickness = float(s.tabular ? double(s.diameter) / param(b + L_ASPECT) : double(s.diameter) * D(.88622692545275801365));
     s.volume = float(s.tabular ? double(s.area) * double(s.thickness)
                                : double(s.thickness) * double(s.thickness) * double(s.thickness));
-    double sig = param(b + L_SENSITIVITY);
-    s.sensitivity = float(dexp(sig * gauss(ck, uint64_t(4)) - sig * sig * D(.5)));  // mean 1
+    double u = uni(ck, uint64_t(8));  // sensitivity class
+    int cls = 15;
+    for (int r = 0; r < 16; ++r)
+        if (u < param(b + L_CLASS_CDF + r)) {
+            cls = r;
+            break;
+        }
+    s.sensitivity = float(param(b + L_CLASS + cls));
     return s;
 }
 
@@ -161,12 +167,9 @@ uint64_t cellKey(int L, int cx, int cy, int cz) {
     return key(key(key(key(seedKey, uint64_t(L)), uint64_t(int64_t(cx))), uint64_t(int64_t(cy))), uint64_t(int64_t(cz)));
 }
 
-// Crystals in a cell: Poisson(L_COUNT) by inversion against the layer's CDF table.
+// Crystals in a cell: Poisson(L_COUNT). Counters far from the crystal indices keyed off ck0.
 int population(int L, uint64_t ck0) {
-    double u = uni(ck0, K64(0xffffffffu, 0xfffffffdu));
-    int b = C_L(L) + L_CDF, n = 0;
-    while (n < 15 && u > param(b + n)) ++n;
-    return n;
+    return poisson(param(C_L(L) + L_COUNT), ck0, K64(0xffffffffu, 0xfffffffdu), 1 << 20);
 }
 
 // Crystal k of cell (cx, cy, cz) um of layer L: latent image, development, dye splat.

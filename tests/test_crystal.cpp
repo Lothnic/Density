@@ -74,11 +74,11 @@ int main() {
     CHECK(latent > 0 && developed > 0 && latent < box.total);
 
     std::puts("zero exposure: base + fog only");
-    CrystalRegion dark{100, 100, 64, 48, 4, 1};
+    CrystalRegion dark{100, 100, 32, 24, 4, 1};
     CrystalInspect id;
     Image black = renderRegion(colour, CrystalSettings{}, 1, 0, fullW, fullH, dark, input(dark, 0), &id);
     for (int L = 0; L < 3; ++L) {
-        double m = mean(id.density, size_t(L) * 64 * 48, 64 * 48), e = expectedDensity(colour, L, 0);
+        double m = mean(id.density, size_t(L) * 32 * 24, 32 * 24), e = expectedDensity(colour, L, 0);
         std::printf("  layer %d fog density %.4f expected %.4f\n", L, m, e);
         CHECK(e > 0 && std::fabs(m / e - 1) < .15);
     }
@@ -100,9 +100,13 @@ int main() {
             CHECK(std::fabs(grey[0] - st->layers[L].base - st->layers[L].grey) < .05);
         }
 
-    std::puts("granularity (48 um aperture, D = 1.0 above base + fog) rises with crystal size");
-    double last = 0;
-    for (double scale : {.5, 1., 2.}) {
+    std::puts("granularity (48 um aperture, D = 1.0 above base + fog): fitted 5, rises with crystal size");
+    // One seed reads 256 apertures (about 4% noise): the fitted stock is checked on two.
+    double fitted = (granularity(colour, 1, 11).rms + granularity(colour, 1, 12).rms) / 2;
+    std::printf("  fitted stock: rms %.2f (target 5)\n", fitted);
+    CHECK(std::fabs(fitted / 5 - 1) < .1);
+    double last = fitted;
+    for (double scale : {2., 3.}) {
         CrystalStock st = colour;
         for (auto& l : st.layers) l.diameter = float(l.diameter * scale);
         calibrate(st);
