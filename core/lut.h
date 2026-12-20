@@ -1,6 +1,7 @@
 #pragma once
 // 3D tables and the film stock registry, ported from 1.0 lutio.py, stocks.py and userstocks.py.
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "image.h"
@@ -32,6 +33,15 @@ struct Stock {
 
 // userstocks.location: LUMEN_PROFILE_DIR, else <data dir>/LumenDesk/films.
 std::string profileDir();
+// portable.data_dir: %LOCALAPPDATA% (or %APPDATA%), ~/Library/Application Support, or XDG_DATA_HOME/~/.local/share.
+std::string dataDir();
+
+// Python parity pieces, shared with api/formats: strict UTF-8 decode, str.isprintable,
+// repr() of a float and a json.dumps string (ensure_ascii), as 1.0 writes them.
+bool utf8(std::string_view s, std::u32string* out = nullptr);
+bool printable(const std::u32string& s);
+std::string pyRepr(double v);
+std::string pyString(const std::string& utf);
 
 // stocks.ids without the leading '': built-ins (cube paths joined onto root), then valid user
 // profiles in userDir sorted by name. Damaged user profiles are skipped with a warning, as 1.0 scan.

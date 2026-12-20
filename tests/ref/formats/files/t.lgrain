@@ -1,0 +1,15 @@
+{
+ "format": ".lgrain",
+ "format_version": 1,
+ "origin": "Test bench",
+ "version": "2.1",
+ "status": "Calibrated",
+ "reference": "measurement",
+ "sha256": "ba763b7af4a63628c7ea80ea9b520b0b7d47af69bec9ce2086428cb948ddac67",
+ "content": {
+  "settings": {
+   "Grain": 32,
+   "Size": 4.5
+  }
+ }
+}

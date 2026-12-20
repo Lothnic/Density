@@ -34,6 +34,13 @@ add_subdirectory(core)
 add_library(lumenapi INTERFACE)
 target_include_directories(lumenapi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/api)
 target_link_libraries(lumenapi INTERFACE lumencore2 nlohmann_json::nlohmann_json SQLite::SQLite3)
+# Formats lane: formats.h and stocks_user.h (formats.cpp), recipes.h (recipes.cpp).
+find_package(OpenSSL REQUIRED)
+add_library(lumenformats STATIC api/formats.cpp api/recipes.cpp)
+target_include_directories(lumenformats PUBLIC api)
+target_link_libraries(lumenformats PUBLIC lumencore2 nlohmann_json::nlohmann_json PRIVATE OpenSSL::Crypto)
+target_compile_definitions(lumenformats PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_link_libraries(lumenapi INTERFACE lumenformats)
 
 add_subdirectory(cli)
 add_subdirectory(tests)

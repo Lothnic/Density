@@ -1,0 +1,540 @@
+[
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": null
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": ".lgrain",
+  "error": null
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": ".lprint",
+  "error": "Wrong profile format"
+ },
+ {
+  "doc": {
+   "format": ".lstock",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Experimental",
+   "reference": "none",
+   "sha256": "d773f103da76da99c120c5ca90cbc2605a0edbc8ea2ef1555a03aedfd8c2c69b",
+   "content": {
+    "name": "x",
+    "edge": 2,
+    "table": ""
+   }
+  },
+  "kind": ".lstock",
+  "error": null
+ },
+ {
+  "doc": [],
+  "kind": "",
+  "error": "Profile file must hold a JSON object"
+ },
+ {
+  "doc": "x",
+  "kind": "",
+  "error": "Profile file must hold a JSON object"
+ },
+ {
+  "doc": {
+   "format": ".lrecipe",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Wrong profile format"
+ },
+ {
+  "doc": {
+   "format": null,
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Wrong profile format"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 99,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Unsupported profile format version"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 0,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Unsupported profile format version"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": true,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Unsupported profile format version"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1.0,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Unsupported profile format version"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Invalid origin or version"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "  ",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Invalid origin or version"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Invalid origin or version"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": null
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "tab\there",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Invalid origin or version"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": 3,
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Invalid origin or version"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Invalid origin or version"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Great",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Invalid status or reference type"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "x",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Invalid status or reference type"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "none",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Calibrated needs a reference type"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Experimental",
+   "reference": "none",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": null
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": []
+  },
+  "kind": "",
+  "error": "Missing content"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": "3"
+    }
+   }
+  },
+  "kind": "",
+  "error": "Content needs a settings object of numbers"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": true
+    }
+   }
+  },
+  "kind": "",
+  "error": "Content needs a settings object of numbers"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": []
+   }
+  },
+  "kind": "",
+  "error": "Content needs a settings object of numbers"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "other": 1
+   }
+  },
+  "kind": "",
+  "error": "Content needs a settings object of numbers"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "content": {
+    "settings": {
+     "Grain": 3
+    }
+   }
+  },
+  "kind": "",
+  "error": "Profile file failed its checksum"
+ },
+ {
+  "doc": {
+   "format": ".lgrain",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Calibrated",
+   "reference": "measurement",
+   "sha256": "9e43972fe32ba24b7d8bc4a7673ebadfa54e38c4d94bf338cdca7a4c71104fbc",
+   "content": {
+    "settings": {
+     "Grain": 3.0
+    }
+   }
+  },
+  "kind": "",
+  "error": "Profile file failed its checksum"
+ },
+ {
+  "doc": {
+   "format": ".lstock",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Experimental",
+   "reference": "none",
+   "sha256": "d773f103da76da99c120c5ca90cbc2605a0edbc8ea2ef1555a03aedfd8c2c69b",
+   "content": {
+    "name": "y",
+    "edge": 2,
+    "table": ""
+   }
+  },
+  "kind": "",
+  "error": "Profile file failed its checksum"
+ },
+ {
+  "doc": {
+   "format": ".lstock",
+   "format_version": 1,
+   "origin": "Lumen Desk",
+   "version": "1",
+   "status": "Experimental",
+   "reference": "none",
+   "sha256": "d773f103da76da99c120c5ca90cbc2605a0edbc8ea2ef1555a03aedfd8c2c69b",
+   "content": {}
+  },
+  "kind": "",
+  "error": "Profile file failed its checksum"
+ }
+]
