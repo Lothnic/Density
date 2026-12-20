@@ -1,6 +1,6 @@
 # Lumen Desk 1.0.0 • Film controls
 
-This is a companion to the architecture plan. The desktop Develop area has five sections. Film contains Stock, Expired, Diffuse and Prints. Light, Color, Texture and Optics are peers of Film. The film stage supports CPU and Vulkan compute. The grain inspector compares the rendered output at three zoom levels.
+This is a companion to the architecture plan. The right sidebar shows the page for the current workspace (Develop, Film Lab, Motion, Deliver). Film contains Stock, Expired, Diffuse and Prints. Light, Color, Texture and Optics are peers of Film. The film stage supports CPU and Vulkan compute. The grain inspector compares the rendered output at three zoom levels.
 
 ## Try one complete edit
 
@@ -50,4 +50,4 @@ Framing and stray light are original approximations. Film markings and neighbori
 
 ## Validation
 
-The offscreen Qt tests check the pad and undo, the four characters, three storage choices, roll changes, filter strength and warmth, seven outputs, three print looks, five toners and the scanner sliders. They compare reopened settings and rendered pixels, verify PNG output, accept a version 2 project, and export a 24-frame H.264 clip with AAC audio. Tests_0.4.0.txt holds the latest run. These exercise a Linux CPU build with synthetic inputs. They do not measure visual equivalence to physical film.
+The offscreen Qt tests check the pad and undo, the four characters, three storage choices, roll changes, filter strength and warmth, seven outputs, three print looks, five toners and the scanner sliders. They compare reopened settings and rendered pixels, verify PNG output, accept a version 2 project, and export a 24-frame H.264 clip with AAC audio. sh check.sh runs the suite. These exercise a Linux CPU build with synthetic inputs. They do not measure visual equivalence to physical film.

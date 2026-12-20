@@ -61,5 +61,24 @@ with tempfile.TemporaryDirectory() as folder:
     frames=list(Media(str(out)).frames(0,1))
     lum=[np.asarray(f,dtype='f').mean() for f in frames]
     assert len(frames)==10 and lum[0]<lum[5]<lum[9]
+    # Bypass beats keyframes in export, as in the preview.
+    out=d/'bypass.mp4';w.src.export(out,defaults|{'Bypass Light':1},0,1,keys=saved)
+    lum=[np.asarray(f,dtype='f').mean() for f in Media(str(out)).frames(0,1)]
+    assert abs(lum[0]-lum[9])<1
+    # batch --project follows the project's keyframes.
+    import batch
+    proj=d/'keys.lumen';Path(proj).write_text(json.dumps(old|dict(keyframes=saved)))
+    assert batch.main(['-o',str(d/'b'),'--project',str(proj),clip])==0
+    lum=[np.asarray(f,dtype='f').mean() for f in Media(str(d/'b'/'in_lumen.mp4')).frames(0,1)]
+    assert lum[0]<lum[5]<lum[9]
+    # Every edit path keys a keyframed setting; undo restores values and keyframes.
+    w.kf=copy.deepcopy(saved);w.raw_time=.45;w.paint();assert w.p['Exposure']==15
+    w.autosave.mark();w.raw_time=.2;w.paint();assert not w.autosave.dirty(),'scrubbing is not an edit'
+    w.raw_time=.45;w.paint()
+    w.remember();w.p['Exposure']=-10;w.sync();w.paint()
+    assert w.p['Exposure']==-10 and K.value(w.kf['Exposure'],.45)==-10
+    w.undo(False);w.paint();assert w.p['Exposure']==15 and w.kf==saved
+    w.key_toggle('Grain');assert 'Grain' in w.kf
+    w.undo(False);assert 'Grain' not in w.kf
     w.close()
 print('PASS: keyframe easing, snapshots, validation, out-of-order reproducibility, toggle/auto-key, project round trip, keyframed export')

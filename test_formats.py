@@ -23,9 +23,10 @@ for kind in formats.KINDS:
     assert fails(lambda:formats.validate(bad))
 assert fails(lambda:formats.validate(formats.load(tmp/'t.lgrain'),'.lprint'))
 assert fails(lambda:formats.validate(dict(formats.load(tmp/'t.lgrain'),format_version=99)))
-assert fails(lambda:formats.make('.lrecipe',{'settings':{}},status='Verified'))  # needs a reference
-assert fails(lambda:formats.make('.lrecipe',{'settings':{}},status='Great'))
-assert fails(lambda:formats.make('.lrecipe',{'settings':{'Grain':'a'}}))
+assert fails(lambda:formats.make('.lgrain',{'settings':{}},status='Verified'))  # needs a reference
+assert fails(lambda:formats.make('.lgrain',{'settings':{}},status='Great'))
+assert fails(lambda:formats.make('.lrecipe',{'settings':{}}))  # recipes.py owns .lrecipe
+assert fails(lambda:formats.make('.lgrain',{'settings':{'Grain':'a'}}))
 assert formats.status({})=='Experimental'
 
 # Existing user profiles keep their key: default status adds nothing to the metadata.
@@ -73,4 +74,4 @@ assert combo.itemText(2)=='Custom · Look cal'
 dl.sizeHint(QStyleOptionViewItem(),combo.model().index(1,0))  # base separator delegate must still be alive
 dlg=profile_dialog.ProfileDialog(None,tmp/'cal.lstock')
 assert dlg.values()[1:]==('Look',400,'negative',1.2,'Test')
-print('PASS 4 versioned formats, checksums, status rules, .lstock import/export, legacy keys and menu status')
+print('PASS 3 versioned formats, checksums, status rules, .lstock import/export, legacy keys and menu status')

@@ -3,6 +3,7 @@ import json, subprocess as sp
 from bisect import bisect_right
 from functools import lru_cache
 import numpy as np
+from portable import tool
 from PyQt5.QtCore import Qt, QThreadPool, pyqtSignal
 from PyQt5.QtGui import QPainter, QColor
 from PyQt5.QtWidgets import QWidget
@@ -14,7 +15,7 @@ EPS = .0005  # the scrubber holds whole milliseconds
 @lru_cache(8)
 def timestamps(path):
     """Sorted presentation times of the first video stream, relative to the file start as ffmpeg -ss counts."""
-    d = json.loads(sp.check_output(['ffprobe', '-v', 'error', '-select_streams', 'V:0', '-of', 'json',
+    d = json.loads(sp.check_output([tool('ffprobe'), '-v', 'error', '-select_streams', 'V:0', '-of', 'json',
                                     '-show_entries', 'packet=pts_time:format=start_time', path]))
     t0 = float(d.get('format', {}).get('start_time') or 0)
     return tuple(sorted({float(p['pts_time']) - t0 for p in d.get('packets', [])
@@ -26,7 +27,7 @@ def peaks(path):
     """Absolute peak (0..1) of the first audio stream for each 10 ms. Empty without audio."""
     # ponytail: whole track decoded in memory (~16 kB/s at 8 kHz), cached per clip for the session.
     # Stream it in chunks if hour-long clips matter.
-    proc = sp.run(['ffmpeg', '-v', 'error', '-nostdin', '-i', path, '-map', '0:a:0', '-ac', '1',
+    proc = sp.run([tool('ffmpeg'), '-v', 'error', '-nostdin', '-i', path, '-map', '0:a:0', '-ac', '1',
                    '-ar', str(RATE), '-f', 's16le', 'pipe:1'], stdout=sp.PIPE, stderr=sp.DEVNULL)
     a = np.abs(np.frombuffer(proc.stdout[:len(proc.stdout) // 2 * 2], '<i2').astype('i4'))
     if proc.returncode or not a.size:

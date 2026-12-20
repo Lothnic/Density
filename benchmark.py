@@ -1,5 +1,5 @@
 """Measure the native Gold 200 stage including host transfers and tiling.
-Example on a 4060 laptop: python3 benchmark.py --require-4060 --width 1920 --height 1080
+Example on a GPU machine: python3 benchmark.py --require-gpu --width 1920 --height 1080
 """
 import argparse
 from time import perf_counter
@@ -23,22 +23,22 @@ def main():
     parser.add_argument('--runs', type=positive, default=3, help='measured frames per backend')
     parser.add_argument('--tile', type=positive, default=512)
     parser.add_argument('--backend', choices=['auto', 'both', 'cpu', 'vulkan'], default='both')
-    parser.add_argument('--require-4060', action='store_true',
-                        help='fail unless Vulkan selects an RTX 4060 on this machine')
+    parser.add_argument('--require-gpu', action='store_true',
+                        help='fail unless Vulkan selects a hardware GPU on this machine')
     args = parser.parse_args()
     if not 16 <= args.tile <= 1024:
         parser.error('--tile must be between 16 and 1024')
-    if args.require_4060 and args.backend == 'cpu':
-        parser.error('--require-4060 requires a Vulkan run')
+    if args.require_gpu and args.backend == 'cpu':
+        parser.error('--require-gpu requires a Vulkan run')
     backends = ['cpu', 'vulkan'] if args.backend == 'both' else [args.backend]
     if backends == ['auto']:
         # Pin the selected backend so a dispatch failure cannot silently change the timing.
         backends = ['vulkan' if filmcore.device('auto').startswith('Vulkan') else 'cpu']
     devices = {b: filmcore.device(b) for b in backends}
-    if args.require_4060:
-        vk = devices['vulkan']
-        if '4060' not in vk or 'software' in vk:
-            raise RuntimeError(f'No hardware RTX 4060 selected. Detected {vk}')
+    if args.require_gpu:
+        vk = devices.get('vulkan', '')
+        if not vk.startswith('Vulkan') or 'software' in vk:
+            raise RuntimeError(f'No hardware Vulkan GPU selected. Detected {vk}')
     p = defaults | looks['Kodak Gold 200'] | dict(Physical=1, Seed=123, Chroma=40)
     print(f'Gold 200 / physical grain, halation and editor LUT / {args.width} × {args.height}')
     print(f'Tile {args.tile} / {args.runs} timed frames / excludes startup, UI, codecs and other filters')

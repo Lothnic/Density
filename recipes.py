@@ -6,7 +6,7 @@ Stock is stored by profile id, never by list index.
 """
 import json,os
 from pathlib import Path
-import stocks,curves,hsl,frames,straylight,portable
+import stocks,curves,hsl,frames,straylight,portable,filmlab
 from engine import controls,defaults,limits
 
 FORMAT_VERSION=1
@@ -82,16 +82,16 @@ def apply(p,recipe,preserve=False):
     return out
 
 def capture(p,name,modules=MODULES):
-    """Recipe dict for the chosen modules of p. Values equal to the default are omitted."""
-    m={}
+    """Recipe dict for the chosen modules of p as rendered (bypassed modules at defaults). Values equal to the default are omitted."""
+    p=filmlab.effective(p);m={}
     for mod in modules:
         m[mod]={k:p[k] for k in MODULES[mod] if p[k]!=defaults[k]}
         if 'Stock' in m[mod] or mod=='Stock':m[mod]['Stock']=stocks.ids[p['Stock']]
     return dict(format_version=FORMAT_VERSION,name=name,modules=m)
 
-def save(recipe):
+def save(recipe,replace=False):
     folder=user_dir();folder.mkdir(parents=True,exist_ok=True)
     stem=''.join(c if c.isalnum() or c in ' -_' else '_' for c in recipe['name']).strip() or 'Recipe'
     path=folder/(stem+'.lrecipe')
-    with path.open('x',encoding='utf-8') as f:json.dump(recipe,f,indent=2)
+    with path.open('w' if replace else 'x',encoding='utf-8') as f:json.dump(recipe,f,indent=2)
     return path

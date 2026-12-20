@@ -1,4 +1,4 @@
-"""Versioned JSON profile files: .lstock, .lgrain, .lprint and .lrecipe.
+"""Versioned JSON profile files: .lstock, .lgrain and .lprint (.lrecipe belongs to recipes.py).
 
 Every file is one record: format, format_version, origin, version, status,
 reference, sha256 and content. The checksum covers the canonical JSON of content.
@@ -7,7 +7,7 @@ from pathlib import Path
 import hashlib,json,os
 
 FORMAT_VERSION=1
-KINDS=('.lstock','.lgrain','.lprint','.lrecipe')
+KINDS=('.lstock','.lgrain','.lprint')
 STATUSES=('Experimental','Calibrated','Reference-matched','Verified')
 REFERENCES=('none','datasheet','measurement','reference-image')
 MAX_BYTES=8*1024*1024

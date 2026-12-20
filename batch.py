@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import sys
 
-import filmcore,stocks
+import filmcore,stocks,keyframes
 import recipes
 from engine import defaults, limits, looks
 from media import Media
@@ -61,6 +61,7 @@ def grade_for(args):
         if not isinstance(settings, dict):
             raise ValueError('Missing project settings')
         settings=stocks.resolve(data)
+        args.keys=keyframes.clean(data.get('keyframes',{}))
     else:
         name = args.preset if args.preset is not None else 'Clean'
         if name not in looks:
@@ -103,7 +104,7 @@ def export_one(src, args, grade, tag):
             last = pct
 
     media.export(dest, grade, start=0 if photo else args.start, end=None if photo else args.end,
-                 progress=progress, encoder=args.codec)
+                 progress=progress, encoder=args.codec, keys=getattr(args, 'keys', None))
     if media.last_encoder:
         print(f'{tag}  Encoder  {media.last_encoder}', file=sys.stderr)
     print(media.last_output, flush=True)

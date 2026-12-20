@@ -58,4 +58,6 @@ with tempfile.TemporaryDirectory() as folder:
     path=str(d/'edit.lumen');QFileDialog.getSaveFileName=lambda *a:(path,'')
     w.save();saved=w.p.copy();w.load(str(src));w.load(path);assert w.p==saved and w.p['Bypass Light']==1
     w.close()
+import filmlab as _fl
+assert _fl.parse('RAW exposure','+1.0')==10,'RAW exposure is typed in EV'
 print('PASS: module bypass renders as defaults, reset and bypass undo, numeric entry, project round trip')

@@ -2,7 +2,7 @@
 from pathlib import Path
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QTabBar, QWidget, QVBoxLayout, QLabel, QPushButton, QShortcut
+from PyQt5.QtWidgets import QTabBar, QWidget, QVBoxLayout, QLabel, QPushButton, QShortcut, QApplication, QLineEdit, QAbstractSpinBox
 
 WORKSPACES = ['Library', 'Develop', 'Film Lab', 'Motion', 'Deliver']
 # Workspace -> (develop page, film sub-tab) shown in the right sidebar; None hides it.
@@ -32,10 +32,7 @@ class Shell:
         body.insertWidget(0, self.left)
         body.replaceWidget(self.develop, self.right)
         self.right.layout().insertWidget(0, self.develop, 1)
-        hint = QLabel('LIBRARY\n\nOpen media    ·    Ctrl + O\nor drop a photo or clip on the stage.')
-        hint.setObjectName('info')
-        hint.setWordWrap(True)
-        self.add(hint, 'Library', 'left')
+        self.add(desk.library, 'Library', 'left')
 
         self.tabs = QTabBar()
         self.tabs.setObjectName('workspaces')
@@ -92,6 +89,10 @@ class Shell:
             self.apply()
 
     def toggle(self):
+        # Text fields keep Tab for focus traversal; elsewhere Tab collapses the sidebars.
+        if isinstance(QApplication.focusWidget(), (QLineEdit, QAbstractSpinBox)):
+            self.d.focusNextChild()
+            return
         self.collapsed = not self.collapsed
         self.apply()
 

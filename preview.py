@@ -3,6 +3,7 @@ from PyQt5.QtCore import QThread, Qt, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QImage
 import temporal
 import filmlab
+import rawdev
 
 
 def to_qimage(image):
@@ -86,7 +87,7 @@ class Preview(Latest):
             if self.tube is None or self.source is not source or not 0<dt<.25:
                 self.tube=Target();dt=1/30
             self.source=source;self.stamp=seconds
-            return to_qimage(self.tube.read(image,settings,dt))
+            return to_qimage(self.tube.read(rawdev.apply(image,settings),settings,dt))
         self.tube=self.source=self.stamp=None
         frame = temporal.exposure(frame, getattr(source, 'fps', None), settings)
         return to_qimage(self.renderer(image, settings, frame))

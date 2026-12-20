@@ -69,7 +69,6 @@ struct GPU {
             for(uint j=0;j<q;++j)if(queues[j].queueFlags&VK_QUEUE_COMPUTE_BIT){
                 bool cpu=pr.deviceType==VK_PHYSICAL_DEVICE_TYPE_CPU;
                 int score=cpu?0:(pr.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU?20:10);
-                if(strstr(pr.deviceName,"4060"))score+=100;
                 if(score>best){
                     physical=pd;family=j;best=score;name=pr.deviceName;
                     limit=pr.limits.maxStorageBufferRange;software=cpu;

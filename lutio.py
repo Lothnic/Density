@@ -155,11 +155,11 @@ def publish(tmp, target):
     """Move a finished file to a new path without replacing an existing one.
 
     os.link refuses to overwrite. Filesystems without hard links (FAT/exFAT, many network
-    mounts) fall back to reserving the name with O_EXCL and replacing that empty file."""
+    mounts; Windows FAT reports EINVAL) fall back to reserving the name with O_EXCL and replacing that empty file."""
     try:
         os.link(tmp, target)
     except OSError as e:
-        if e.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.EMLINK):
+        if e.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.EMLINK, errno.EINVAL):
             raise
         os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
         try:

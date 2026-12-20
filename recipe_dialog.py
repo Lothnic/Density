@@ -69,7 +69,12 @@ class RecipeBrowser(QDialog):
         name,ok=QInputDialog.getText(self,'Save recipe','Recipe name')
         if not ok or not name.strip():return
         mods=[self.modules.item(i).text() for i in range(self.modules.count()) if self.modules.item(i).checkState()==Qt.Checked]
-        try:recipes.save(recipes.capture(self.d.p,name.strip(),mods))
+        recipe=recipes.capture(self.d.p,name.strip(),mods)
+        try:recipes.save(recipe)
+        except FileExistsError:
+            if QMessageBox.question(self,'Lumen Desk',f'Replace the recipe “{name.strip()}”?')!=QMessageBox.Yes:return
+            try:recipes.save(recipe,replace=True)
+            except Exception as ex:return QMessageBox.warning(self,'Lumen Desk',str(ex) or 'Could not save recipe')
         except Exception as ex:return QMessageBox.warning(self,'Lumen Desk',str(ex) or 'Could not save recipe')
         self.populate()
 
