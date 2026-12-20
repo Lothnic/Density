@@ -29,6 +29,10 @@ struct MicroscopeRequest {
     uint32_t seed = 3481;    // + grade "Seed", as the film stage
     int frame = 0;
     CrystalDevice device = CrystalDevice::Auto;
+    // Crystals listed (CrystalInspect::box/limit): um from the full frame's top-left and the base.
+    // An empty box lists none, except in Crystals mode: an 8 um square at the region centre, every layer.
+    float box[6] = {};
+    size_t limit = 20000;
 };
 
 struct MicroscopeResult {

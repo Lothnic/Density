@@ -108,6 +108,7 @@ ApplicationWindow {
                         fillMode: Image.PreserveAspectFit
                         source: "image://graph/chart"
                     }
+                    Microscope { anchors.fill: parent; visible: tabs.currentIndex === 4 }
                 }
                 Placeholder { label: "Filmstrip · Timeline"; Layout.fillWidth: true; Layout.preferredHeight: 96 }
             }
