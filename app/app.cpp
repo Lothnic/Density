@@ -38,14 +38,15 @@ Settings demoGrade() {
 
 QImage GraphImageProvider::requestImage(const QString& id, QSize* size, const QSize& requestedSize) {
     const QImage chart(QString::fromStdString(shareDir() + "/Test_chart.png"));
-    if (id != "chart" || chart.isNull()) return {};  // no exceptions across the image loader thread
+    const bool edit = grade && id.startsWith("grade/");
+    if ((id != "chart" && !edit) || chart.isNull()) return {};  // no exceptions across the image loader thread
     const QSize box = requestedSize.isValid() ? requestedSize : QSize(1100, 1100);
     const QImage proxy = chart.scaled(box.boundedTo(chart.size()), Qt::KeepAspectRatio, Qt::SmoothTransformation);
     FrameInfo f;
     f.span = std::max(chart.width(), chart.height());
     QImage out;
     try {
-        out = toQImage(graph.run(fromQImage(proxy), demoGrade(), f));
+        out = toQImage(graph.run(fromQImage(proxy), edit ? grade->graded() : demoGrade(), f));
     } catch (const std::exception& e) {
         qWarning("graph: %s", e.what());
         return {};
@@ -55,8 +56,10 @@ QImage GraphImageProvider::requestImage(const QString& id, QSize* size, const QS
 }
 
 Desk* setupEngine(QQmlEngine& engine) {
-    engine.addImageProvider("graph", new GraphImageProvider);
-    auto* desk = new Desk(&engine);
+    auto* grade = new GradeModel(&engine);
+    engine.rootContext()->setContextProperty("grade", grade);
+    engine.addImageProvider("graph", new GraphImageProvider(grade));
+    auto* desk = new Desk(*grade, &engine);
     engine.rootContext()->setContextProperty("desk", desk);
     return desk;
 }

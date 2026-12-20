@@ -7,7 +7,8 @@ static fs::path localPath(const QUrl& url) {
     return (url.isLocalFile() ? url.toLocalFile() : url.toString()).toStdString();
 }
 
-Desk::Desk(QObject* parent) : QObject(parent), stocks_(loadStocks(shareDir(), profileDir())) {
+Desk::Desk(GradeModel& grade, QObject* parent) : QObject(parent), g_(grade) {
+    connect(&g_, &GradeModel::changed, this, &Desk::changed);  // canUndo, colour space, renderer
     connect(&autosaveTimer_, &QTimer::timeout, this, &Desk::autosave);
     if (Autosave::interval() > 0) autosaveTimer_.start(int(Autosave::interval() * 1000));
 }
@@ -29,7 +30,7 @@ QString Desk::projectName() const {
     return hasMedia() ? QString::fromStdString(fs::path(info_.path).filename().string()) : QStringLiteral("Untitled");
 }
 
-QString Desk::colourSpace() const { return QString::fromStdString(describeColour(grade_)); }
+QString Desk::colourSpace() const { return QString::fromStdString(describeColour(g_.settings())); }
 
 // shell.refresh
 QString Desk::resolution() const {
@@ -43,7 +44,7 @@ QString Desk::playbackRate() const {
 
 QString Desk::renderer() const {
     try {
-        return QString::fromStdString(deviceLabel(backendFromEnv(), grade_));
+        return QString::fromStdString(deviceLabel(backendFromEnv(), g_.settings()));
     } catch (const std::exception& e) {
         return QString::fromUtf8(e.what());
     }
@@ -95,13 +96,14 @@ void Desk::cancelRelink() {
 void Desk::finish(const Project& d, const fs::path& project, const fs::path& media, bool relinked) {
     const MediaInfo info = probe(media);
     const Keyframes kf = cleanKeyframes(d.keyframes);
-    const Settings grade = resolveGrade(d, stocks_);
+    const Settings grade = resolveGrade(d, g_.stocks());
     const auto range = resolveRange(d, info.duration);
     info_ = info;
-    kf_ = kf;
     range_ = range;
-    grade_ = evaluate(grade, kf_, range_[0]);
-    history_.clear();
+    g_.setRaw(info.raw);
+    g_.setVideo(info.duration > 0);
+    g_.setTime(range_[0]);
+    g_.load(grade, kf);  // keyframes evaluated at the trim start, history cleared
     compare_ = 0;
     project_ = project;
     if (restoring_) project_ = d.project.value_or("");  // the edit the snapshot came from
@@ -185,12 +187,14 @@ void Desk::save(const QUrl& url) {
 // Autosave.record: the edit as a v5 project written at `at`.
 Project Desk::record(const fs::path& at) const {
     Project p;
-    const int stock = grade_.integer("Stock");
-    if (stock > 0 && stock <= int(stocks_.size())) p.stockId = stocks_[stock - 1].key;
-    for (const Control& c : controls()) p.settings[c.name] = grade_.integer(c.name);
+    const Settings grade = g_.settings();
+    const auto& stocks = g_.stocks();
+    const int stock = grade.integer("Stock");
+    if (stock > 0 && stock <= int(stocks.size())) p.stockId = stocks[stock - 1].key;
+    for (const Control& c : controls()) p.settings[c.name] = grade.integer(c.name);
     p.range = range_;
     p.media = mediaRef(info_.path, at);
-    p.keyframes = kf_;
+    p.keyframes = g_.keyframes();
     return p;
 }
 
@@ -209,31 +213,18 @@ void Desk::autosave() {
 void Desk::demo() {
     load(shareDir() + "/Test_chart.png");
     if (!hasMedia()) return;
-    history_.remember({grade_, kf_});
     Settings g;
     const Settings d = demoGrade();
     for (const Control& c : controls()) g = g.with(c.name, d.integer(c.name));  // controls only, not profile.*
-    grade_ = g;
+    g_.apply(g);
     workspace_ = 2;
-    emit changed();
-}
-
-// main.Desk.undo: the restored grade follows the keyframes at the current time.
-void Desk::step(bool redo) {
-    const Edit now{grade_, kf_};
-    const auto e = redo ? history_.redo(now) : history_.undo(now);
-    if (!e) return;
-    kf_ = e->keyframes;
-    grade_ = evaluate(e->settings, kf_, range_[0]);
     emit changed();
 }
 
 void Desk::setValue(const QString& key, int v) {
     const Control* c = findControl(key.toStdString());
-    if (!c || v < c->min || v > c->max || grade_.integer(key.toStdString()) == v) return;
-    history_.remember({grade_, kf_});
-    grade_ = grade_.with(key.toStdString(), v);
-    emit changed();
+    if (!c || v < c->min || v > c->max) return;
+    g_.adjust(key, v);
 }
 
 void Desk::requestExport() {

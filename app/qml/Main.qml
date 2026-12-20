@@ -261,7 +261,7 @@ ApplicationWindow {
                         anchors.margins: 8
                         asynchronous: true
                         fillMode: Image.PreserveAspectFit
-                        source: "image://graph/chart"
+                        source: "image://graph/grade/" + grade.revision
                     }
                     // main.Desk.dropEvent: the first dropped file opens (media or .lumen edit).
                     DropArea {
@@ -286,10 +286,12 @@ ApplicationWindow {
                 Layout.preferredWidth: Theme.adjustments
                 Layout.fillWidth: false
                 Layout.fillHeight: true
-                Repeater {
-                    model: window.workspaces
-                    Placeholder { required property string modelData; label: modelData }
-                }
+                Placeholder { label: "Library" }
+                Adjustments { objectName: "develop"; title: "DEVELOP"; modules: ["Light", "Color", "Texture", "Optics"] }
+                Adjustments { objectName: "filmLab"; title: "FILM LAB"; modules: ["Stock", "Expired", "Diffuse", "Prints"] }
+                Placeholder { label: "Motion" }
+                Placeholder { label: "Microscope" }
+                Placeholder { label: "Deliver" }
             }
         }
     }
