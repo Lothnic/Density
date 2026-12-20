@@ -1,15 +1,50 @@
 # Lumen Desk 2.0 (C++20). The 1.0 Python app and native/ stay beside it until the port completes.
-cmake_minimum_required(VERSION 3.20)
-project(lumendesk2 LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.24)
+project(lumendesk2 VERSION 2.0.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 option(LUMEN_VULKAN "Build Vulkan compute" ON)
+
+# nlohmann-json and SQLite: the system package when present, else fetched (pinned).
+include(FetchContent)
+find_package(nlohmann_json 3.11 QUIET)
+if(NOT nlohmann_json_FOUND)
+  FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
+  FetchContent_MakeAvailable(json)
+endif()
+find_package(SQLite3 QUIET)
+if(NOT SQLite3_FOUND)
+  FetchContent_Declare(sqlite URL https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip
+    URL_HASH SHA256=77823cb110929c2bcb0f5d48e4833b5c59a8a6e40cdea3936b99e199dbbe5784)
+  FetchContent_MakeAvailable(sqlite)
+  add_library(sqlite3 STATIC ${sqlite_SOURCE_DIR}/sqlite3.c)
+  target_include_directories(sqlite3 PUBLIC ${sqlite_SOURCE_DIR})
+  target_link_libraries(sqlite3 PRIVATE ${CMAKE_DL_LIBS})
+  add_library(SQLite::SQLite3 ALIAS sqlite3)
+endif()
+
 enable_testing()
 add_subdirectory(core)
+
+# api/: the lane contracts (docs/2.0.md "Lanes"). Headers only until a lane adds its sources.
+add_library(lumenapi INTERFACE)
+target_include_directories(lumenapi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/api)
+target_link_libraries(lumenapi INTERFACE lumencore2 nlohmann_json::nlohmann_json SQLite::SQLite3)
+
+add_subdirectory(cli)
 add_subdirectory(tests)
+
+# QML app: on when Qt 6 Quick is found (pass -DCMAKE_PREFIX_PATH=<Qt>/gcc_64).
+find_package(Qt6 6.8 QUIET COMPONENTS Quick)
+option(LUMEN_APP "Build the QML app" ${Qt6_FOUND})
+if(LUMEN_APP)
+  add_subdirectory(app)
+endif()
+
 # Crystal engine calibration tool (docs/crystal.md); not a test.
 add_executable(crystal_fit tools/crystal_fit.cpp)
 target_link_libraries(crystal_fit PRIVATE lumencore2)

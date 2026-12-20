@@ -93,7 +93,7 @@ Aged aged(const Settings& s, double iso) {
                                           {{1, .4, .9}, {.6, 1, .65}, {.85, 1, .85}},
                                           {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}}};
     static const double celsius[3] = {5, 20, 35};  // Fridge, Drawer, Hot car
-    double age = s.number("Years") * std::pow(2., (celsius[std::clamp(s.integer("Storage", 1), 0, 2)] - 20) / 10);
+    double age = s.number("Years") * std::pow(2., (celsius[std::clamp(s.integer("Storage"), 0, 2)] - 20) / 10);
     Aged g;
     g.a = 1 - std::exp(-age / 40 * std::pow(std::max(50., iso) / 200, .4));
     const auto& cast = casts[s.flag("profile.is_bw") ? 3 : std::clamp(s.integer("Character"), 0, 3)];
@@ -109,7 +109,7 @@ Image cinema(const Image& in, const Settings& s) {
     // Print density as a logistic of log exposure, anchored so mid grey prints near 0.46 (lab.PRINTS).
     static const double contrast[3] = {1, .9, 1.35}, white[3][3] = {{1, 1, 1}, {1.04, 1, .93}, {.99, 1, 1.02}};
     int paper = std::clamp(s.integer("Paper"), 0, 2);
-    double k = .6 * contrast[paper] * s.number("Print contrast", 70) / 70, shift = s.number("Print exposure") * .05;
+    double k = .6 * contrast[paper] * s.number("Print contrast") / 70, shift = s.number("Print exposure") * .05;
     Image out = in;
     for (size_t i = 0; i < out.data.size(); ++i) {
         double stops = std::log2(std::max(linear(in.data[i]), 1e-5) / .18) + shift;
@@ -122,9 +122,9 @@ Image darkroom(const Image& in, const Settings& s) {
     // Paper grade 2 is neutral; each grade scales contrast in logit space by 2^0.3 (lab.TONES).
     static const double tones[5][3] = {{.9, .82, .95}, {1, .84, .62}, {.86, .92, 1}, {.55, .74, 1}, {.97, .93, .86}};
     static const double warm[3] = {.06, .02, -.06};
-    double c = std::pow(2., (s.number("Grade", 4) * .5 - 2) * .3), warmth = s.number("Paper warmth") / 20;
+    double c = std::pow(2., (s.number("Grade") * .5 - 2) * .3), warmth = s.number("Paper warmth") / 20;
     const double* low = tones[std::clamp(s.integer("Shadow toner"), 0, 4)];
-    const double* high = tones[std::clamp(s.integer("Highlight toner", 1), 0, 4)];
+    const double* high = tones[std::clamp(s.integer("Highlight toner"), 0, 4)];
     double lowAmount = s.number("Shadows tone") / 50, highAmount = s.number("Highlights tone") / 50;
     Image out(in.width, in.height);
     for (size_t i = 0; i < out.data.size(); i += 3) {
@@ -197,7 +197,7 @@ Image PrintStage::apply(const Image& in, const Settings& s, const FrameInfo&) co
             }
         }
     }
-    double black = s.number("Black point") / 100, span = (s.number("White point", 100) - s.number("Black point")) / 100;
+    double black = s.number("Black point") / 100, span = (s.number("White point") - s.number("Black point")) / 100;
     for (float& e : v.data) e = clip((e - black) / span);
     if (double sharpen = s.number("Sharpen")) {
         // 3-tap [.25 .5 .25] blur, rows then columns, edges repeated.

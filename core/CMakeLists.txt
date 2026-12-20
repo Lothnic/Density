@@ -6,7 +6,6 @@ find_package(OpenMP)
 # lut.cpp: Hald images, ICC descriptions, user profile metadata and digests (OpenSSL, zlib).
 # colour.cpp: OpenColorIO transforms, LittleCMS profiles, OpenImageIO still embedding.
 find_package(OpenSSL REQUIRED)
-find_package(nlohmann_json REQUIRED)
 find_package(PkgConfig REQUIRED)
 # OpenImageIO through pkg-config: its CMake config demands the optional command-line tools.
 pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET OpenImageIO OpenColorIO lcms2 zlib)

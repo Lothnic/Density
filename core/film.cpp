@@ -250,9 +250,9 @@ Image FilmStage::apply(const Image& in,const Settings& s,const FrameInfo& f) con
     o.keep=float(keep);
     o.broad=float(s.number("Broad halo")/100*.5*keep);
     // grainctl.native
-    o.shadows=float(s.number("Grain shadows",100)/100);
-    o.midtones=float(s.number("Grain midtones",100)/100);
-    o.highlights=float(s.number("Grain highlights",100)/100);
+    o.shadows=float(s.number("Grain shadows")/100);
+    o.midtones=float(s.number("Grain midtones")/100);
+    o.highlights=float(s.number("Grain highlights")/100);
     o.crisp=float(s.number("Crispness")/100);
     o.diffusion=float(s.number("Dye diffusion")/100);
     o.span=float(f.span);

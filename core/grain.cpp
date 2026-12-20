@@ -65,8 +65,8 @@ Image classicGrain(const Image& in, const Settings& s, const FrameInfo& f, const
         return row(v.a) * (1 - v.w) + row(v.b) * v.w;
     };
 
-    const double gs = s.number("Grain shadows", 100) / 100 - 1, gm = s.number("Grain midtones", 100) / 100 - 1,
-                 gh2 = s.number("Grain highlights", 100) / 100 - 1;
+    const double gs = s.number("Grain shadows") / 100 - 1, gm = s.number("Grain midtones") / 100 - 1,
+                 gh2 = s.number("Grain highlights") / 100 - 1;
     const float amount = float(s.number("Grain") * .0011 * s.number("profile.grain_coeff", 1) * std::sqrt(iso / 200) /
                                (1 + diffusion));
     Image out = in;

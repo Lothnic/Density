@@ -10,7 +10,7 @@
 // One ordered list mirroring 1.0 engine.render. Lines marked "todo" are not ported yet:
 // a lane replaces its line with list.push_back(...) in place, keeping the order.
 Graph::Graph(Backend backend) {
-    // todo filmlab.effective, then identity when the grade equals defaults
+    // filmlab.effective and the identity for a default grade: run() below
     // todo rawdev.apply
     // colour.to_working. 1.0 calls it inside tube.Target.read too, so it sits ahead of the tube.
     list.push_back(std::make_unique<InputSpaceStage>());
@@ -32,7 +32,9 @@ Graph::Graph(Backend backend) {
     list.push_back(std::make_unique<FrameStage>());  // frames.apply
 }
 
-Image Graph::run(const Image& in, const Settings& s, const FrameInfo& f) const {
+Image Graph::run(const Image& in, const Settings& grade, const FrameInfo& f) const {
+    const Settings s = grade.effective();
+    if (s.isDefault()) return in;  // 1.0: if p==defaults: return im.copy()
     Image x = in;
     for (const auto& stage : list) {
         x = stage->apply(x, s, f);

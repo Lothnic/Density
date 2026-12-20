@@ -356,17 +356,17 @@ Image GoldStage::apply(const Image& in, const Settings& s, const FrameInfo& f) c
     if (s.integer("Renderer") != 1) return in;
     gold::RenderOptions o;
     o.ev = exposureEv(s, f);  // Exposure / 10 plus flicker, as 1.0 passes ev
-    o.mix = s.number("Mix", 100) / 100;
+    o.mix = s.number("Mix") / 100;
     o.grain = s.number("Grain") / 100;
     o.halo = s.number("Halation") / 100 * (1 - s.number("AH backing") / 100);
     o.push = s.number("Push pull");
     int gauge = s.integer("Gauge");
     if (gauge < 0 || gauge >= int(std::size(gates))) throw std::invalid_argument("Gauge out of range");
     o.gate = gates[gauge];
-    o.kelvin = 100 * s.number("Illuminant", 65);
-    o.time = s.number("Dev time", 100);
-    o.temp = s.number("Dev temp", 38);
-    o.size = s.number("Size", 4);
+    o.kelvin = 100 * s.number("Illuminant");
+    o.time = s.number("Dev time");
+    o.temp = s.number("Dev temp");
+    o.size = s.number("Size");
     o.discrete = s.flag("Discrete sites");
     o.seed = f.seed + uint32_t(s.integer("Seed")) + uint32_t(f.frame);
     o.fullWidth = f.fullWidth;

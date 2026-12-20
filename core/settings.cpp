@@ -1,7 +1,9 @@
 #include "settings.h"
 #include <cmath>
 #include <cstdlib>
+#include <set>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace {
 struct Parser {
@@ -110,17 +112,71 @@ Settings::Settings(const Json& object) {
     }
 }
 
+const std::vector<Control>& controls() {
+    static const std::vector<Control> table = {
+#include "controls.inc"
+    };
+    return table;
+}
+
+const Control* findControl(const std::string& name) {
+    static const std::unordered_map<std::string, const Control*> index = [] {
+        std::unordered_map<std::string, const Control*> m;
+        for (const Control& c : controls()) m[c.name] = &c;
+        return m;
+    }();
+    auto it = index.find(name);
+    return it == index.end() ? nullptr : it->second;
+}
+
+double defaultValue(const std::string& key) {
+    static const std::unordered_map<std::string, double> table = {
+#include "defaults.inc"
+    };
+    auto it = table.find(key);
+    return it == table.end() ? 0 : it->second;
+}
+
+double Settings::number(const std::string& key) const {
+    auto it = numbers_.find(key);
+    return it == numbers_.end() ? defaultValue(key) : it->second;
+}
+
 double Settings::number(const std::string& key, double fallback) const {
     auto it = numbers_.find(key);
     return it == numbers_.end() ? fallback : it->second;
 }
 
-int Settings::integer(const std::string& key, int fallback) const {
-    return int(std::lround(number(key, fallback)));
+int Settings::integer(const std::string& key) const { return int(std::lround(number(key))); }
+int Settings::integer(const std::string& key, int fallback) const { return int(std::lround(number(key, fallback))); }
+bool Settings::flag(const std::string& key) const { return number(key) != 0; }
+bool Settings::flag(const std::string& key, bool fallback) const { return number(key, fallback ? 1 : 0) != 0; }
+
+Settings Settings::with(const std::string& key, double value) const {
+    Settings out = *this;
+    out.numbers_[key] = value;
+    return out;
 }
 
-bool Settings::flag(const std::string& key, bool fallback) const {
-    return number(key, fallback ? 1 : 0) != 0;
+Settings Settings::effective() const {
+    std::set<std::string> off;
+    for (const Control& c : controls())
+        if (std::string(c.name).starts_with("Bypass ") && flag(c.name)) off.insert(c.name + 7);
+    if (off.empty()) return *this;
+    Settings out = *this;
+    for (const Control& c : controls())
+        if (off.count(c.module) || std::string(c.name).starts_with("Bypass ")) out.numbers_[c.name] = c.initial;
+    if (off.count("Stock")) {  // Stock 0: 1.0 reads an empty profile, so the resolved profile.* keys go too
+        std::erase_if(out.numbers_, [](const auto& kv) { return kv.first.starts_with("profile."); });
+        std::erase_if(out.texts_, [](const auto& kv) { return kv.first.starts_with("profile."); });
+    }
+    return out;
+}
+
+bool Settings::isDefault() const {
+    for (const auto& [k, v] : numbers_)
+        if (findControl(k) && v != defaultValue(k)) return false;
+    return true;
 }
 
 std::string Settings::text(const std::string& key, const std::string& fallback) const {

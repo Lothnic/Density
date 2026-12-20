@@ -80,7 +80,7 @@ void diffuse(Image& x, const Settings& s) {
     }
     if (!coloured)
         for (size_t i = 0; i < glow.data.size(); ++i) glow.data[i] *= tint[i % 3];
-    const float k = float(m.power * s.number("Strength", 20) * .025);
+    const float k = float(m.power * s.number("Strength") * .025);
     for (size_t i = 0; i < x.data.size(); ++i) x.data[i] = display(l.data[i] + k * (glow.data[i] - src.data[i]));
 }
 
@@ -100,7 +100,7 @@ void straylight(Image& x, const Settings& s, const FrameInfo& f) {
     const float fphase = float(phase);
     for (float& v : x.data) v = linear(v);
     if (leak) {
-        const double spread = s.number("Leak spread", 20) / 20, temp = s.number("Leak warmth") / 20;
+        const double spread = s.number("Leak spread") / 20, temp = s.number("Leak warmth") / 20;
         const double center = .3 + .36 * rng.random() + drift;
         const float tint[3] = {float(1 + .7 * temp), float(.32 + .04 * temp), float(.16 - .15 * temp)};
         for (int j = 0; j < x.height; ++j) {
@@ -117,7 +117,7 @@ void straylight(Image& x, const Settings& s, const FrameInfo& f) {
         }
     }
     if (burn) {
-        const double reach = s.number("Burn reach", 20) / 20, temp = s.number("Burn warmth") / 20;
+        const double reach = s.number("Burn reach") / 20, temp = s.number("Burn warmth") / 20;
         const float fringeTint[3] = {float(1 + .5 * temp), .12f, float(.05 - .04 * temp)};
         const float hotTint[3] = {.85f, .85f, float(.65 - .28 * temp)};
         const float phase17 = float(1.7 * phase);

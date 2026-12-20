@@ -1,0 +1,70 @@
+// Offscreen smoke test of the QML app: load Main.qml, render one frame with the chart through
+// Graph, and drive the workspace tabs. Run with QT_QPA_PLATFORM=offscreen.
+#include <QElapsedTimer>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include "app.h"
+#include "check.h"
+
+static void waitFor(const std::function<bool()>& done, int ms = 120000) {
+    QElapsedTimer t;
+    t.start();
+    while (!done() && t.elapsed() < ms) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+}
+
+int main(int argc, char** argv) {
+    QGuiApplication app(argc, argv);
+    QQuickStyle::setStyle("Basic");
+
+    // The provider renders the chart through Graph: the grade changes it, the size follows the request.
+    GraphImageProvider provider;
+    QSize size;
+    const QImage graded = provider.requestImage("chart", &size, QSize(320, 320));
+    CHECK(graded.width() == 320 && graded.height() == 220 && size == graded.size());
+    const QImage plain = QImage(LUMEN_SOURCE_DIR "/Test_chart.png")
+                             .scaled(320, 320, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                             .convertToFormat(QImage::Format_RGB888);
+    CHECK(graded != plain);
+    CHECK(provider.requestImage("other", &size, {}).isNull());
+
+    QQmlApplicationEngine engine;
+    setupEngine(engine);
+    engine.loadFromModule("Lumen", "Main");
+    CHECK(engine.rootObjects().size() == 1);
+    auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects()[0]);
+    CHECK(window);
+    auto* canvas = window->findChild<QQuickItem*>("canvas");
+    CHECK(canvas);
+    waitFor([&] { return canvas->property("status").toInt() != 2; });  // Image.Loading
+    CHECK(canvas->property("status").toInt() == 1);                    // Image.Ready
+    CHECK(canvas->property("sourceSize").toSize() == QSize(1100, 756));
+
+    CHECK(canvas->width() > 400 && canvas->height() > 300);  // the shell leaves the canvas the centre
+    // One frame: the canvas area shows the chart, not the empty canvas or panel colour.
+    const QImage frame = window->grabWindow();
+    if (qEnvironmentVariableIsSet("LUMEN_GRAB")) frame.save(qEnvironmentVariable("LUMEN_GRAB"));
+    CHECK(!frame.isNull());
+    const QPointF centre = canvas->mapToScene(QPointF(canvas->width() / 2, canvas->height() / 2));
+    int differ = 0;
+    for (int dx = -40; dx <= 40; dx += 8)
+        for (int dy = -40; dy <= 40; dy += 8)
+            {
+            const QColor c = frame.pixelColor(int(centre.x()) + dx, int(centre.y()) + dy);
+            differ += c != QColor("#0f0f10") && c != QColor("#202022");
+        }
+    CHECK(differ > 50);
+
+    // Drive the shell: each workspace tab selects its page.
+    auto* tabs = window->findChild<QObject*>("workspaces");
+    auto* stack = window->findChild<QObject*>("workspaceStack");
+    CHECK(tabs && stack && tabs->property("count").toInt() == 6 && tabs->property("currentIndex").toInt() == 2);
+    for (int i = 0; i < 6; ++i) {
+        tabs->setProperty("currentIndex", i);
+        QCoreApplication::processEvents();
+        CHECK(stack->property("currentIndex").toInt() == i);
+    }
+    std::puts("PASS app");
+}

@@ -65,7 +65,7 @@ Image DustStage::apply(const Image& in, const Settings& s, const FrameInfo& f) c
     Plane p = pil::fromImage(in);
     int w = p.w, h = p.h;
     bool film = s.number("Film fps") != 0;
-    int64_t seed = s.integer("Seed"), life = std::max(1, s.integer("Dust life", 1)), e = f.frame;
+    int64_t seed = s.integer("Seed"), life = std::max(1, s.integer("Dust life")), e = f.frame;
     for (int i = 0; i < n; ++i) {
         // Film fps: each speck lives Dust life exposures, births staggered. Otherwise per-frame specks.
         uint64_t k = film ? rnd::key({seed, DUST, i, floorDiv(e + floorDiv(i * life, n), life)})
