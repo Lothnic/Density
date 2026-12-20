@@ -1,0 +1,144 @@
+// Offscreen smoke test of the Microscope workspace (app/qml/Microscope.qml, app/microscopemodel.*):
+// load the component, pick a region, switch every mode and check what it shows, the 3D instance
+// table and its limit, layer isolation, before/after development and the image provider.
+#include <QElapsedTimer>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QQuickImageProvider>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include "app.h"
+#include "check.h"
+#include "microscopemodel.h"
+
+struct Probe : CrystalInstances {
+    using CrystalInstances::getInstanceBuffer;
+};
+
+static void waitIdle(MicroscopeBackend* b) {
+    QElapsedTimer t;
+    t.start();
+    do QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    while ((b->busy() || b->imageUrl().isEmpty()) && t.elapsed() < 300000);
+    CHECK(!b->busy());
+}
+
+int main(int argc, char** argv) {
+    QGuiApplication app(argc, argv);
+    QQuickStyle::setStyle("Basic");
+    QQmlApplicationEngine engine;
+    setupEngine(engine);
+    QQmlComponent component(&engine);
+    component.loadFromModule("Lumen", "Microscope");
+    if (component.isError()) qWarning() << component.errors();
+    std::unique_ptr<QObject> root(component.create());
+    CHECK(root);
+    // LUMEN_GRAB=<prefix>: shows the workspace in a window and saves <prefix>-<mode>.png per mode.
+    const QString grab = qEnvironmentVariable("LUMEN_GRAB");
+    QQuickWindow window;
+    if (!grab.isEmpty()) {
+        window.resize(1280, 720);
+        auto* item = qobject_cast<QQuickItem*>(root.get());
+        item->setParentItem(window.contentItem());
+        item->setSize(window.size());
+        window.show();
+    }
+    auto* b = engine.singletonInstance<MicroscopeBackend*>("Lumen", "MicroscopeBackend");
+    CHECK(b && b->fullWidth() == 1600 && b->fullHeight() == 1100);
+
+    // Shown at creation: renders the frame centre.
+    waitIdle(b);
+    std::printf("  device %s\n", qPrintable(b->device()));
+    CHECK(b->error().isEmpty() && b->imageSize() == QSize(256, 256) && b->region() == QRect(792, 542, 16, 16));
+    CHECK(std::fabs(b->umPerPixel() - 36000. / 1600 / 16) < 1e-9 && b->scaleBarUm() == 50);
+    CHECK(b->info().contains("seed 3523") && b->info().contains("crystals"));  // demo Seed 42
+    auto* provider = static_cast<QQuickImageProvider*>(engine.imageProvider("microscope"));
+    QSize size;
+    CHECK(provider && provider->requestImage("1", &size, {}).size() == QSize(256, 256) && size == QSize(256, 256));
+    auto* kind = root->findChild<QObject*>("sampleKind");
+    CHECK(kind && kind->property("text").toString().startsWith("Rendered sample"));
+
+    // Picking: fractions of the frame, clamped to it.
+    b->pick(0, 0);
+    waitIdle(b);
+    CHECK(b->region() == QRect(0, 0, 16, 16));
+    b->setMagnification(256);
+    waitIdle(b);
+    CHECK(b->region().width() == 1 && b->imageSize() == QSize(256, 256));
+    b->setMagnification(16);
+    b->pick(.5, .5);
+    waitIdle(b);
+
+    auto* loader = root->findChild<QObject*>("microscope3d");
+    CHECK(loader);
+    QImage photo = b->image();
+    for (const QString& m : b->modes()) {
+        b->setMode(m);
+        waitIdle(b);
+        std::printf("  %-14s %s  %d instances of %llu\n", qPrintable(m), qPrintable(b->error()), b->instanceCount(),
+                    b->crystalTotal());
+        CHECK(b->mode() == m && b->error().isEmpty());
+        CHECK(b->layer() == (m == "Density" || m == "Developed" ? 0 : b->layer()));
+        if (!grab.isEmpty()) {
+            for (int i = 0; i < 30; ++i) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            window.grabWindow().save(grab + "-" + QString(m).replace(' ', '_') + ".png");
+        }
+        CHECK(loader->property("active").toBool() == b->threeD());
+        if (b->threeD()) {
+            CHECK(kind->property("text").toString().startsWith("Illustrative geometry"));
+            CHECK(b->instanceCount() > 0 && b->instanceCount() <= MicroscopeBackend::limit);
+            CHECK(qulonglong(b->instanceCount()) == b->crystalTotal() || b->instanceCount() == MicroscopeBackend::limit);
+        } else {
+            CHECK(kind->property("text").toString().startsWith("Rendered sample") && b->instanceCount() == 0);
+            CHECK(b->imageSize() == QSize(m == "Compare" ? 512 : 256, 256));
+        }
+        if (m == "Photo" || m == "Crystals") CHECK(b->image() == photo);  // same region, same render
+        if (m == "Dye clouds" || m == "Negative" || m == "Density") CHECK(b->image() != photo);
+    }
+
+    // Crystals: box, layer isolation, instance table, before/after development.
+    b->setLayer(-1);
+    b->setMode("Crystals");
+    waitIdle(b);
+    CHECK(b->boxSize() == QVector3D(8, 8, 11));
+    const int all = b->instanceCount();
+    Probe probe;
+    probe.setBackend(b);
+    int n = 0;
+    QByteArray table = probe.getInstanceBuffer(&n);
+    CHECK(n == all && table.size() == qsizetype(n * sizeof(QQuick3DInstancing::InstanceTableEntry)));
+    const auto* e = reinterpret_cast<const QQuick3DInstancing::InstanceTableEntry*>(table.constData());
+    int opaque = 0;
+    for (int i = 0; i < n; ++i) {
+        CHECK(std::fabs(e[i].row0.w()) <= 40.5f && std::fabs(e[i].row2.w()) <= 40.5f && std::fabs(e[i].row1.w()) <= 55.5f);
+        opaque += e[i].color.w() == 1.f;
+    }
+    b->setDeveloped(false);
+    table = probe.getInstanceBuffer(&n);
+    e = reinterpret_cast<const QQuick3DInstancing::InstanceTableEntry*>(table.constData());
+    int latent = 0;
+    for (int i = 0; i < n; ++i) latent += e[i].color.w() == 1.f;
+    std::printf("  developed %d, latent %d of %d\n", opaque, latent, n);
+    CHECK(opaque > 0 && latent >= opaque * 0.5);
+    b->setLayer(1);
+    CHECK(b->instanceCount() > 0 && b->instanceCount() < all);
+    b->setLayer(-1);
+    CHECK(b->layer() == -1 && b->instanceCount() == all);
+    b->setMode("Cross-section");
+    waitIdle(b);
+    CHECK(b->boxSize() == QVector3D(24, 1, 11) && b->instanceCount() > 0);
+    root->setProperty("view", "Side");
+    QCoreApplication::processEvents();
+
+    // Negative / positive toggle.
+    b->setMode("Negative");
+    waitIdle(b);
+    const QImage negative = b->image();
+    b->setPositive(true);
+    waitIdle(b);
+    CHECK(b->image() == photo && negative != photo);
+    root.reset();
+    std::puts("PASS microscope_ui");
+}

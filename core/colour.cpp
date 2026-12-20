@@ -189,6 +189,10 @@ std::vector<uint8_t> iccProfile(const std::string& space) {
     bool ok = cmsSaveProfileToMem(profile, bytes.data(), &size);
     cmsCloseProfile(profile);
     if (!ok) throw std::runtime_error("LittleCMS could not save " + space);
+    // LittleCMS stamps the creation time into the header (bytes 24-35); a fixed date keeps the profile,
+    // and so every export, byte-identical between calls.
+    const uint8_t date[12] = {0x07, 0xea, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0};  // 2026-01-01 00:00:00
+    std::copy(date, date + 12, bytes.begin() + 24);
     return bytes;
 }
 

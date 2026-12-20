@@ -1,6 +1,6 @@
 # QML app. lumenapp holds the QML module "Lumen" and the backend bindings; lumendesk and the
 # offscreen smoke test link it.
-find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Test Multimedia)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Test Multimedia Quick3D)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswresample)
 qt_standard_project_setup(REQUIRES 6.8)
@@ -8,10 +8,10 @@ qt_add_library(lumenapp STATIC)
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(lumenapp URI Lumen VERSION 1.0 RESOURCE_PREFIX /qt/qml OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Lumen
   QML_FILES qml/Main.qml qml/Theme.qml qml/Adjustments.qml qml/Module.qml qml/ControlRow.qml qml/CurveEditor.qml
-    qml/HslMixer.qml qml/ProfileDialog.qml qml/ViewerCanvas.qml qml/ScopePanel.qml qml/InspectorDialog.qml qml/Transport.qml
-  SOURCES app.h app.cpp desk.h desk.cpp grade.h grade.cpp viewer.h viewer.cpp motion.h motion.cpp)
+    qml/HslMixer.qml qml/ProfileDialog.qml qml/ViewerCanvas.qml qml/ScopePanel.qml qml/InspectorDialog.qml qml/Transport.qml qml/Microscope.qml
+  SOURCES app.h app.cpp desk.h desk.cpp grade.h grade.cpp viewer.h viewer.cpp motion.h motion.cpp microscopemodel.h microscopemodel.cpp)
 target_include_directories(lumenapp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(lumenapp PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia lumenapi PRIVATE PkgConfig::FFMPEG)
+target_link_libraries(lumenapp PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::Quick3D lumenapi PRIVATE PkgConfig::FFMPEG)
 
 qt_add_executable(lumendesk main.cpp)
 target_link_libraries(lumendesk PRIVATE lumenapp lumenappplugin)
@@ -68,3 +68,9 @@ add_test(NAME motion COMMAND test_motion WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
 set_tests_properties(motion PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
 add_subdirectory(library)  # Lumen.Library workspaces (ui-library lane)
+
+add_executable(test_microscope_ui ${PROJECT_SOURCE_DIR}/tests/test_microscope_ui.cpp)
+target_link_libraries(test_microscope_ui PRIVATE lumenapp lumenappplugin)
+target_include_directories(test_microscope_ui PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+add_test(NAME microscope_ui COMMAND test_microscope_ui WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(microscope_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

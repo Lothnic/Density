@@ -277,6 +277,7 @@ ApplicationWindow {
                             source: parent.visible ? transport.frameUrl : ""
                         }
                     }
+                    Microscope { anchors.fill: parent; visible: desk.workspace === 4 }
                 }
                 Placeholder {
                     objectName: "bottomPanel"

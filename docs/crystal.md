@@ -228,3 +228,20 @@ diameter x2 (seed 11).
 - Granularity is fitted to a placeholder target (5), not to a measured stock; cloud size is unconstrained.
   Not calibrated to any measured film.
 - The mono scan through the colour scanner and luma is a rendering choice, not a silver-image scan.
+
+## Microscope workspace (`api/microscope.*`, `app/microscopemodel.*`, `app/qml/Microscope.qml`)
+
+`inspect()` maps the grade to `CrystalSettings` (Exposure/10 without flicker, Illuminant x 100 K, Dev
+time/temp, Push pull, Halation x (1 - AH backing), gate from Gauge), uses the mono stock when
+`profile.is_bw`, adds the grade's Seed to 3481 and, given a full frame, crops region + `crystalMargin`
+(edge pixels repeated outside the frame). The result equals `renderRegion` on the same crop exactly
+(`test_microscope`). Compare/Difference are 1.0 `inspector.py`: `Graph` on the sRGB region with
+Physical on, Grain 0 vs the grade's Grain, nearest zoom, difference 128 + 8 x delta in 8-bit levels.
+
+The workspace: click the frame to pick a region (256 output pixels across; magnification 4/16/64/256
+output pixels per image pixel), modes Photo, Statistical, Crystals, Dye clouds, Negative (Positive
+switch), Cross-section, Density, Developed, Compare, Difference. Dye clouds and Negative are the
+engine's dye densities as transmittance (each dye removes its channel; Negative adds the base).
+Crystals (8 um square, every layer) and Cross-section (24 x 1 um slab) instance the listed crystals in
+Quick 3D, at most 20000, coloured by layer and dimmed unless latent (before development) or developed
+(after); shapes are idealised cubes and plates, which the view labels as illustrative geometry.

@@ -64,6 +64,12 @@ target_include_directories(lumenscheduler PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/api
 target_link_libraries(lumenscheduler PUBLIC lumencore2 lumenexport Threads::Threads)
 target_link_libraries(lumenapi INTERFACE lumenscheduler)
 
+# Microscope (api/microscope.h) on the crystal engine.
+add_library(lumenmicroscope STATIC api/microscope.cpp)
+target_include_directories(lumenmicroscope PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/api)
+target_link_libraries(lumenmicroscope PUBLIC lumencore2)
+target_link_libraries(lumenapi INTERFACE lumenmicroscope)
+
 add_subdirectory(cli)
 
 # Install layout (Linux AppImage, Windows zip): bin/, and share/lumendesk/ with what shareDir() reads.
