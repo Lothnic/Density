@@ -30,6 +30,7 @@ ApplicationWindow {
         if (item instanceof TextInput || item instanceof TextEdit) item.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
         else collapsed = !collapsed
     }
+    readonly property var transportBackend: transport  // Motion: context property from setupEngine
 
     component Placeholder: Rectangle {
         property string label
@@ -262,13 +263,29 @@ ApplicationWindow {
                         onEntered: drag => drag.accepted = drag.hasUrls
                         onDropped: drop => { if (drop.hasUrls) { desk.open(drop.urls[0]); drop.accept() } }
                     }
+                    // Motion: the transport's decoded frame covers the viewer while a clip is loaded.
+                    Rectangle {
+                        anchors.fill: parent
+                        color: Theme.canvas
+                        visible: desk.workspace === 3 && transport.loaded
+                        Image {
+                            objectName: "motionFrame"
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            asynchronous: true
+                            fillMode: Image.PreserveAspectFit
+                            source: parent.visible ? transport.frameUrl : ""
+                        }
+                    }
                 }
                 Placeholder {
                     objectName: "bottomPanel"
                     label: desk.workspace === 3 ? "Timeline" : "Filmstrip"
                     Layout.fillWidth: true
                     Layout.preferredHeight: 96
+                    visible: desk.workspace !== 3
                 }
+                Transport { objectName: "transport"; transport: window.transportBackend; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight; visible: desk.workspace === 3; focus: visible }
             }
             Rectangle { visible: !window.collapsed; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
             StackLayout {

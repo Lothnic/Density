@@ -4,6 +4,7 @@
 #include <QQmlContext>
 #include "desk.h"
 #include "lut.h"
+#include "motion.h"
 #include "viewer.h"
 
 Image fromQImage(const QImage& q) {
@@ -66,6 +67,17 @@ Desk* setupEngine(QQmlEngine& engine) {
     QObject::connect(grade, &GradeModel::changed, viewer, [grade, viewer] { viewer->setGrade(grade->graded()); });
     auto* desk = new Desk(*grade, *viewer, &engine);
     engine.rootContext()->setContextProperty("desk", desk);
+    auto* transport = new Transport(&engine);
+    engine.rootContext()->setContextProperty("transport", transport);
+    engine.addImageProvider("motion", new MotionImageProvider(transport));
+    // main.Desk.load: opened media reaches the transport (a still leaves it unloaded, as 1.0 hides it).
+    // ponytail: transport.gradeAt is not set yet, so Motion shows clips ungraded; it needs a
+    // thread-safe grade snapshot since the decode threads call it.
+    QObject::connect(desk, &Desk::changed, transport, [desk, transport, last = QString()]() mutable {
+        if (desk->mediaPath() == last) return;
+        last = desk->mediaPath();
+        if (!last.isEmpty()) transport->load(last);
+    });
     // ponytail: until media is opened the canvas shows 1.0's test chart with the demo grade.
     const QImage chart(QString::fromStdString(shareDir() + "/Test_chart.png"));
     if (chart.isNull()) return desk;
