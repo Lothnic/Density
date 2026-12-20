@@ -1,0 +1,23 @@
+{
+ "frame": 0,
+ "height": 96,
+ "seed": 3481,
+ "settings": {
+  "AH backing": 0,
+  "Dev temp": 38,
+  "Dev time": 100,
+  "Discrete sites": true,
+  "Exposure": 0,
+  "Gauge": 3,
+  "Grain": 60,
+  "Halation": 0,
+  "Illuminant": 65,
+  "Mix": 100,
+  "Push pull": 0,
+  "Renderer": 1,
+  "Seed": 7,
+  "Size": 4
+ },
+ "stage": "gold",
+ "width": 128
+}

@@ -1,0 +1,100 @@
+// Gold 200 renderer (core/film/gold.*) against 1.0 gold_physics.render (tools/ref_gold.py).
+// Deterministic sets match to 1/255; grain is drawn from a different generator, so its noise
+// (render minus the grain-free render) is compared by mean, SD and neighbour correlation.
+#include <cmath>
+#include <cstdio>
+#include <stdexcept>
+#include <string>
+#include "check.h"
+#include "film/gold.h"
+
+struct Stats { double mean[3], sd[3], corr[3]; };
+
+static Stats stats(const Image& a, const Image& b) {
+    Stats s{};
+    size_t n = size_t(a.width) * a.height;
+    for (int c = 0; c < 3; ++c) {
+        double sum = 0, sq = 0, lag = 0;
+        auto d = [&](size_t p) { return double(a.data[p * 3 + c]) - b.data[p * 3 + c]; };
+        for (size_t p = 0; p < n; ++p) sum += d(p);
+        double m = sum / n;
+        for (size_t p = 0; p < n; ++p) sq += (d(p) - m) * (d(p) - m);
+        for (int y = 0; y < a.height; ++y)
+            for (int x = 0; x + 1 < a.width; ++x) {
+                size_t p = size_t(y) * a.width + x;
+                lag += (d(p) - m) * (d(p + 1) - m);
+            }
+        s.mean[c] = m;
+        s.sd[c] = std::sqrt(sq / n);
+        s.corr[c] = lag / (a.height * (a.width - 1)) / std::max(1e-12, sq / n);
+    }
+    return s;
+}
+
+static FrameInfo info(const Reference& r) {
+    FrameInfo f;
+    f.frame = r.frame;
+    f.seed = r.seed;
+    return f;
+}
+
+int main() {
+    const std::string dir = "tests/ref/gold/";
+    const Image input = loadReference(dir + "input").image;
+    GoldStage stage;
+
+    std::puts("deterministic vs 1.0");
+    Image nograin;
+    for (const char* name : {"nograin", "colour"}) {
+        Reference ref = loadReference(dir + name);
+        CHECK(ref.stage == "gold");
+        Image out = stage.apply(input, ref.settings, info(ref));
+        CHECK(compare(out, ref.image, name).max <= 1 / 255.);
+        if (std::string(name) == "nograin") nograin = out;
+    }
+    Reference base = loadReference(dir + "nograin");
+
+    std::puts("grain statistics vs 1.0 (C++ | 1.0): mean, SD, neighbour correlation");
+    for (const char* name : {"grain", "discrete"}) {
+        Reference ref = loadReference(dir + name);
+        Image out = stage.apply(input, ref.settings, info(ref));
+        Stats a = stats(out, nograin), b = stats(ref.image, base.image);
+        for (int c = 0; c < 3; ++c) {
+            std::printf("  %-9s %d  %+.5f %+.5f | %.5f %.5f | %+.3f %+.3f\n", name, c, a.mean[c], b.mean[c],
+                        a.sd[c], b.sd[c], a.corr[c], b.corr[c]);
+            CHECK(b.sd[c] > 1e-4);
+            CHECK(std::fabs(a.sd[c] / b.sd[c] - 1) < .1);
+            CHECK(std::fabs(a.mean[c] - b.mean[c]) < .15 * b.sd[c]);
+            CHECK(std::fabs(a.corr[c] - b.corr[c]) < .08);
+        }
+        // Region offsets keep the grain hash in place: a crop rendered as a region equals the full render's crop.
+        Image crop(64, 48);
+        for (int y = 0; y < 48; ++y)
+            for (int x = 0; x < 64 * 3; ++x) crop.data[size_t(y) * 64 * 3 + x] = input.data[size_t(y + 16) * 128 * 3 + 30 * 3 + x];
+        FrameInfo f = info(ref);
+        f.fullWidth = 128, f.fullHeight = 96, f.x = 30, f.y = 16;
+        Image region = stage.apply(crop, ref.settings, f);
+        for (int y = 0; y < 48; ++y)
+            for (int x = 0; x < 64 * 3; ++x)
+                CHECK(region.data[size_t(y) * 64 * 3 + x] == out.data[size_t(y + 16) * 128 * 3 + 30 * 3 + x]);
+    }
+
+    // Grey normalization: an 18% flat spectrum under the 6500 K illuminant gives the reference exposure.
+    auto ill = gold::illuminant(6500);
+    double grey[gold::bands];
+    for (int i = 0; i < gold::bands; ++i) grey[i] = .18 * ill[i];
+    for (float v : gold::exposeSpectrum(grey)) CHECK(std::fabs(std::log10(v) - gold::reference) < 1e-5);
+    // Expected density grows with exposure; push raises density and grain, as in 1.0 test_halation.
+    gold::Vec3 lo, hi;
+    gold::latent({.01f, .01f, .01f}, lo);
+    gold::latent({.1f, .1f, .1f}, hi);
+    for (int c = 0; c < 3; ++c) CHECK(hi[c] > lo[c]);
+    CHECK(gold::pushPull(2).density > 1 && gold::pushPull(-2).grain < 1);
+    CHECK(std::fabs(gold::development() - 1) < 1e-12);
+    bool threw = false;
+    try { gold::pushPull(4); } catch (const std::invalid_argument&) { threw = true; }
+    CHECK(threw);
+    // Renderer 0 leaves the stage disabled.
+    CHECK(stage.apply(input, Settings(), FrameInfo()).data == input.data);
+    std::puts("PASS gold");
+}
