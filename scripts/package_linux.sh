@@ -47,9 +47,14 @@ export APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 OUTPUT="$out" LINUXDEPLOY_OUTPUT_V
 export QMAKE="$qt/bin/qmake" QML_SOURCES_PATHS="$src/app/qml" EXTRA_PLATFORM_PLUGINS="libqoffscreen.so;libqwayland.so"
 export LD_LIBRARY_PATH="$qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 rm -f "$out"
+# libqwayland.so cannot draw OpenGL without the client EGL plugin, which linuxdeploy-plugin-qt skips
+# (it deploys only the shell and decoration plugins); copy it and let linuxdeploy bundle its dependencies.
+mkdir -p "$app/usr/plugins/wayland-graphics-integration-client"
+cp "$qt/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so" "$app/usr/plugins/wayland-graphics-integration-client/"
 (cd "$scratch" && ./linuxdeploy-x86_64.AppImage --appdir "$app" \
     -e "$app/usr/bin/lumendesk" -e "$app/usr/bin/lumen-cli" \
     -d "$app/usr/share/applications/lumendesk.desktop" -i "$app/usr/share/icons/hicolor/scalable/apps/lumendesk.svg" \
+    --deploy-deps-only "$app/usr/plugins/wayland-graphics-integration-client" \
     --exclude-library 'libvulkan.so*' --custom-apprun "$scratch/AppRun" --plugin qt --output appimage)
 unset LD_LIBRARY_PATH QMAKE QML_SOURCES_PATHS OUTPUT
 
@@ -57,6 +62,8 @@ for lib in libQt6Quick libOpenImageIO libOpenColorIO libraw_r libavcodec libavfo
     ls "$app/usr/lib/$lib".so* >/dev/null 2>&1 || { echo "not bundled: $lib" >&2; exit 1; }
 done
 [ -d "$app/usr/qml/QtQuick/Controls" ] || { echo "QML modules not bundled" >&2; exit 1; }
+ls "$app"/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so "$app"/usr/plugins/wayland-shell-integration/libxdg-shell.so >/dev/null \
+    || { echo "Wayland plugins not bundled" >&2; exit 1; }
 
 # Smoke test, with no host Qt on the library path.
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
@@ -74,5 +81,15 @@ rc=$?
 set -e
 if [ "$rc" != 124 ] || grep -Eiq "not installed|error|failed" "$scratch/shell.log"; then
     cat "$scratch/shell.log" >&2; echo "QML shell did not stay up (exit $rc)" >&2; exit 1
+fi
+# On a Wayland session, also open a real window with OpenGL there (offscreen above never touches it).
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    set +e
+    env -u QT_QUICK_BACKEND QT_QPA_PLATFORM=wayland timeout -k 2 8 "$scratch/squashfs-root/AppRun" >"$scratch/wayland.log" 2>&1
+    rc=$?
+    set -e
+    if [ "$rc" != 124 ] || grep -Eiq "not installed|error|failed" "$scratch/wayland.log"; then
+        cat "$scratch/wayland.log" >&2; echo "Wayland window did not stay up (exit $rc)" >&2; exit 1
+    fi
 fi
 echo "wrote $out"
