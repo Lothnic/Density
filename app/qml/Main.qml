@@ -275,7 +275,7 @@ ApplicationWindow {
                 objectName: "leftSidebar"
                 visible: !window.collapsed
                 grade: window.gradeModel.map
-                source: desk.mediaPath
+                image: viewer.sourceImage
                 onApplied: window.gradeModel.applyMap(model.grade)
                 Layout.preferredWidth: Theme.sidebar
                 Layout.fillHeight: true

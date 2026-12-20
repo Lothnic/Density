@@ -110,8 +110,11 @@ std::unique_ptr<Db> connect(const fs::path& home) {
 // ---- library.json ----
 OJson readSources(const fs::path& home) {
     std::ifstream in(home / "library.json");
-    if (!in) return OJson{{"folders", OJson::array()}, {"files", OJson::array()}};
-    return parseJson<OJson>(in);
+    OJson s = in ? parseJson<OJson>(in) : OJson::object();
+    if (!s.is_object()) throw std::runtime_error("library.json is not a JSON object");
+    for (const char* k : {"folders", "files"})  // a list left out reads as empty
+        if (!s.contains(k)) s[k] = OJson::array();
+    return s;
 }
 
 void saveSources(const fs::path& home, const OJson& s) {

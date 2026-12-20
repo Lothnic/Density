@@ -191,6 +191,16 @@ int main() {
              want["rgb"]);
         near(meter({"grain_meter", (ref / "meter_g.png").string(), (ref / "meter_g.npy").string(), "--json"}),
              want["grey"]);
+        // A Python 2 header (72L, 80L) reads like numpy's; a shape that is no tuple is an error, not an endless loop.
+        auto npy = [&](const string& shape, const string& name) {
+            string s = slurp(ref / "meter_g.npy");
+            s.replace(s.find("(72, 80)"), 8, shape);
+            s.erase(s.find('\n') - (shape.size() - 8), shape.size() - 8);  // drop padding: same header length
+            std::ofstream(root / name, std::ios::binary) << s;
+            return (root / name).string();
+        };
+        near(meter({"grain_meter", (ref / "meter_g.png").string(), npy("(72L, 80L)", "py2.npy"), "--json"}), want["grey"]);
+        CHECK(invoke({"grain_meter", npy("[72, 80]", "list.npy"), npy("[72, 80]", "list.npy")}, 2).log.find("Expected HxW") != string::npos);
         CHECK(invoke({"grain_meter", (ref / "meter_a.png").string(), (ref / "meter_b.png").string(), "--crop", "40", "40", "64", "64"}, 2)
                   .log.find("Crop lies outside the source") != string::npos);
         // benchmark.sh: timing lines per backend; --require-gpu with the CPU alone is a usage error.

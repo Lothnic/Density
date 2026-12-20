@@ -14,7 +14,7 @@ Rectangle {
     readonly property alias model: recipes
     readonly property alias grid: grid
     property alias grade: recipes.grade
-    property alias source: recipes.source
+    property alias image: recipes.image
     signal applied()
 
     RecipeModel {

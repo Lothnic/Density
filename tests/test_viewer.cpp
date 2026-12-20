@@ -239,6 +239,9 @@ ApplicationWindow { width: 1000; height: 700; visible: true
     CHECK(near(find("divider")->property("x").toDouble(), area->width() * .25 - 1));
     click("compareOriginal");
     CHECK(viewer->compare() == 1 && viewer->histogram()->total == 200 * 150);
+    click("compareOriginal");  // the active mode stays checked
+    CHECK(viewer->compare() == 1 && find("compareOriginal")->property("checked").toBool() &&
+          !find("compareGraded")->property("checked").toBool());
 
     // Histogram: channel and log buttons drive the scope; the readout is the backend's text.
     click("channelG");

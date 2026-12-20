@@ -97,7 +97,8 @@ class RecipeModel : public QAbstractListModel {
     QML_ELEMENT
     Q_PROPERTY(QVariantMap grade READ grade WRITE setGrade NOTIFY gradeChanged)
     Q_PROPERTY(bool preserve READ preserve WRITE setPreserve NOTIFY preserveChanged)
-    Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)  // thumbnail image; "" = chart
+    // RecipeBrowser.source: the current picture (desk.raw: decoded frame or RAW proof); null = chart
+    Q_PROPERTY(QImage image READ image WRITE setImage NOTIFY imageChanged)
     Q_PROPERTY(QStringList modules READ modules CONSTANT)
     Q_PROPERTY(QStringList saveModules READ saveModules WRITE setSaveModules NOTIFY saveModulesChanged)
     Q_PROPERTY(bool rendering READ rendering NOTIFY renderingChanged)
@@ -113,8 +114,8 @@ public:
     void setGrade(const QVariantMap& g);  // unchanged: nothing
     bool preserve() const { return preserve_; }
     void setPreserve(bool p);
-    QString source() const { return source_; }
-    void setSource(const QString& s);
+    QImage image() const { return image_; }
+    void setImage(const QImage& i);
     QStringList modules() const;
     QStringList saveModules() const { return saveModules_; }
     void setSaveModules(const QStringList& m);
@@ -129,7 +130,7 @@ public:
 signals:
     void gradeChanged();
     void preserveChanged();
-    void sourceChanged();
+    void imageChanged();
     void saveModulesChanged();
     void renderingChanged();
     void applied();  // grade replaced by a recipe: the project records an undo step
@@ -147,7 +148,7 @@ private:
     std::vector<Row> rows_;
     Settings grade_;
     bool preserve_ = false, again_ = false;
-    QString source_;
+    QImage image_;
     QStringList saveModules_;
     QThread* worker_ = nullptr;
 };

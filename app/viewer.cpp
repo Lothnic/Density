@@ -278,10 +278,13 @@ void Viewer::setSource(const Image& proxy, const Settings& grade, int frame, int
     setGrade(grade);
 }
 
+QImage Viewer::sourceImage() const { return toQImage(frame()); }
+
 void Viewer::setFrame(const Image& proxy, int frame, int span) {
     proxy_ = proxy;
     frame_ = frame;
     span_ = span;
+    emit sourceChanged();
     const double longSide = std::max(proxy.width, proxy.height);
     const double k = span > 0 && longSide > 0 ? span / longSide : 1;
     size_ = QSize(int(std::lround(proxy.width * k)), int(std::lround(proxy.height * k)));

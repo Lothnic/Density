@@ -124,6 +124,7 @@ class Viewer : public QObject {
     Q_PROPERTY(QString readout READ readout NOTIFY scopeChanged)
     Q_PROPERTY(QVariantList scope READ scope NOTIFY scopeChanged)
     Q_PROPERTY(GrainInspector* inspector READ inspector CONSTANT)
+    Q_PROPERTY(QImage sourceImage READ sourceImage NOTIFY sourceChanged)  // frame() as shown to QML
 public:
     enum Compare { Graded, Original, Split };  // Desk.compare: B = Original
     Q_ENUM(Compare)
@@ -138,6 +139,7 @@ public:
     void setFrame(const Image& proxy, int frame, int span);  // seek/playback: same media, view kept
     void setGrade(const Settings& grade);  // an edit: re-render the same source (unchanged: nothing)
     Image frame() const { return full_.width ? full_ : proxy_; }  // the source: full still, else the frame
+    QImage sourceImage() const;
 
     Q_INVOKABLE void fitView();
     Q_INVOKABLE void actualSize();                           // 100 %: one device pixel per image pixel
@@ -173,6 +175,7 @@ public:
 
 signals:
     void viewChanged();
+    void sourceChanged();  // setFrame: new media or a new frame
     void imageChanged();
     void compareChanged();
     void scopeChanged();

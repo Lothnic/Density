@@ -90,7 +90,10 @@ void LibraryModel::setFolder(const QString& f) {
 
 QStringList LibraryModel::folders() const {
     QStringList out;
-    for (const auto& f : lib_.folders()) out << QString::fromStdString(f);
+    try {
+        for (const auto& f : lib_.folders()) out << QString::fromStdString(f);
+    } catch (const std::exception&) {  // a broken library.json: Import/Rescan report it (1.0 reads it only there)
+    }
     return out;
 }
 
@@ -243,10 +246,9 @@ void RecipeModel::setPreserve(bool p) {
     render();
 }
 
-void RecipeModel::setSource(const QString& s) {
-    if (s == source_) return;
-    source_ = s;
-    emit sourceChanged();
+void RecipeModel::setImage(const QImage& i) {
+    image_ = i;
+    emit imageChanged();
     render();
 }
 
@@ -283,9 +285,7 @@ void RecipeModel::render() {
     }
     std::vector<Recipe> recipes;
     for (const Row& r : rows_) recipes.push_back(r.recipe);
-    // ponytail: the source is read with QImage (stills); the viewer lane can pass a video frame or RAW proof.
-    QImage src(source_.isEmpty() ? QString::fromStdString(shareDir() + "/Test_chart.png") : QString::fromStdString(localPath(source_).string()));
-    if (src.isNull()) src = QImage(QString::fromStdString(shareDir() + "/Test_chart.png"));
+    QImage src = image_.isNull() ? QImage(QString::fromStdString(shareDir() + "/Test_chart.png")) : image_;
     src = src.scaled(180, 135, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     worker_ = QThread::create([this, recipes, src, grade = grade_, preserve = preserve_, stocks = stocks_] {
         const Graph graph(renderBackend());

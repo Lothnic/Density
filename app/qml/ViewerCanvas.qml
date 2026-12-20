@@ -46,6 +46,8 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
             }
             Item { Layout.fillWidth: true }
+            // An exclusive group: clicking the active mode keeps it checked (a lone checkable unchecks).
+            ButtonGroup { id: compareGroup }
             Repeater {
                 model: root.labels
                 CanvasButton {
@@ -54,6 +56,7 @@ Rectangle {
                     objectName: "compare" + modelData
                     text: modelData
                     checkable: true
+                    ButtonGroup.group: compareGroup
                     checked: viewer.compare === index
                     onClicked: viewer.compare = index
                 }

@@ -134,6 +134,9 @@ static void library(const QString& tmp) {
     const int edit = rowOf(lib, "edit.lumen");
     CHECK(edit >= 0 && role(lib, edit, "missing") == "false" && role(lib, edit, "info") == "Project");
     w.grab();
+    // A library.json that is not JSON (power loss under 1.0) no longer aborts the app through the folders binding.
+    writeFile(tmp + "/library/library.json", "");
+    CHECK(lib->folders().isEmpty());
 }
 
 static void recipes(const QString& tmp) {

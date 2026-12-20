@@ -217,14 +217,17 @@ Rectangle {
                 onToggled: backend.developed = checked
             }
             Caption { text: "View"; visible: backend.threeD }
+            ButtonGroup { id: viewGroup }  // exclusive: clicking the active view keeps it checked
             RowLayout {
                 visible: backend.threeD
                 Repeater {
                     model: ["Orbit", "Top", "Side"]
                     Button {
                         required property string modelData
+                        objectName: "view" + modelData
                         text: modelData
                         checkable: true
+                        ButtonGroup.group: viewGroup
                         checked: root.view === modelData
                         onClicked: root.view = modelData
                     }

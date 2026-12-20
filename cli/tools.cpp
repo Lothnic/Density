@@ -54,13 +54,18 @@ Patch load(const fs::path& path, const std::optional<std::array<int, 4>>& crop) 
         const bool u8 = header.find("'|u1'") != std::string::npos, u16 = header.find("'<u2'") != std::string::npos;
         if (!u8 && !u16) throw std::runtime_error("NumPy samples must be uint8 or uint16");
         if (header.find("'fortran_order': True") != std::string::npos) throw std::runtime_error("Expected HxW or HxWx3 samples");
-        const auto open = header.find('('), close = header.find(')');
+        const auto open = header.find('('), close = header.find(')', open);
+        if (open == std::string::npos || close == std::string::npos) throw std::runtime_error("Expected HxW or HxWx3 samples");
         std::vector<long> shape;
         for (size_t i = open + 1; i < close;) {
+            const char* start = header.c_str() + i;
             char* end;
-            shape.push_back(std::strtol(header.c_str() + i, &end, 10));
+            const long v = std::strtol(start, &end, 10);
+            if (end == start || v < 0) throw std::runtime_error("Expected HxW or HxWx3 samples");
+            shape.push_back(v);
             i = size_t(end - header.c_str());
-            while (i < close && (header[i] == ',' || header[i] == ' ')) ++i;
+            // numpy also reads Python 2 headers, whose sizes end in L: (64L, 64L)
+            while (i < close && (header[i] == ',' || header[i] == ' ' || header[i] == 'L')) ++i;
         }
         if ((shape.size() != 2 && shape.size() != 3) || (shape.size() == 3 && shape[2] != 3))
             throw std::runtime_error("Expected HxW or HxWx3 samples");

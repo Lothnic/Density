@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QQmlApplicationEngine>
+#include <QTest>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -97,6 +98,13 @@ int main(int argc, char** argv) {
     {  // the Microscope inspects the opened media, not the test chart
         auto* scope = engine.singletonInstance<MicroscopeBackend*>("Lumen", "MicroscopeBackend");
         CHECK(scope && QFileInfo(scope->source()) == QFileInfo(clip) && scope->frame().size() == QSize(160, 96));
+    }
+    {  // so do the recipe thumbnails (1.0 RecipeBrowser.source: desk.raw), 180 x 108 rather than the chart's 180 x 124
+        auto* recipes = qobject_cast<QAbstractItemModel*>(window->findChild<QObject*>("leftSidebar")->property("model").value<QObject*>());
+        CHECK(recipes && recipes->rowCount() > 0);
+        waitFor([&] { return !recipes->property("rendering").toBool() && recipes->property("image").value<QImage>().size() == QSize(160, 96); });
+        waitFor([&] { return !recipes->property("rendering").toBool(); });
+        CHECK(recipes->data(recipes->index(0, 0), recipes->roleNames().key("thumb")).value<QImage>().size() == QSize(180, 108));
     }
     const auto frames = every(clip);
     CHECK(frames.size() == 24 && tr->frame() == 0 && tr->image() == frames[0]);
@@ -287,5 +295,18 @@ int main(int argc, char** argv) {
     QCoreApplication::processEvents();
     auto* warning = window->findChild<QObject*>("warning");  // the user sees it (main.Desk.warn)
     CHECK(warning->property("visible").toBool() && warning->property("text").toString() == "Out must follow In");
+    QMetaObject::invokeMethod(warning, "accept");
+    // Space is Play's window shortcut (1.0 main.py btn(..., 'Space')): a focused check box keeps its state.
+    tr->setInPoint(0);
+    tr->setOutPoint(tr->duration());
+    window->requestActivate();
+    CHECK(QTest::qWaitForWindowActive(window));
+    auto* bypass = window->findChild<QQuickItem*>("bypass");
+    bypass->forceActiveFocus();
+    const bool bypassed = bypass->property("checked").toBool();
+    QTest::keyClick(window, Qt::Key_Space);
+    CHECK(tr->playing() && bypass->property("checked").toBool() == bypassed && bypass->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Space);
+    CHECK(!tr->playing());
     std::puts("PASS motion");
 }

@@ -33,6 +33,8 @@ SETS = {
                  'Bloom': 30, 'Halation': 30, 'Saturation': 10}),
     # Renderer 2: tube read of a non-sRGB input space (1.0 converts inside tube.Target.read).
     'tube': (0, {'Renderer': 2, 'Input space': 1}),
+    # Display P3 input with HSL and curves, which amplify to_working's 8-bit rounding on near-neutrals.
+    'p3': (0, {'Input space': 2, 'Aqua Lightness': -67, 'Orange Hue': -57, 'Curve Master 64': 150 - 64}),
 }
 
 if __name__ == '__main__':

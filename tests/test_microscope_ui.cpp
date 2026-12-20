@@ -9,6 +9,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <functional>
 #include "app.h"
 #include "check.h"
 #include "microscopemodel.h"
@@ -151,6 +152,17 @@ int main(int argc, char** argv) {
     CHECK(b->boxSize() == QVector3D(24, 1, 11) && b->instanceCount() > 0);
     root->setProperty("view", "Side");
     QCoreApplication::processEvents();
+    {  // the active view stays checked when clicked again (Repeater delegates: search the item tree)
+        std::function<QQuickItem*(QQuickItem*)> side = [&](QQuickItem* i) -> QQuickItem* {
+            if (i->objectName() == "viewSide") return i;
+            for (QQuickItem* c : i->childItems())
+                if (QQuickItem* o = side(c)) return o;
+            return nullptr;
+        };
+        QQuickItem* button = side(qobject_cast<QQuickItem*>(root.get()));
+        CHECK(button && QMetaObject::invokeMethod(button, "click"));
+        CHECK(root->property("view").toString() == "Side" && button->property("checked").toBool());
+    }
 
     // Negative / positive toggle.
     b->setMode("Negative");
@@ -159,6 +171,15 @@ int main(int argc, char** argv) {
     b->setPositive(true);
     waitIdle(b);
     CHECK(b->image() == photo && negative != photo);
+    // A B&W stock while the third layer is isolated: its one layer, not "Layer out of range".
+    b->setMode("Density");
+    b->setLayer(2);
+    waitIdle(b);
+    b->setGrade(Settings({{"profile.is_bw", 1}}));
+    waitIdle(b);
+    QCoreApplication::processEvents();
+    CHECK(b->layer() == 0 && b->error().isEmpty() && !b->info().contains("\n:"));
+    CHECK(root->findChild<QObject*>("layer")->property("currentText").toString() == "Panchromatic silver");
     // Mode changes while a render runs: the dropped queued render must not leave busy stuck.
     b->setMode("Photo");
     b->setMode("Statistical");

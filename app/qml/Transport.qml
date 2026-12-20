@@ -13,6 +13,12 @@ FocusScope {
     implicitHeight: column.implicitHeight + 16
 
     Keys.onPressed: (e) => handleKey(e)
+    // 1.0 Play (Space) and Go to in/out (Shift+I/O) are window shortcuts: they act whichever
+    // button, check box or combo box has focus (text fields keep their keys). The arrows stay
+    // key presses that only reach here when the focused control ignores them.
+    Shortcut { sequence: "Space"; enabled: root.visible; onActivated: root.transport.togglePlay() }
+    Shortcut { sequence: "Shift+I"; enabled: root.visible; onActivated: root.transport.goIn() }
+    Shortcut { sequence: "Shift+O"; enabled: root.visible; onActivated: root.transport.goOut() }
     function handleKey(e) {
         const n = {[Qt.Key_Left]: -1, [Qt.Key_Comma]: -1, [Qt.Key_Right]: 1, [Qt.Key_Period]: 1}[e.key]
         if (n && !(e.modifiers & Qt.ShiftModifier)) transport.step(n)

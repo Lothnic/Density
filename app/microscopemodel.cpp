@@ -121,6 +121,7 @@ QImage MicroscopeBackend::frame() const {
 void MicroscopeBackend::setGrade(const Settings& g) {
     if (g.numbers() == grade.numbers() && g.texts() == grade.texts()) return;
     grade = g;
+    layer_ = std::min(layer_, int(layerNames().size()) - 1);  // a B&W stock has one layer
     emit changed();
     if (cx >= 0) render();
 }

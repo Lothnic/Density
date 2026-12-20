@@ -67,7 +67,7 @@ add_test(NAME viewer COMMAND test_viewer WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
 set_tests_properties(viewer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
 add_executable(test_motion ${PROJECT_SOURCE_DIR}/tests/test_motion.cpp)
-target_link_libraries(test_motion PRIVATE lumenapp lumenappplugin)
+target_link_libraries(test_motion PRIVATE lumenapp lumenappplugin Qt6::Test)
 target_include_directories(test_motion PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 add_test(NAME motion COMMAND test_motion WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(motion PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;${shell_env}")

@@ -149,7 +149,12 @@ Image convertColour(const Image& in, const std::string& src, const std::string& 
 
 Image InputSpaceStage::apply(const Image& in, const Settings& s, const FrameInfo&) const {
     const std::string& src = pick(colourInputs(), s, "Input space");
-    return src == "sRGB" ? in : convertColour(in, src, "sRGB");
+    if (src == "sRGB") return in;
+    // colour.to_working grades an 8-bit image ((x*255+.5).astype('uint8')); later stages (HSL on
+    // near-neutrals, curves) amplify the half level, so the grade sees the same levels as 1.0.
+    Image out = convertColour(in, src, "sRGB");
+    for (float& v : out.data) v = std::floor(v * 255 + .5f) / 255;
+    return out;
 }
 
 Image toOutput(const Image& in, const Settings& s) {

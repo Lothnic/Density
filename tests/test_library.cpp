@@ -76,6 +76,20 @@ int main() {
         setrlimit(RLIMIT_FSIZE, &old);
         CHECK(threw && fs::file_size(data / "library.json") == size && lib.folders() == std::vector<std::string>{shots.string()});
     }
+    {  // A library.json without "files" scans; one that is not JSON throws (Import/Rescan warn) rather than aborting.
+        const fs::path h = d / "partial";
+        fs::create_directories(h);
+        write(h / "library.json", R"({"folders": []})");
+        CHECK(Library(h).scan().empty() && Library(h).files().empty());
+        write(h / "library.json", "");
+        bool threw = false;
+        try {
+            Library(h).folders();
+        } catch (const std::exception&) {
+            threw = true;
+        }
+        CHECK(threw);
+    }
     CHECK(lib.scan().empty());
     auto rows = byName(lib.search());
     CHECK(rows.size() == 5 && rows.count("beach.png") && rows.count("city_night.jpg") && rows.count("clip.mp4") &&
