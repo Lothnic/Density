@@ -14,14 +14,14 @@ using GrainCells = std::function<float(int layer, int cx, int cy)>;
 float grainCell(uint32_t seed, int layer, int cx, int cy);
 
 // 1.0 grain block with explicit cells (tests feed it the NumPy draws).
-Image classicGrain(const Image& in, const Settings& s, const FrameInfo& f, const GrainCells& cells);
+Image classicGrain(Image in, const Settings& s, const FrameInfo& f, const GrainCells& cells);
 
 // Runs when "Grain" is set and "Physical" is not (physical grain is FilmStage's). 1.0 took the
 // tone weighting luma right after warmth; this stage takes it from its own input (docs/2.0.md).
 class GrainStage : public Stage {
 public:
     std::string name() const override { return "grain"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };
 
 // grain_meter.measure on an RGB patch given in display units (0-1, scaled to 0-255 levels as 1.0).

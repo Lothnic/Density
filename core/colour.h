@@ -28,5 +28,5 @@ std::string describeColour(const Settings& s);
 class InputSpaceStage : public Stage {
 public:
     std::string name() const override { return "colour.to_working"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };

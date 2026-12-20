@@ -59,7 +59,7 @@ Plane weaveImage(const Plane& in, const Settings& s, int frame, double a, double
 
 }  // namespace temporal
 
-Image DustStage::apply(const Image& in, const Settings& s, const FrameInfo& f) const {
+Image DustStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     int n = int(s.number("Dust") * .7);
     if (!n) return in;
     Plane p = pil::fromImage(in);
@@ -78,7 +78,7 @@ Image DustStage::apply(const Image& in, const Settings& s, const FrameInfo& f) c
     return pil::toImage(p);
 }
 
-Image ScratchStage::apply(const Image& in, const Settings& s, const FrameInfo& f) const {
+Image ScratchStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     double k = s.number("Scratches") / 100;
     if (!k) return in;
     Plane p = pil::fromImage(in);
@@ -106,7 +106,7 @@ Image ScratchStage::apply(const Image& in, const Settings& s, const FrameInfo& f
     return pil::toImage(p);
 }
 
-Image WeaveStage::apply(const Image& in, const Settings& s, const FrameInfo& f) const {
+Image WeaveStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     if (!(s.number("Weave") || s.number("Jitter") || s.number("Breathing")) || std::min(in.width, in.height) <= 4) return in;
     double m = s.number("Weave") * .00008, a, b;
     if (s.number("Film fps")) temporal::weave(s, f.frame, m, a, b);

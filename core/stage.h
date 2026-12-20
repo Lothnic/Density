@@ -21,5 +21,5 @@ class Stage {
 public:
     virtual ~Stage() = default;
     virtual std::string name() const = 0;
-    virtual Image apply(const Image& in, const Settings& s, const FrameInfo& f) const = 0;
+    virtual Image apply(Image in, const Settings& s, const FrameInfo& f) const = 0;
 };

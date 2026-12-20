@@ -5,8 +5,10 @@
 #include <QQuickStyle>
 #include "app.h"
 #include "desk.h"
+#include "image.h"
 
 int main(int argc, char** argv) {
+    setupRendering();
     QGuiApplication app(argc, argv);
     app.setApplicationName("Lumen Desk");
     app.setApplicationVersion(LUMEN_VERSION);

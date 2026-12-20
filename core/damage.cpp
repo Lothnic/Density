@@ -59,7 +59,7 @@ std::vector<float> blur(const std::vector<float>& x, int w, int h, double sigma)
 }
 }  // namespace
 
-Image DamageStage::apply(const Image& in, const Settings& p, const FrameInfo&) const {
+Image DamageStage::apply(Image in, const Settings& p, const FrameInfo&) const {
     if (!p.number("Years")) return in;
     int w = in.width, h = in.height;
     const int storage = p.integer("Storage"), hue = p.flag("profile.is_bw") ? 3 : p.integer("Character");

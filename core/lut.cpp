@@ -15,6 +15,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -501,8 +503,24 @@ std::vector<Stock> loadStocks(const string& root, const string& userDir) {
 
 Lut stockTable(const string& cube) {
     const fs::path path(cube);
-    if (path.extension() == ".rgb") return readUserStock(path.parent_path().string(), path.stem().string()).second;
-    return loadLut(cube);
+    // Parsing a table costs tens of ms, every preview frame. Cached by path, write time and size,
+    // so a table rewritten in place is read again. ponytail: unbounded; there are a handful of stocks.
+    static std::mutex lock;
+    static std::map<string, std::pair<std::pair<fs::file_time_type, uintmax_t>, Lut>> cache;
+    std::error_code e1, e2;
+    const auto stamp = std::make_pair(fs::last_write_time(path, e1), fs::file_size(path, e2));
+    if (!e1 && !e2) {
+        std::lock_guard g(lock);
+        auto it = cache.find(cube);
+        if (it != cache.end() && it->second.first == stamp) return it->second.second;
+    }
+    Lut lut = path.extension() == ".rgb" ? readUserStock(path.parent_path().string(), path.stem().string()).second
+                                         : loadLut(cube);
+    if (!e1 && !e2) {
+        std::lock_guard g(lock);
+        cache[cube] = {stamp, lut};
+    }
+    return lut;
 }
 
 Settings withStock(const Settings& s, const std::vector<Stock>& stocks) {

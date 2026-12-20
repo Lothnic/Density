@@ -1,4 +1,13 @@
 #include "image.h"
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+#include <algorithm>
+#include <cstdlib>
+#include <thread>
 #include <bit>
 #include <cstdio>
 #include <fstream>
@@ -69,4 +78,15 @@ void saveReference(const std::string& base, const Reference& ref) {
     for (const auto& [k, v] : ref.settings.texts()) { s += sep + quote(k) + ": " + quote(v); sep = ", "; }
     std::ofstream(base + ".json") << s << "}}\n";
     if (!raw) throw std::runtime_error("Cannot write " + base + ".raw");
+}
+
+void setupRendering() {
+#ifdef __GLIBC__
+    mallopt(M_MMAP_THRESHOLD, 128 << 20);
+    mallopt(M_TRIM_THRESHOLD, 256 << 20);
+#endif
+#ifdef _OPENMP
+    // ponytail: SMT 2 assumed; read the core topology if a machine without SMT shows a regression.
+    if (!std::getenv("OMP_NUM_THREADS")) omp_set_num_threads(std::max(1, int(std::thread::hardware_concurrency() / 2)));
+#endif
 }

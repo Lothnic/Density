@@ -29,29 +29,29 @@ Plane weaveImage(const Plane& in, const Settings& s, int frame, double a, double
 class DustStage : public Stage {
 public:
     std::string name() const override { return "dust"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };
 class ScratchStage : public Stage {
 public:
     std::string name() const override { return "scratches"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };
 class WeaveStage : public Stage {
 public:
     std::string name() const override { return "weave"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };
 class FrameStage : public Stage {  // frames.apply
 public:
     std::string name() const override { return "frames"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };
 
 // lab.damage: ageing texture, mottle and edge fog (Years > 0). Float in, float out.
 class DamageStage : public Stage {
 public:
     std::string name() const override { return "damage"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };
 
 // tube.Target: three photoconductive targets with charge carried between reads.
@@ -66,5 +66,5 @@ private:
 class TubeStage : public Stage {
 public:
     std::string name() const override { return "tube"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };

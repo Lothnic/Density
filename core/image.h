@@ -19,6 +19,14 @@ struct Image {
     Image(int w, int h) : width(w), height(h), data(size_t(w) * h * 3) {}
 };
 
+// Process setup for render loops (app, CLI, bench), called first in main:
+// - glibc returns every freed frame-sized buffer to the OS and faults it in again on the next
+//   allocation, which costs more than the stage maths at 1080p: buffers up to 128 MB stay in the heap
+//   and up to 256 MB of free heap stays resident.
+// - OpenMP spins one thread per logical CPU; beside FFmpeg's decode threads (playback) or other load,
+//   preempted spinners stall every parallel loop. One thread per physical core (SMT 2 assumed).
+void setupRendering();
+
 // Reference format: <base>.raw holds little-endian float32 RGB; <base>.json is the sidecar
 // {"width","height","stage","seed","frame","settings":{...}} written by tools/refcommon.py.
 struct Reference {

@@ -79,7 +79,7 @@ Image Tube::read(const Image& in, const Settings& p, double dt) {
     return pil::toImage(scale < 1 ? pil::resize(out, W, H, pil::Bilinear) : out);
 }
 
-Image TubeStage::apply(const Image& in, const Settings& s, const FrameInfo&) const {
+Image TubeStage::apply(Image in, const Settings& s, const FrameInfo&) const {
     if (s.integer("Renderer") != 2) return in;
     return Tube().read(in, s);
 }

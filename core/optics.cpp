@@ -145,11 +145,15 @@ void bloom(Image& x, const Settings& s, const vector<float>& y) {
     const int w = x.width, h = x.height;
     const double scale = max(1., max(w, h) / 800.);
     const int sw = max(1, int(w / scale)), sh = max(1, int(h / scale));
-    auto source = [&](auto weight) {
-        Image m = x;
+    auto source = [&](auto weight) {  // toBytes of the weighted image, without the float copy
+        Bytes m{w, h, vector<uint8_t>(x.data.size())};
+#pragma omp parallel for
         for (size_t p = 0; p < y.size(); ++p)
-            for (int c = 0; c < 3; ++c) m.data[p * 3 + c] = weight(x.data[p * 3 + c], y[p]);
-        return resizeBicubic(toBytes(m), sw, sh);
+            for (int c = 0; c < 3; ++c) {
+                const float v = weight(x.data[p * 3 + c], y[p]);
+                m.data[p * 3 + c] = uint8_t(clamp(v * 255.f + .5f, 0.f, 255.f));
+            }
+        return resizeBicubic(m, sw, sh);
     };
     const Bytes sm = source([](float v, float l) { return v * clamp((l - .64f) / .36f, 0.f, 1.f); });
     // halation.options and halation.source_mask
@@ -163,15 +167,20 @@ void bloom(Image& x, const Settings& s, const vector<float>& y) {
         }
         return v * m / float(1 + boost);
     });
+    auto glow8 = [&](double rad, const Bytes& b) {
+        return resizeBicubic(gaussianBlur(b, float(max(.6, rad * max(b.width, b.height) / 800))), w, h);
+    };
     auto glow = [&](double rad, const Bytes& b) {
-        const Bytes g = resizeBicubic(gaussianBlur(b, float(max(.6, rad * max(b.width, b.height) / 800))), w, h);
+        const Bytes g = glow8(rad, b);
         vector<float> out(g.data.size());
+#pragma omp parallel for
         for (size_t i = 0; i < out.size(); ++i) out[i] = float(g.data[i]) / 255.f;
         return out;
     };
     if (amount) {
-        const vector<float> g = glow(15, sm);
-        for (size_t i = 0; i < g.size(); ++i) x.data[i] += g[i] * float(amount) * .009f;
+        const Bytes g = glow8(15, sm);
+#pragma omp parallel for
+        for (size_t i = 0; i < g.data.size(); ++i) x.data[i] += float(g.data[i]) / 255.f * float(amount) * .009f;
     }
     if (halo) {
         const int gauge = s.integer("Gauge");
@@ -181,11 +190,13 @@ void bloom(Image& x, const Settings& s, const vector<float>& y) {
         vector<float> spread = glow(rad, hs);
         if (broad) {
             const vector<float> wide = glow(rad * 6, hs);  // halation.BROAD
+#pragma omp parallel for
             for (size_t i = 0; i < spread.size(); ++i) spread[i] += float(broad) * wide[i];
         }
         const vector<float> core = glow(1, hs);
         const float tint[3] = {float(s.number("profile.halation_red", 1)), float(s.number("profile.halation_green", .35)),
                                float(s.number("profile.halation_blue", .12))};
+#pragma omp parallel for
         for (size_t i = 0; i < spread.size(); ++i)
             x.data[i] += max(0.f, spread[i] - core[i]) * float(1 + boost) * tint[i % 3] * float(halo) * .024f * float(keep);
     }
@@ -193,35 +204,39 @@ void bloom(Image& x, const Settings& s, const vector<float>& y) {
 
 }  // namespace
 
-Image OpticsStage::apply(const Image& in, const Settings& s, const FrameInfo& f) const {
+Image OpticsStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     const double lens = s.number("Vintage Lens"), vignette = s.number("Vignette"), acutance = s.number("Acutance");
     const bool glows = s.number("Bloom") || (s.number("Renderer") == 1 && s.number("Halation"));
     if (!lens && !s.number("Filter") && !s.number("Leak") && !s.number("Burn") && !glows && !vignette && !acutance)
         return in;
-    Image x = in;
+    vector<float> y;  // 1.0 `y` for the glows, from the input
+    if (glows) {
+        y = in.luma;
+        if (y.empty()) {
+            y.resize(size_t(in.width) * in.height);
+            for (size_t p = 0; p < y.size(); ++p) y[p] = clamp(luma(&in.data[p * 3]), 0.f, 1.f);
+        }
+    }
+    Image x = std::move(in);
     if (lens) {
         const vector<float> r = radius(x, f);
         const Image b = labBlur(x, max(1., max(x.width, x.height) / 750.));
+#pragma omp parallel for
         for (size_t i = 0; i < x.data.size(); ++i)
             x.data[i] += (b.data[i] * .86f - x.data[i]) * (min(1.f, r[i / 3]) * float(lens) * .01f);
     }
     diffuse(x, s);
     straylight(x, s, f);
-    if (glows) {
-        vector<float> y = in.luma;
-        if (y.empty()) {
-            y.resize(size_t(in.width) * in.height);
-            for (size_t p = 0; p < y.size(); ++p) y[p] = clamp(luma(&in.data[p * 3]), 0.f, 1.f);
-        }
-        bloom(x, s, y);
-    }
+    if (glows) bloom(x, s, y);
     if (vignette) {
         const vector<float> r = radius(x, f);
+#pragma omp parallel for
         for (size_t i = 0; i < x.data.size(); ++i) x.data[i] *= 1 - pow(r[i / 3], 1.5f) * .0029f * float(vignette);
     }
     if (acutance) {
         const Image b = labBlur(x, .9);
         const float k = float(acutance * .02);
+#pragma omp parallel for
         for (size_t i = 0; i < x.data.size(); ++i) x.data[i] += k * (x.data[i] - b.data[i]);
     }
     return x;

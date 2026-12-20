@@ -352,7 +352,7 @@ Image render(const Image& x, const RenderOptions& o) {
 
 }  // namespace gold
 
-Image GoldStage::apply(const Image& in, const Settings& s, const FrameInfo& f) const {
+Image GoldStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     if (s.integer("Renderer") != 1) return in;
     gold::RenderOptions o;
     o.ev = exposureEv(s, f);  // Exposure / 10 plus flicker, as 1.0 passes ev

@@ -36,7 +36,7 @@ class FilmStage : public Stage {
 public:
     explicit FilmStage(Backend backend = Backend::Cpu, int tile = 512) : backend(backend), tile(tile) {}
     std::string name() const override { return "film"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 
 private:
     Backend backend;

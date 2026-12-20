@@ -17,11 +17,11 @@ void hsl(Image& x, const Settings& s);
 class ToneStage : public Stage {
 public:
     std::string name() const override { return "tone"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };
 
 class SaturationStage : public Stage {
 public:
     std::string name() const override { return "saturation"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };

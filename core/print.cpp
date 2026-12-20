@@ -141,7 +141,7 @@ Image darkroom(const Image& in, const Settings& s) {
 }
 }  // namespace
 
-Image AgeStage::apply(const Image& in, const Settings& s, const FrameInfo&) const {
+Image AgeStage::apply(Image in, const Settings& s, const FrameInfo&) const {
     if (!s.number("Years")) return in;
     Aged g = aged(s, s.number("profile.iso", 200));
     bool correct = s.flag("Lab correction");
@@ -157,7 +157,7 @@ Image AgeStage::apply(const Image& in, const Settings& s, const FrameInfo&) cons
     return out;
 }
 
-Image PrintStage::apply(const Image& in, const Settings& s, const FrameInfo&) const {
+Image PrintStage::apply(Image in, const Settings& s, const FrameInfo&) const {
     int mode = s.integer("Output");
     if (mode <= 0 || mode > 6) return in;
     if (mode == 1) return cinema(in, s);
@@ -225,8 +225,10 @@ Image PrintStage::apply(const Image& in, const Settings& s, const FrameInfo&) co
 
 Image encode(const Image& in, bool precise) {
     Image out = in;
-    for (float& v : out.data)
+    float* d = out.data.data();
+#pragma omp parallel for
+    for (int64_t i = 0; i < int64_t(out.data.size()); ++i)
         // to_image: float32 maths, then truncation to uint8.
-        v = precise ? std::clamp(v, 0.f, 1.f) : float(int(std::clamp(v * 255.f + .5f, 0.f, 255.f))) / 255;
+        d[i] = precise ? std::clamp(d[i], 0.f, 1.f) : float(int(std::clamp(d[i] * 255.f + .5f, 0.f, 255.f))) / 255;
     return out;
 }

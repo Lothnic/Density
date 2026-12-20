@@ -30,7 +30,7 @@ static Tap tap(int X, int cells, int size) {
     return {a, a + 1, float(t - a)};
 }
 
-Image classicGrain(const Image& in, const Settings& s, const FrameInfo& f, const GrainCells& cells) {
+Image classicGrain(Image in, const Settings& s, const FrameInfo& f, const GrainCells& cells) {
     if (s.number("Renderer") || !s.number("Grain") || s.number("Physical")) return in;
     const int W = f.fullWidth ? f.fullWidth : in.width, H = f.fullHeight ? f.fullHeight : in.height;
     const double longSide = std::max(W, H), ref = f.span ? f.span : longSide;
@@ -69,13 +69,13 @@ Image classicGrain(const Image& in, const Settings& s, const FrameInfo& f, const
                  gh2 = s.number("Grain highlights") / 100 - 1;
     const float amount = float(s.number("Grain") * .0011 * s.number("profile.grain_coeff", 1) * std::sqrt(iso / 200) /
                                (1 + diffusion));
-    Image out = in;
+    Image out = std::move(in);
 #pragma omp parallel for
-    for (int y = 0; y < in.height; ++y)
-        for (int x = 0; x < in.width; ++x) {
-            float* p = &out.data[(size_t(y) * in.width + x) * 3];
-            const float t = in.luma.empty() ? std::clamp(.2126f * p[0] + .7152f * p[1] + .0722f * p[2], 0.f, 1.f)
-                                            : in.luma[size_t(y) * in.width + x];  // 1.0 `y`
+    for (int y = 0; y < out.height; ++y)
+        for (int x = 0; x < out.width; ++x) {
+            float* p = &out.data[(size_t(y) * out.width + x) * 3];
+            const float t = out.luma.empty() ? std::clamp(.2126f * p[0] + .7152f * p[1] + .0722f * p[2], 0.f, 1.f)
+                                             : out.luma[size_t(y) * out.width + x];  // 1.0 `y`
             const float tone = float(1 + gs * (1 - t) * (1 - t) + gm * 2 * t * (1 - t) + gh2 * t * t);  // grainctl.tone
             const float shape = (.22f + 3.12f * t * (1 - t)) * tone * amount;
             const float mono = c < 1 ? sample(0, x, y) * (1 - c) : 0.f;
@@ -84,10 +84,10 @@ Image classicGrain(const Image& in, const Settings& s, const FrameInfo& f, const
     return out;
 }
 
-Image GrainStage::apply(const Image& in, const Settings& s, const FrameInfo& f) const {
+Image GrainStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     // 1.0: NumPy generator seeded 3481 + frame + Seed.
     const uint32_t seed = f.seed + uint32_t(f.frame) + uint32_t(s.integer("Seed"));
-    return classicGrain(in, s, f, [seed](int l, int x, int y) { return grainCell(seed, l, x, y); });
+    return classicGrain(std::move(in), s, f, [seed](int l, int x, int y) { return grainCell(seed, l, x, y); });
 }
 
 // grain_meter.py ---------------------------------------------------------------------------------

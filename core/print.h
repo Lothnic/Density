@@ -7,14 +7,14 @@
 class AgeStage : public Stage {
 public:
     std::string name() const override { return "age"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };
 
 // "Output": Direct, Cinema, Darkroom, Scanner, Optical, LED Table, Projector.
 class PrintStage : public Stage {
 public:
     std::string name() const override { return "print"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };
 
 // End of the float pipeline: precise clips to 0..1 (1.0 precise renders); otherwise 8-bit

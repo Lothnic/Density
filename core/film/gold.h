@@ -68,5 +68,5 @@ Image render(const Image& srgb, const RenderOptions& o);  // 1.0 gold_physics.re
 class GoldStage : public Stage {
 public:
     std::string name() const override { return "gold"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };

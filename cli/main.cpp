@@ -15,6 +15,7 @@
 #include <vector>
 #include "colour.h"
 #include "graph.h"
+#include "image.h"
 #include "cli.h"
 #include "lut.h"
 #include "media.h"
@@ -43,6 +44,7 @@ static int render(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+    setupRendering();
     if (argc == 2 && (!std::strcmp(argv[1], "--version") || !std::strcmp(argv[1], "-V"))) {
         std::printf("lumen-cli %s\n", LUMEN_VERSION);
         return 0;

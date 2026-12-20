@@ -147,7 +147,7 @@ Image convertColour(const Image& in, const std::string& src, const std::string& 
     return out;
 }
 
-Image InputSpaceStage::apply(const Image& in, const Settings& s, const FrameInfo&) const {
+Image InputSpaceStage::apply(Image in, const Settings& s, const FrameInfo&) const {
     const std::string& src = pick(colourInputs(), s, "Input space");
     if (src == "sRGB") return in;
     // colour.to_working grades an 8-bit image ((x*255+.5).astype('uint8')); later stages (HSL on

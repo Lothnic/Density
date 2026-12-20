@@ -93,15 +93,20 @@ struct Plan {
             tables.push_back(float(1/max(.065,slope)));
         }
         p.normal=int(tables.size());
-        // Standard normal quantiles, solved by bisection on the normal CDF.
-        for(int i=0;i<4096;++i){
-            double u=(i+.5)/4096.,lo=-9,hi=9;
-            for(int it=0;it<60;++it){
-                double mid=.5*(lo+hi);
-                (.5*erfc(-mid/sqrt(2.))<u?lo:hi)=mid;
+        // Standard normal quantiles, solved by bisection on the normal CDF. The same for every plan.
+        static const vector<float> quantiles=[]{
+            vector<float> q;
+            for(int i=0;i<4096;++i){
+                double u=(i+.5)/4096.,lo=-9,hi=9;
+                for(int it=0;it<60;++it){
+                    double mid=.5*(lo+hi);
+                    (.5*erfc(-mid/sqrt(2.))<u?lo:hi)=mid;
+                }
+                q.push_back(float(.5*(lo+hi)));
             }
-            tables.push_back(float(.5*(lo+hi)));
-        }
+            return q;
+        }();
+        tables.insert(tables.end(),quantiles.begin(),quantiles.end());
         int maxR=0;
         for(int i=0;i<8;){
             p.lo=i;
@@ -172,7 +177,7 @@ void validate(const Options& o,int w,int h,int edge,const float* lut){
 void render(const float* src,float* dst,int w,int h,const float* lut,int edge,const Options& o,int longSide,int ox,int oy){
     validate(o,w,h,edge,lut);
     Plan plan(o,longSide,lut,edge);
-    vector<float> buf;
+    thread_local vector<float> buf;  // kept between renders: no page faults per frame
     for(int y=0;y<h;y+=o.tile)for(int x=0;x<w;x+=o.tile){
         int tw=min(w-x,o.tile),th=min(h-y,o.tile);
         int x0=max(0,x-plan.border),y0=max(0,y-plan.border);
@@ -180,8 +185,9 @@ void render(const float* src,float* dst,int w,int h,const float* lut,int edge,co
         int rgb=W*H*3,off=rgb*(plan.passes.size()==1?1:5);
         buf.resize(off+plan.tables.size());
         copy(plan.tables.begin(),plan.tables.end(),buf.begin()+off);
+        float* b=buf.data();
         for(int j=0;j<H;++j)
-            copy_n(src+3*(size_t(y0+j)*w+x0),W*3,buf.data()+3*j*W);
+            copy_n(src+3*(size_t(y0+j)*w+x0),W*3,b+3*j*W);
         auto passes=plan.passes;
         for(auto& p:passes){
             p.w=W;p.h=H;p.x0=ox+x0;p.y0=oy+y0;
@@ -196,8 +202,10 @@ void render(const float* src,float* dst,int w,int h,const float* lut,int edge,co
 #endif
         }
         for(int j=0;j<th;++j)
-            copy_n(buf.data()+3*((y-y0+j)*W+x-x0),3*tw,dst+3*(size_t(y+j)*w+x));
+            copy_n(b+3*((y-y0+j)*W+x-x0),3*tw,dst+3*(size_t(y+j)*w+x));
     }
+    // ponytail: a buffer past 64 MB (export-size halation borders) is released, not kept per thread.
+    if(buf.size()>(size_t(16)<<20))vector<float>().swap(buf);
 }
 bool contains(string s,const char* word){
     transform(s.begin(),s.end(),s.begin(),[](unsigned char c){return char(tolower(c));});
@@ -213,7 +221,7 @@ std::string vulkanDevice(){
 #endif
 }
 
-Image FilmStage::apply(const Image& in,const Settings& s,const FrameInfo& f) const {
+Image FilmStage::apply(Image in,const Settings& s,const FrameInfo& f) const {
     // engine.render: Renderer 1 (physical sim) and 2 (tube) bypass the native core.
     const string cube=s.text("profile.cube");
     const bool stock=!cube.empty() && s.number("Mix");
@@ -257,8 +265,8 @@ Image FilmStage::apply(const Image& in,const Settings& s,const FrameInfo& f) con
     o.diffusion=float(s.number("Dye diffusion")/100);
     o.span=float(f.span);
     Image out(in.width,in.height);
-    out.luma=in.luma;
     const int longSide=max(f.fullWidth?f.fullWidth:in.width,f.fullHeight?f.fullHeight:in.height);
     render(in.data.data(),out.data.data(),in.width,in.height,lut.rgb.data(),lut.edge,o,longSide,f.x,f.y);
+    out.luma=std::move(in.luma);
     return out;
 }

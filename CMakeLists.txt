@@ -92,6 +92,9 @@ endif()
 # Crystal engine calibration tool (docs/crystal.md); not a test.
 add_executable(crystal_fit tools/crystal_fit.cpp)
 target_link_libraries(crystal_fit PRIVATE lumencore2)
+# Performance bench (docs/performance.md); not a test.
+add_executable(bench tools/bench.cpp)
+target_link_libraries(bench PRIVATE lumenapi)
 
 # api/media.h (media lane): stills (OpenImageIO), camera RAW (LibRaw), video and audio (FFmpeg).
 find_package(PkgConfig REQUIRED)

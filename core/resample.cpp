@@ -10,6 +10,7 @@ namespace {
 template <class T>
 vector<T> transpose(const vector<T>& in, int w, int h) {
     vector<T> out(in.size());
+#pragma omp parallel for
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x)
             for (int c = 0; c < 3; ++c) out[(size_t(x) * h + y) * 3 + c] = in[(size_t(y) * w + x) * 3 + c];
@@ -63,6 +64,7 @@ vector<uint8_t> pass(const vector<uint8_t>& in, int w, int h, int outW, const Co
     for (size_t i = 0; i < k.size(); ++i)
         k[i] = c.k[i] < 0 ? int32_t(-.5 + c.k[i] * (1 << 22)) : int32_t(.5 + c.k[i] * (1 << 22));
     vector<uint8_t> out(size_t(outW) * h * 3);
+#pragma omp parallel for
     for (int y = 0; y < h; ++y)
         for (int xx = 0; xx < outW; ++xx)
             for (int ch = 0; ch < 3; ++ch) {
@@ -77,6 +79,7 @@ vector<uint8_t> pass(const vector<uint8_t>& in, int w, int h, int outW, const Co
 
 vector<float> pass(const vector<float>& in, int w, int h, int outW, const Coeffs& c) {
     vector<float> out(size_t(outW) * h * 3);
+#pragma omp parallel for
     for (int y = 0; y < h; ++y)
         for (int xx = 0; xx < outW; ++xx)
             for (int ch = 0; ch < 3; ++ch) {
@@ -125,13 +128,17 @@ void boxRows(vector<uint8_t>& v, int w, int h, float radius, int passes) {
     const int r = int(radius);
     const uint32_t ww = uint32_t(float(1 << 24) / (radius * 2 + 1));
     const uint32_t fw = ((1 << 24) - uint32_t(r * 2 + 1) * ww) / 2;
+#pragma omp parallel
+    {
     vector<uint8_t> line(w), scratch;
+#pragma omp for
     for (int y = 0; y < h; ++y)
         for (int c = 0; c < 3; ++c) {
             for (int x = 0; x < w; ++x) line[x] = v[(size_t(y) * w + x) * 3 + c];
             for (int i = 0; i < passes; ++i) boxLine(line.data(), w, r, ww, fw, scratch);
             for (int x = 0; x < w; ++x) v[(size_t(y) * w + x) * 3 + c] = line[x];
         }
+    }
 }
 
 // Pillow _gaussian_blur_radius, float as in C.
@@ -148,7 +155,10 @@ float boxRadius(float radius, int passes) {
 vector<float> gaussRows(const vector<float>& in, int w, int h, const vector<double>& k) {
     const int r = int(k.size() / 2);
     vector<float> out(in.size());
+#pragma omp parallel
+    {
     vector<double> line(size_t(w) + 2 * r);
+#pragma omp for
     for (int y = 0; y < h; ++y)
         for (int c = 0; c < 3; ++c) {
             for (int x = -r; x < w + r; ++x) line[x + r] = in[(size_t(y) * w + clamp(x, 0, w - 1)) * 3 + c];
@@ -159,6 +169,7 @@ vector<float> gaussRows(const vector<float>& in, int w, int h, const vector<doub
                 out[(size_t(y) * w + x) * 3 + c] = float(t);
             }
         }
+    }
     return out;
 }
 
@@ -176,6 +187,7 @@ float display(float v) {
 
 Bytes toBytes(const Image& x) {
     Bytes b{x.width, x.height, vector<uint8_t>(x.data.size())};
+#pragma omp parallel for
     for (size_t i = 0; i < x.data.size(); ++i) b.data[i] = uint8_t(clamp(x.data[i] * 255.f + .5f, 0.f, 255.f));
     return b;
 }

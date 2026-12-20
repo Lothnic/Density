@@ -42,7 +42,7 @@ Image Graph::run(const Image& in, const Settings& grade, const FrameInfo& f) con
     if (in.redevelop && std::any_of(std::begin(raw), std::end(raw), [&](const char* k) { return s.number(k) != 0; }))
         x = in.redevelop(in.width, in.height, s);
     for (const auto& stage : list) {
-        x = stage->apply(x, s, f);
+        x = stage->apply(std::move(x), s, f);
         if (stage->name() == "tube" && s.integer("Renderer") == 2) break;  // 1.0 returns the tube read
     }
     return x;

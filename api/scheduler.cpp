@@ -223,7 +223,7 @@ struct Renderer::State {
                 onVulkan = false, cached = false;  // keys hold the Vulkan flag; this run stays uncached
                 y = std::make_shared<const Image>(g->stages()[i]->apply(*x, s, f));
             }
-            if (same(*y, *x)) y = x;
+            if (cached && same(*y, *x)) y = x;  // shares cache memory; uncached runs skip the compare
             if (cached) store(keys[i], y);
             x = std::move(y);
         }

@@ -176,7 +176,7 @@ Plane fit(const Plane& im, int w, int h) {
 
 }  // namespace
 
-Image FrameStage::apply(const Image& in, const Settings& p, const FrameInfo& f) const {
+Image FrameStage::apply(Image in, const Settings& p, const FrameInfo& f) const {
     int style = p.integer("Frame style"), w = in.width, h = in.height, s = std::min(w, h);
     if (!style || s < 8) return in;
     Plane im = pil::fromImage(in);

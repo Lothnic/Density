@@ -9,5 +9,5 @@
 class OpticsStage : public Stage {
 public:
     std::string name() const override { return "optics"; }
-    Image apply(const Image& in, const Settings& s, const FrameInfo& f) const override;
+    Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
 };

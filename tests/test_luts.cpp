@@ -1,5 +1,6 @@
 // LUT loading, sampling and the stock registry against 1.0 (tools/ref_luts.py). Run from the repository root.
 #include <cstdlib>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -116,6 +117,19 @@ int main() {
     }
     CHECK(loadStocks("", tmp.string()).size() == stocks.size() - 1);
     std::filesystem::remove_all(tmp);
+
+    // stockTable caches by path, write time and size: a table rewritten in place is read again.
+    {
+        const auto cube = std::filesystem::temp_directory_path() / "lumen_test_cache.cube";
+        auto write = [&](const char* body) { std::ofstream(cube) << "LUT_3D_SIZE 2\n" << body; };
+        write("0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
+        CHECK(stockTable(cube.string()).rgb == loadLut(cube.string()).rgb);
+        write("0 0 0\n.5 0 0\n0 .5 0\n.5 .5 0\n0 0 .5\n.5 0 .5\n0 .5 .5\n.5 .5 .5\n");  // same size, new time
+        std::filesystem::last_write_time(cube, std::filesystem::last_write_time(cube) + std::chrono::seconds(2));
+        CHECK(stockTable(cube.string()).rgb == loadLut(cube.string()).rgb);
+        CHECK(stockTable(cube.string()).rgb[3] == .5f);
+        std::filesystem::remove(cube);
+    }
 
     // userstocks.location
     setenv("LUMEN_PROFILE_DIR", "/films", 1);
