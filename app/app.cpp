@@ -1,7 +1,9 @@
 #include "app.h"
 #include <algorithm>
 #include <cmath>
+#include <QQmlContext>
 #include "lut.h"
+#include "viewer.h"
 
 Image fromQImage(const QImage& q) {
     const QImage rgb = q.convertToFormat(QImage::Format_RGB888);
@@ -52,4 +54,20 @@ QImage GraphImageProvider::requestImage(const QString& id, QSize* size, const QS
     return out;
 }
 
-void setupEngine(QQmlEngine& engine) { engine.addImageProvider("graph", new GraphImageProvider); }
+void setupEngine(QQmlEngine& engine) {
+    engine.addImageProvider("graph", new GraphImageProvider);
+    auto* viewer = new Viewer(&engine);
+    engine.rootContext()->setContextProperty("viewer", viewer);
+    engine.addImageProvider("viewer", new ViewerImages(viewer));
+    // ponytail: the canvas opens on 1.0's test chart demo until the media/project lanes call setSource.
+    const QImage chart(LUMEN_SOURCE_DIR "/Test_chart.png");
+    if (chart.isNull()) return;
+    try {
+        const Image full = fromQImage(chart);
+        const QImage proxy = chart.scaled(QSize(1100, 1100).boundedTo(chart.size()), Qt::KeepAspectRatio,
+                                          Qt::SmoothTransformation);
+        viewer->setSource(fromQImage(proxy), demoGrade(), 0, std::max(chart.width(), chart.height()), full);
+    } catch (const std::exception& e) {
+        qWarning("viewer: %s", e.what());
+    }
+}

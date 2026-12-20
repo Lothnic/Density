@@ -78,7 +78,7 @@ ApplicationWindow {
             Label { text: window.projectName; color: Theme.muted; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
             ShellButton { text: "Undo"; enabled: false }
             ShellButton { text: "Redo"; enabled: false }
-            ShellButton { id: compare; objectName: "compare"; text: "Compare"; checkable: true }
+            ShellButton { id: compare; objectName: "compare"; text: "Compare"; checkable: true; checked: viewer.compare !== 0; onToggled: viewer.compare = checked ? 1 : 0 }
         }
     }
 
@@ -95,19 +95,10 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 0
-                Rectangle {
+                ViewerCanvas {
+                    objectName: "canvas"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    color: Theme.canvas
-                    Image {
-                        id: canvas
-                        objectName: "canvas"
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        asynchronous: true
-                        fillMode: Image.PreserveAspectFit
-                        source: "image://graph/chart"
-                    }
                 }
                 Placeholder { label: "Filmstrip · Timeline"; Layout.fillWidth: true; Layout.preferredHeight: 96 }
             }
@@ -139,7 +130,7 @@ ApplicationWindow {
             Label { text: "sRGB  →  sRGB"; color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12 }
             Label {
                 objectName: "resolution"
-                text: canvas.status === Image.Ready ? canvas.implicitWidth + " × " + canvas.implicitHeight : "—"
+                text: viewer.generation > 0 ? viewer.imageSize.width + " × " + viewer.imageSize.height : "—"
                 color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12
             }
             Label { text: "Still"; color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12 }

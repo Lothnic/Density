@@ -6,7 +6,9 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QQmlContext>
 #include "app.h"
+#include "viewer.h"
 #include "check.h"
 
 static void waitFor(const std::function<bool()>& done, int ms = 120000) {
@@ -38,9 +40,14 @@ int main(int argc, char** argv) {
     CHECK(window);
     auto* canvas = window->findChild<QQuickItem*>("canvas");
     CHECK(canvas);
-    waitFor([&] { return canvas->property("status").toInt() != 2; });  // Image.Loading
-    CHECK(canvas->property("status").toInt() == 1);                    // Image.Ready
-    CHECK(canvas->property("sourceSize").toSize() == QSize(1100, 756));
+    // The viewer canvas shows the demo chart: a 1100 x 756 proxy of the 1600 x 1100 still.
+    auto* viewer = engine.rootContext()->contextProperty("viewer").value<Viewer*>();
+    CHECK(viewer);
+    waitFor([&] { return viewer->generation() > 0 && !viewer->busy(); });
+    CHECK(viewer->error().isEmpty() && viewer->image(false).size() == QSize(1100, 756));
+    CHECK(viewer->imageSize() == QSize(1600, 1100));
+    auto* gradedItem = window->findChild<QQuickItem*>("graded");
+    waitFor([&] { return gradedItem->property("status").toInt() == 1; });
 
     CHECK(canvas->width() > 400 && canvas->height() > 300);  // the shell leaves the canvas the centre
     // One frame: the canvas area shows the chart, not the empty canvas or panel colour.
