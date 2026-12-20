@@ -1,0 +1,256 @@
+// Offscreen test of the shell (Main.qml + Desk): every 1.0 shortcut, Tab outside and inside text
+// fields, compare, undo/redo, open by drop, save and reopen, relink with a mismatch, and the
+// recovery prompt (restore, and a failed restore that keeps the snapshot).
+#include <QDir>
+#include <QMimeData>
+#include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTest>
+#include <fstream>
+#include "app.h"
+#include "check.h"
+#include "desk.h"
+
+static QQuickWindow* window;
+
+static QObject* find(const char* name) {
+    QObject* o = window->findChild<QObject*>(name);
+    if (!o) std::fprintf(stderr, "missing %s\n", name);
+    CHECK(o);
+    return o;
+}
+static bool shown(const char* name) { return find(name)->property("visible").toBool(); }
+static void settle() {
+    for (int i = 0; i < 10; ++i) QTest::qWait(20);
+}
+static void key(Qt::Key k, Qt::KeyboardModifiers m = Qt::NoModifier) {
+    QTest::keyClick(window, k, m);
+    settle();
+}
+static void answer(const char* name, const char* method) {  // accept/reject a prompt or dialog
+    CHECK(QMetaObject::invokeMethod(find(name), method));
+    settle();
+    // A file dialog is its own window here; offscreen has no window manager to hand focus back.
+    if (QGuiApplication::focusWindow() != window) {
+        window->requestActivate();
+        CHECK(QTest::qWaitForWindowActive(window));
+    }
+}
+static QString warningText() { return find("warning")->property("text").toString(); }
+static void write(const QString& path, const std::string& text) { std::ofstream(path.toStdString()) << text; }
+
+int main(int argc, char** argv) {
+    QTemporaryDir tmp;
+    qputenv("LUMEN_RECOVERY_DIR", tmp.filePath("recovery").toUtf8());
+    qputenv("LUMEN_AUTOSAVE", "0");
+    QGuiApplication app(argc, argv);
+    QQuickStyle::setStyle("Basic");
+    QQmlApplicationEngine engine;
+    Desk* desk = setupEngine(engine);
+    engine.loadFromModule("Lumen", "Main");
+    CHECK(engine.rootObjects().size() == 1);
+    window = qobject_cast<QQuickWindow*>(engine.rootObjects()[0]);
+    CHECK(window);
+    window->requestActivate();
+    CHECK(QTest::qWaitForWindowExposed(window) && QTest::qWaitForWindowActive(window));
+    settle();
+    const QString chart = QDir(LUMEN_SOURCE_DIR).filePath("Test_chart.png");
+
+    // Startup state: Film Lab, no media, status texts as 1.0.
+    CHECK(desk->workspace() == 2 && find("workspaces")->property("currentIndex").toInt() == 2);
+    CHECK(find("projectName")->property("text").toString() == "Untitled");
+    CHECK(find("status")->property("text").toString() == "LOCAL   /   Originals stay untouched");
+    CHECK(find("playbackRate")->property("text").toString() == "Still");
+    CHECK(find("colourSpace")->property("text").toString() == QString::fromUtf8("sRGB  →  sRGB"));
+    CHECK(!find("renderer")->property("text").toString().isEmpty());
+    CHECK(!find("undo")->property("enabled").toBool() && !find("redo")->property("enabled").toBool());
+
+    // Ctrl+L: Library. Tabs, stack and desk agree both ways.
+    key(Qt::Key_L, Qt::ControlModifier);
+    CHECK(desk->workspace() == 0 && find("workspaces")->property("currentIndex").toInt() == 0);
+    CHECK(find("workspaceStack")->property("currentIndex").toInt() == 0);
+    find("workspaces")->setProperty("currentIndex", 4);
+    CHECK(desk->workspace() == 4 && find("workspaceStack")->property("currentIndex").toInt() == 4);
+    CHECK(find("bottomPanel")->property("label").toString() == "Filmstrip");
+    desk->setWorkspace(3);
+    CHECK(find("workspaces")->property("currentIndex").toInt() == 3 && find("bottomPanel")->property("label").toString() == "Timeline");
+
+    // Ctrl+S and Ctrl+E without media: 1.0's warning, no dialog.
+    key(Qt::Key_S, Qt::ControlModifier);
+    CHECK(shown("warning") && warningText() == "Open media first" && !shown("saveDialog"));
+    answer("warning", "accept");
+    CHECK(!shown("warning"));
+    key(Qt::Key_E, Qt::ControlModifier);
+    CHECK(shown("warning") && warningText() == "Open media first" && desk->workspace() == 3);
+    answer("warning", "accept");
+
+    // Ctrl+O: the open dialog.
+    key(Qt::Key_O, Qt::ControlModifier);
+    CHECK(shown("openDialog"));
+    answer("openDialog", "reject");
+    CHECK(!shown("openDialog"));
+
+    // Drop a file on the canvas: it opens.
+    {
+        auto* canvas = qobject_cast<QQuickItem*>(find("canvas"));
+        const QPoint at = canvas->mapToScene(QPointF(canvas->width() / 2, canvas->height() / 2)).toPoint();
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(chart)});
+        QDragEnterEvent enter(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &enter);
+        QDragMoveEvent move(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &move);
+        QDropEvent drop(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &drop);
+        settle();
+    }
+    CHECK(desk->hasMedia() && QFileInfo(desk->mediaPath()) == QFileInfo(chart));
+    CHECK(find("projectName")->property("text").toString() == "Test_chart.png");
+    CHECK(find("resolution")->property("text").toString() == QString::fromUtf8("1600 × 1100"));
+    CHECK(find("playbackRate")->property("text").toString() == "Still");
+
+    // B toggles the original; Split is the other compare mode.
+    key(Qt::Key_B);
+    CHECK(desk->compare() == 1 && find("compare")->property("checked").toBool());
+    key(Qt::Key_B);
+    CHECK(desk->compare() == 0 && !find("compare")->property("checked").toBool());
+    answer("split", "click");
+    CHECK(desk->compare() == 2 && find("split")->property("checked").toBool() && !find("compare")->property("checked").toBool());
+    key(Qt::Key_B);
+    CHECK(desk->compare() == 1 && !find("split")->property("checked").toBool());
+    key(Qt::Key_B);
+
+    // Undo/redo (Ctrl+Z, Ctrl+Shift+Z), one step per edit; a new edit clears redo.
+    const int grain = desk->value("Grain");
+    desk->setValue("Grain", grain + 7);
+    desk->setValue("Nope", 3);  // not a control: ignored
+    CHECK(find("undo")->property("enabled").toBool() && !find("redo")->property("enabled").toBool());
+    key(Qt::Key_Z, Qt::ControlModifier);
+    CHECK(desk->value("Grain") == grain && desk->canRedo() && !desk->canUndo());
+    key(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+    CHECK(desk->value("Grain") == grain + 7 && !desk->canRedo() && desk->canUndo());
+
+    // Tab collapses both sidebars, and brings them back.
+    CHECK(shown("leftSidebar") && shown("workspaceStack"));
+    key(Qt::Key_Tab);
+    CHECK(window->property("collapsed").toBool() && !shown("leftSidebar") && !shown("workspaceStack"));
+    key(Qt::Key_Tab);
+    CHECK(!window->property("collapsed").toBool() && shown("leftSidebar"));
+    // In a text field Tab moves focus instead, and B types rather than toggling compare.
+    {
+        QQmlComponent c(&engine);
+        c.setData("import QtQuick; import QtQuick.Controls.Basic; Column { TextField { objectName: 'a' } TextField { objectName: 'b' } }", {});
+        auto* fields = qobject_cast<QQuickItem*>(c.create());
+        CHECK(fields);
+        fields->setParentItem(window->contentItem());
+        auto* a = fields->findChild<QQuickItem*>("a");
+        a->forceActiveFocus();
+        settle();
+        CHECK(a->hasActiveFocus());
+        key(Qt::Key_B);
+        CHECK(desk->compare() == 0 && a->property("text").toString() == "b");
+        key(Qt::Key_Tab);
+        CHECK(!window->property("collapsed").toBool() && !a->hasActiveFocus());
+        CHECK(fields->findChild<QQuickItem*>("b")->hasActiveFocus());
+        delete fields;
+        settle();
+    }
+
+    // Ctrl+E with media: Deliver and the export request.
+    int exports = 0;
+    QObject::connect(desk, &Desk::exportRequested, [&] { ++exports; });
+    key(Qt::Key_E, Qt::ControlModifier);
+    CHECK(exports == 1 && desk->workspace() == 5 && !shown("warning"));
+
+    // Ctrl+S opens the save dialog; saving adds .lumen and names the project.
+    key(Qt::Key_S, Qt::ControlModifier);
+    CHECK(shown("saveDialog"));
+    answer("saveDialog", "reject");
+    QFile::link(chart, tmp.filePath("link.lumen"));  // an edit path that resolves to the media itself
+    desk->save(QUrl::fromLocalFile(tmp.filePath("link.lumen")));
+    CHECK(shown("warning") && warningText() == "Choose a separate edit file");
+    answer("warning", "accept");
+    const QString edit = tmp.filePath("edit.lumen");
+    desk->save(QUrl::fromLocalFile(tmp.filePath("edit")));
+    CHECK(QFileInfo::exists(edit) && QFileInfo(desk->projectPath()) == QFileInfo(edit));
+    CHECK(find("projectName")->property("text").toString() == "edit");
+    CHECK(find("status")->property("text").toString() == "Saved edit  /  edit.lumen");
+
+    // Reopen: the saved grade comes back, history starts empty.
+    desk->setValue("Grain", grain + 9);
+    desk->open(QUrl::fromLocalFile(edit));
+    CHECK(desk->value("Grain") == grain + 7 && !desk->canUndo() && !shown("warning"));
+
+    // An edit whose media is missing: prompt, locate, fingerprint mismatch, use anyway.
+    const QString moved = tmp.filePath("moved.lumen");
+    write(moved, R"({"version": 5, "stock_id": "", "settings": {"Grain": 12}, "range": [0, 0],
+        "media": {"relative": "gone.png", "absolute": "/nonexistent/gone.png", "size": 1, "sha256": "00"}})");
+    desk->open(QUrl::fromLocalFile(moved));
+    CHECK(shown("relinkPrompt") && find("relinkPrompt")->property("text").toString().contains("/nonexistent/gone.png"));
+    answer("relinkPrompt", "accept");
+    CHECK(shown("locateDialog") && find("locateDialog")->property("title").toString() == "Locate gone.png");
+    // The dialog's choice cannot be set from outside; pick the file as its onAccepted would.
+    desk->relink(QUrl::fromLocalFile(chart));
+    CHECK(shown("mismatchPrompt"));
+    answer("mismatchPrompt", "accept");
+    answer("locateDialog", "reject");  // closing it afterwards cancels nothing
+    CHECK(desk->value("Grain") == 12 && QFileInfo(desk->projectPath()) == QFileInfo(moved));
+    // Declining the prompt leaves the desk as it was.
+    desk->open(QUrl::fromLocalFile(edit));
+    desk->open(QUrl::fromLocalFile(moved));
+    answer("relinkPrompt", "reject");
+    CHECK(desk->value("Grain") == grain + 7 && QFileInfo(desk->projectPath()) == QFileInfo(edit));
+
+    // A bad edit file: 1.0's message.
+    write(tmp.filePath("bad.lumen"), R"({"version": 9})");
+    desk->open(QUrl::fromLocalFile(tmp.filePath("bad.lumen")));
+    CHECK(shown("warning") && warningText() == "Unsupported project version");
+    answer("warning", "accept");
+
+    // Recovery on launch: the prompt restores the snapshot and its project path.
+    QDir().mkpath(tmp.filePath("recovery"));
+    const QString snap = tmp.filePath("recovery/01700000000000000001.lumen");
+    write(snap, R"({"version": 5, "stock_id": "", "settings": {"Grain": 21}, "range": [0, 0], "keyframes": {},
+        "media": {"relative": null, "absolute": ")" + chart.toStdString() + R"("}, "project": "/edits/original.lumen"})");
+    desk->start({});
+    CHECK(desk->recoveryPending() && shown("recoveryPrompt"));
+    answer("recoveryPrompt", "accept");
+    CHECK(!desk->recoveryPending() && desk->value("Grain") == 21 && desk->projectPath() == "/edits/original.lumen");
+    CHECK(QFileInfo::exists(tmp.filePath("recovery/handled")));
+    desk->start({});
+    CHECK(!desk->recoveryPending());  // handled: not offered again
+
+    // A restore that fails (media gone, locate declined) keeps the snapshot aside and says where.
+    const QString lost = tmp.filePath("recovery/01700000000000000002.lumen");
+    write(lost, R"({"version": 5, "stock_id": "", "settings": {}, "range": [0, 0], "keyframes": {},
+        "media": {"relative": null, "absolute": "/nonexistent/gone.png"}})");
+    desk->start(edit);  // the command-line file waits for the answer
+    CHECK(shown("recoveryPrompt"));
+    answer("recoveryPrompt", "accept");
+    answer("relinkPrompt", "reject");
+    CHECK(QFileInfo::exists(tmp.filePath("recovery/kept-01700000000000000002.lumen")) && !QFileInfo::exists(lost));
+    CHECK(shown("warning") && warningText().contains("kept-01700000000000000002.lumen"));
+    answer("warning", "accept");
+    // Declined: the command-line file opens instead.
+    write(tmp.filePath("recovery/01700000000000000003.lumen"), "{}");
+    desk->open(QUrl::fromLocalFile(moved));
+    answer("relinkPrompt", "reject");
+    desk->start(edit);
+    answer("recoveryPrompt", "reject");
+    CHECK(QFileInfo(desk->projectPath()) == QFileInfo(edit));
+
+    // Test chart (File menu): the Gold demo grade, one undo step.
+    desk->demo();
+    CHECK(desk->value("Physical") == 1 && desk->value("Seed") == 42 && desk->value("Stock") > 0 && desk->canUndo());
+    CHECK(find("renderer")->property("text").toString().size() > 0);
+
+    // Histogram toggle in the status area.
+    CHECK(window->property("histogram").toBool());
+    answer("histogram", "click");
+    CHECK(!window->property("histogram").toBool());
+    std::puts("PASS shell");
+}

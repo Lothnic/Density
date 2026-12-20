@@ -1,6 +1,8 @@
 #include "app.h"
 #include <algorithm>
 #include <cmath>
+#include <QQmlContext>
+#include "desk.h"
 #include "lut.h"
 
 Image fromQImage(const QImage& q) {
@@ -52,4 +54,9 @@ QImage GraphImageProvider::requestImage(const QString& id, QSize* size, const QS
     return out;
 }
 
-void setupEngine(QQmlEngine& engine) { engine.addImageProvider("graph", new GraphImageProvider); }
+Desk* setupEngine(QQmlEngine& engine) {
+    engine.addImageProvider("graph", new GraphImageProvider);
+    auto* desk = new Desk(&engine);
+    engine.rootContext()->setContextProperty("desk", desk);
+    return desk;
+}

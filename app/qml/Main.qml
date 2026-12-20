@@ -1,10 +1,13 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import Lumen
 
-// Shell: top bar (workspaces, project, undo/redo, compare), left sidebar, central canvas, right
-// sidebar, bottom panel and status area. Workspace contents are placeholders the lanes fill in.
+// Shell (1.0 shell.py and main.Desk's chrome): top bar (workspaces, project, file actions, undo/redo,
+// compare), collapsible sidebars (Tab), central canvas, bottom panel, status area, 1.0's keyboard
+// shortcuts, open by dialog or drop, and the project prompts. State and actions live in `desk`.
+// Workspace contents are placeholders the lanes fill in.
 ApplicationWindow {
     id: window
     width: 1280
@@ -14,7 +17,19 @@ ApplicationWindow {
     color: Theme.window
 
     readonly property var workspaces: ["Library", "Develop", "Film Lab", "Motion", "Microscope", "Deliver"]
-    property string projectName: "Untitled"
+    property bool collapsed: false   // Tab hides both sidebars (shell.toggle)
+    property bool histogram: true    // status area toggle, read by the scopes
+    readonly property string rawFilter: "Camera RAW (*.dng *.cr2 *.cr3 *.nef *.arw *.raf *.orf *.rw2)"
+
+    function chooseMedia() { openDialog.open() }
+    function chooseEdit() { editDialog.open() }
+    function saveEdit() { if (desk.requireMedia()) saveDialog.open() }
+    // shell.toggle: text fields keep Tab for focus traversal; elsewhere Tab collapses the sidebars.
+    function toggleSidebars() {
+        const item = window.activeFocusItem
+        if (item instanceof TextInput || item instanceof TextEdit) item.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+        else collapsed = !collapsed
+    }
 
     component Placeholder: Rectangle {
         property string label
@@ -24,6 +39,7 @@ ApplicationWindow {
 
     component ShellButton: Button {
         id: control
+        focusPolicy: Qt.NoFocus
         contentItem: Label {
             text: control.text
             color: control.enabled ? Theme.text : Theme.muted
@@ -35,7 +51,104 @@ ApplicationWindow {
             implicitHeight: 32
             radius: 5
             color: control.checked || control.hovered ? Theme.border : Theme.raised
-            border.color: control.visualFocus ? Theme.accent : Theme.border
+            border.color: control.checked ? Theme.accent : Theme.border
+        }
+    }
+
+    component StatusLabel: Label { color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12 }
+
+    component Prompt: Dialog {
+        property alias text: message.text
+        objectName: "prompt"
+        title: "Lumen Desk"
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        standardButtons: Dialog.Yes | Dialog.No
+        implicitWidth: Math.max(360, implicitContentWidth + leftPadding + rightPadding)  // Basic's single-button footer loops
+        Label { id: message; color: Theme.text }
+    }
+
+    // 1.0 shortcuts (main.Desk buttons and shell). Space, arrows and Shift+I/O belong to the transport.
+    Shortcut { objectName: "keyOpen"; sequence: "Ctrl+O"; onActivated: window.chooseMedia() }
+    Shortcut { objectName: "keySave"; sequence: "Ctrl+S"; onActivated: window.saveEdit() }
+    Shortcut { objectName: "keyExport"; sequence: "Ctrl+E"; onActivated: desk.requestExport() }
+    Shortcut { objectName: "keyUndo"; sequence: "Ctrl+Z"; onActivated: desk.undo() }
+    Shortcut { objectName: "keyRedo"; sequence: "Ctrl+Shift+Z"; onActivated: desk.redo() }
+    Shortcut { objectName: "keyCompare"; sequence: "B"; onActivated: desk.compare = desk.compare === 1 ? 0 : 1 }
+    Shortcut { objectName: "keyLibrary"; sequence: "Ctrl+L"; onActivated: desk.workspace = 0 }
+    Shortcut { objectName: "keySidebars"; sequence: "Tab"; onActivated: window.toggleSidebars() }
+
+    FileDialog {
+        id: openDialog
+        objectName: "openDialog"
+        title: "Open a photo or video"
+        nameFilters: ["Media (*)", window.rawFilter]
+        onAccepted: desk.open(selectedFile)
+    }
+    FileDialog {
+        id: editDialog
+        objectName: "editDialog"
+        title: "Open edit"
+        nameFilters: ["Lumen edit (*.lumen)"]
+        onAccepted: desk.open(selectedFile)
+    }
+    FileDialog {
+        id: saveDialog
+        objectName: "saveDialog"
+        title: "Save edit"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Lumen edit (*.lumen)"]
+        onAccepted: desk.save(selectedFile)
+    }
+    FileDialog {
+        id: locateDialog
+        objectName: "locateDialog"
+        property string missing
+        title: "Locate " + missing.split(/[\\/]/).pop()
+        onAccepted: desk.relink(selectedFile)
+        onRejected: desk.cancelRelink()
+    }
+
+    Prompt {
+        id: warning
+        objectName: "warning"
+        standardButtons: Dialog.Ok
+    }
+    Prompt {
+        id: relinkPrompt
+        objectName: "relinkPrompt"
+        onAccepted: locateDialog.open()
+        onRejected: desk.cancelRelink()
+    }
+    Prompt {
+        id: mismatchPrompt
+        objectName: "mismatchPrompt"
+        property url candidate
+        text: "This file differs from the original media. Use it anyway?"
+        onAccepted: desk.relink(candidate, true)
+        onRejected: desk.cancelRelink()
+    }
+    Prompt {
+        id: recoveryPrompt
+        objectName: "recoveryPrompt"
+        text: "Restore the unsaved edit from your last session?"
+        closePolicy: Popup.NoAutoClose
+        onAccepted: desk.recover(true)
+        onRejected: desk.recover(false)
+    }
+
+    Connections {
+        target: desk
+        function onWarning(message) { warning.text = message; warning.open() }
+        function onRelinkNeeded(missing) {
+            locateDialog.missing = missing
+            relinkPrompt.text = "Media is missing:\n" + missing + "\n\nLocate it?"
+            relinkPrompt.open()
+        }
+        function onConfirmMismatch(candidate) { mismatchPrompt.candidate = candidate; mismatchPrompt.open() }
+        function onChanged() {
+            if (tabs.currentIndex !== desk.workspace) tabs.currentIndex = desk.workspace
+            if (desk.recoveryPending && !recoveryPrompt.visible) recoveryPrompt.open()
         }
     }
 
@@ -51,7 +164,8 @@ ApplicationWindow {
             TabBar {
                 id: tabs
                 objectName: "workspaces"
-                currentIndex: 2  // Film Lab, 1.0's startup view
+                currentIndex: desk.workspace
+                onCurrentIndexChanged: desk.workspace = currentIndex
                 background: null
                 Repeater {
                     model: window.workspaces
@@ -59,6 +173,7 @@ ApplicationWindow {
                         required property string modelData
                         text: modelData
                         width: implicitWidth
+                        focusPolicy: Qt.NoFocus
                         contentItem: Label {
                             text: parent.text
                             color: parent.checked ? Theme.text : Theme.muted
@@ -75,10 +190,44 @@ ApplicationWindow {
                     }
                 }
             }
-            Label { text: window.projectName; color: Theme.muted; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
-            ShellButton { text: "Undo"; enabled: false }
-            ShellButton { text: "Redo"; enabled: false }
-            ShellButton { id: compare; objectName: "compare"; text: "Compare"; checkable: true }
+            Label {
+                objectName: "projectName"
+                text: desk.projectName
+                color: Theme.muted
+                elide: Text.ElideMiddle
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+            }
+            ShellButton {
+                text: "File"
+                onClicked: fileMenu.open()
+                Menu {
+                    id: fileMenu
+                    objectName: "fileMenu"
+                    y: parent.height
+                    MenuItem { text: "Open media…    Ctrl+O"; onTriggered: window.chooseMedia() }
+                    MenuItem { text: "Open edit…"; onTriggered: window.chooseEdit() }
+                    MenuItem { text: "Test chart"; onTriggered: desk.demo() }
+                    MenuItem { text: "Save edit…    Ctrl+S"; onTriggered: window.saveEdit() }
+                    MenuItem { text: "Export…    Ctrl+E"; onTriggered: desk.requestExport() }
+                }
+            }
+            ShellButton { objectName: "undo"; text: "Undo"; enabled: desk.canUndo; onClicked: desk.undo() }
+            ShellButton { objectName: "redo"; text: "Redo"; enabled: desk.canRedo; onClicked: desk.redo() }
+            ShellButton {
+                objectName: "compare"
+                text: "Original"
+                checkable: true
+                checked: desk.compare === 1
+                onClicked: desk.compare = checked ? 1 : 0
+            }
+            ShellButton {
+                objectName: "split"
+                text: "Split"
+                checkable: true
+                checked: desk.compare === 2
+                onClicked: desk.compare = checked ? 2 : 0
+            }
         }
     }
 
@@ -89,8 +238,14 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
-            Placeholder { label: "Media · Collections · Stocks · Recipes"; Layout.preferredWidth: Theme.sidebar; Layout.fillHeight: true }
-            Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
+            Placeholder {
+                objectName: "leftSidebar"
+                visible: !window.collapsed
+                label: "Media · Collections · Stocks · Recipes"
+                Layout.preferredWidth: Theme.sidebar
+                Layout.fillHeight: true
+            }
+            Rectangle { visible: !window.collapsed; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -108,13 +263,26 @@ ApplicationWindow {
                         fillMode: Image.PreserveAspectFit
                         source: "image://graph/chart"
                     }
+                    // main.Desk.dropEvent: the first dropped file opens (media or .lumen edit).
+                    DropArea {
+                        objectName: "drop"
+                        anchors.fill: parent
+                        onEntered: drag => drag.accepted = drag.hasUrls
+                        onDropped: drop => { if (drop.hasUrls) { desk.open(drop.urls[0]); drop.accept() } }
+                    }
                 }
-                Placeholder { label: "Filmstrip · Timeline"; Layout.fillWidth: true; Layout.preferredHeight: 96 }
+                Placeholder {
+                    objectName: "bottomPanel"
+                    label: desk.workspace === 3 ? "Timeline" : "Filmstrip"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 96
+                }
             }
-            Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
+            Rectangle { visible: !window.collapsed; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
             StackLayout {
                 objectName: "workspaceStack"
-                currentIndex: tabs.currentIndex
+                visible: !window.collapsed
+                currentIndex: desk.workspace
                 Layout.preferredWidth: Theme.adjustments
                 Layout.fillWidth: false
                 Layout.fillHeight: true
@@ -134,16 +302,27 @@ ApplicationWindow {
             anchors.leftMargin: 16
             anchors.rightMargin: 16
             spacing: 20
-            Label { text: "Histogram"; color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12 }
+            StatusLabel { objectName: "status"; text: desk.status }
             Item { Layout.fillWidth: true }
-            Label { text: "sRGB  →  sRGB"; color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12 }
-            Label {
-                objectName: "resolution"
-                text: canvas.status === Image.Ready ? canvas.implicitWidth + " × " + canvas.implicitHeight : "—"
-                color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12
+            Button {
+                id: histogramButton
+                objectName: "histogram"
+                text: "Histogram"
+                checkable: true
+                checked: window.histogram
+                focusPolicy: Qt.NoFocus
+                onCheckedChanged: window.histogram = checked
+                contentItem: StatusLabel { text: histogramButton.text; color: histogramButton.checked ? Theme.accent : Theme.muted }
+                background: null
             }
-            Label { text: "Still"; color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12 }
-            Label { text: "CPU"; color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12 }
+            StatusLabel { objectName: "colourSpace"; text: desk.colourSpace }
+            StatusLabel {
+                objectName: "resolution"
+                text: desk.hasMedia ? desk.resolution
+                                    : canvas.status === Image.Ready ? canvas.implicitWidth + " × " + canvas.implicitHeight : "—"
+            }
+            StatusLabel { objectName: "playbackRate"; text: desk.playbackRate }
+            StatusLabel { objectName: "renderer"; text: desk.renderer }
         }
     }
 }
