@@ -157,3 +157,43 @@ except their owner: `resample.cpp` (optics), `pil.cpp` (texture), `numpyrng.h` a
 | grain-colour | GrainStage (classic grain), InputSpaceStage (colour.to_working, OCIO/LittleCMS) | core/grain.cpp, core/colour.cpp, core/grain.comp, core/colour.comp, tests/test_gpu_grain.cpp | `grainCell` is the `scramble` hash plus Box-Muller: port it exactly and use `sampled()`. Bake the input transform into a 3D table on the host (OCIO CPU processor over a lattice). Keep the 8-bit rounding. If a space misses one level, keep that space on the CPU. |
 | texture | DustStage, ScratchStage, WeaveStage, FrameStage | core/temporal.cpp, core/frames.cpp, core/pil.cpp, core/texture.comp, tests/test_gpu_texture.cpp | These stages work on 8-bit planes (`pil::fromImage` quantising). Specks, scratches and frame drawing use Pillow primitives and the `rnd::` hash. Weave is a Pillow affine resample. Port what reproduces exactly; Pillow ellipse/line rasterisation may stay on the CPU, and the reason goes here. |
 | renderers | GoldStage (Renderer 1, gold physics), TubeStage (Renderer 2) | core/film/gold.cpp, core/tube.cpp, core/gold.comp, core/tube.comp, tests/test_gpu_renderers.cpp | Alternative renderers, off by default. Gold's film model uses doubles in places; `shaderFloat64` is enabled only on crystal-capable devices, so prefer float within bounds. Graph::run stops after the tube read; export and playback carry `Tube` charge outside the graph (state stays host-side). |
+
+## Texture lane: dust, scratches, weave, frames
+
+`core/texture.comp`, `tests/test_gpu_texture.cpp` (ctest `gpu_texture`). The stages share their host
+code with `apply()`: `specks`, `scratches`, `offsets` and `temporal::gateTransform` in core/temporal.cpp.
+
+- **Dust**: mode 0 quantises the frame to 8-bit levels in place (`pil::fromImage`, then `/255` as
+  `pil::toImage`, correctly rounded). The speck shapes are Pillow's integer ellipse rasteriser: the host
+  draws each speck with `pil::ellipse` into a small mask (a few pixels at 1080p) and uploads the covered
+  pixels with their level, later specks over earlier ones. Mode 1 writes them, one invocation each.
+- **Scratches**: the host makes the scratch list (column, alpha, target) with the CPU's `rnd::` draws;
+  mode 2 applies them per pixel in the CPU's order and rounds as the CPU does.
+- **Weave**: Pillow's bilinear affine. The gate transform has no shear, so the host precomputes per
+  column and per row the cell, the fraction and the inside test in double, exactly as `pil::affine`.
+  `pil::affine` interpolates in double and truncates; mode 3 does it in float-float (hi + lo floats,
+  about 48 bits), since plain float put single pixels one level off. Writes binding 1 and swaps.
+- **Frames: kept on the CPU.** `FrameStage` is a chain of Pillow operations on whole planes:
+  rounded rectangles, gate roughness, several box-approximated Gaussian blurs, an `ImageOps.fit` Lanczos
+  resize, the paper noise, bicubic/bilinear/Lanczos resizes for Instant, and line drawing. Each would
+  need its own exact port of libImaging's integer box blur and resampler; it runs once per frame on
+  the final image, after every other stage, so the cost is one download and the CPU time. Its `gpu()`
+  stays idle-only.
+
+Parity, CPU vs Vulkan (RTX 4060 and llvmpipe), 8-bit levels: every case max 0, mean 0, p99.9 0. Cases:
+dust (dust_stat sidecar, Film fps with Dust life, per-frame, region), scratches (scratches_stat, Film fps
+with drift, per-frame, region), weave (weave and weave_plain sidecars, Film fps with weave + jitter +
+breathing, per-frame jitter, region); 1023x767 and 1920x1080. A Vulkan graph (film grain + texture)
+against the CPU graph: max 1, mean 0.00002, p99.9 0 (the film stage's sampled bound).
+
+1080p, ms (median of 15, load average 4-11 while other lanes built):
+
+| Stage | CPU | Vulkan (alone, with transfers) |
+|---|---|---|
+| dust (Dust 100) | 35.2 | 12.5 |
+| scratches (Scratches 100) | 36.1 | 12.6 |
+| weave (Weave 100, Jitter 60, Breathing 80) | 76.6 | 12.6 |
+| all three on one resident frame | 110.9 | 15.4 |
+
+Graph::run, 1080p grain + halation + those three: Vulkan 35-42 ms on this branch against 112-324 ms on
+the foundation commit (texture stages on the CPU after a download).
