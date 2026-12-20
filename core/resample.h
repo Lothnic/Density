@@ -26,3 +26,18 @@ Image labBlur(const Image& in, double sigma);
 // lab.linear / lab.display (sRGB transfer, input clipped to [0,1]), float32.
 float linear(float v);
 float display(float v);
+
+// The CPU passes' numbers, for the GPU passes (core/optics.comp).
+// Pillow resize in -> out: ksize, (xmin, count) per output, then ksize weights per output: BICUBIC as the
+// 22-bit fixed-point integers, BILINEAR as float. in == out gives the identity (Pillow skips that pass).
+std::vector<float> resizeTable(int in, int out, bool bicubic);
+// gaussianBlur's three box passes: integer radius r and weights; r < 0 when gaussianBlur copies.
+struct Box {
+    int r;
+    uint32_t ww, fw;
+};
+Box gaussianBox(float radius);
+// gaussianFilter's kernel, 2r+1 taps.
+std::vector<double> gaussKernel(double sigma);
+// labBlur's scale s and downscaled size; s <= 1 blurs at full size.
+double labBlurSize(double sigma, int w, int h, int& sw, int& sh);

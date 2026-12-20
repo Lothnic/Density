@@ -1,0 +1,167 @@
+#version 450
+// OpticsStage on the device (core/optics.cpp OpticsStage::gpu): vintage lens, mist filters, straylight,
+// bloom, vignette, acutance. Same operations, in the same order, as the CPU loops; resize weights, Gaussian
+// kernels and box weights come from resample.cpp's own code as tables.
+// Binding 1 is scratch: float RGB planes (labBlur) or 8-bit RGB packed into one exact float per pixel
+// (bloom's Pillow chain, integer arithmetic as Pillow).
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0,std430) buffer Frame { float rgb[]; };
+layout(binding=1,std430) buffer Other { float o[]; };
+layout(binding=2,std430) buffer Luma { float luma[]; };
+layout(binding=3,std430) readonly buffer Tables { float t[]; };
+layout(push_constant) uniform Push {
+    int mode, w, h, iw, ih, ow, oh, src, dst, flags, r, t0, t1, t2, t3;
+    uint ww, fw;
+    float a, b, c, d, e, f, g, k;
+} p;
+// Modes. labBlur: 0 bilinear downscale of the frame (10: of the mist source), 1 Gaussian down columns,
+// 2 Gaussian along rows, 3 mix (lens or acutance), 11 mist mix. Bloom: 4 bicubic downscale of the
+// weighted source along rows, 5 along columns, 6 box pass, 7 bicubic upscale and add. 8 straylight,
+// 9 vignette.
+const int FROM_FRAME=1, ROWS=2, LENS=4, COLUMNS=8, LEAK=16, BURN=32, MASK=64, COLOURED=128;
+
+float clip01(float v){ return clamp(v,0.,1.); }
+float linear(float v){ v=clip01(v); return v<=.04045 ? v/12.92 : pow((v+.055)/1.055,2.4); }
+float display(float v){ v=clip01(v); return v<=.0031308 ? v*12.92 : 1.055*pow(v,1./2.4)-.055; }
+float div(float a,float b){ float q=a/b; return q+fma(-q,b,a)/b; }  // correctly rounded
+float lum(vec3 c){ return c.r*.2126+c.g*.7152+c.b*.0722; }
+vec3 lin(vec3 c){ return vec3(linear(c.r),linear(c.g),linear(c.b)); }
+// lab.diffuse's source from the linear frame.
+vec3 mist(vec3 l){ float w=(p.flags&MASK)!=0 ? sqrt(lum(l)) : 1.; return l*w*(1.+2.*pow(l,vec3(6.))); }
+
+// resizeTable at T for `outs` outputs: ksize, (xmin, count) per output, weights.
+int kbase(int T,int outs,int i){ return T+1+2*outs+i*int(t[T]); }
+ivec2 bounds(int T,int i){ return ivec2(t[T+1+2*i],t[T+2+2*i]); }
+
+uvec3 getP(int i){ uint v=uint(o[i]); return uvec3(v&255u,(v>>8)&255u,v>>16); }
+void putP(int i,uvec3 c){ o[i]=float(c.r|(c.g<<8)|(c.b<<16)); }
+ivec3 clip8(ivec3 ss){ return clamp(ss>>22,0,255); }
+
+vec3 frame(int i){ return vec3(rgb[3*i],rgb[3*i+1],rgb[3*i+2]); }
+void put(int i,vec3 c){ rgb[3*i]=c.r; rgb[3*i+1]=c.g; rgb[3*i+2]=c.b; }
+vec3 plane(int base,int i){ return vec3(o[base+3*i],o[base+3*i+1],o[base+3*i+2]); }
+vec3 at(int x,int y){ return (p.flags&FROM_FRAME)!=0 ? frame(y*p.iw+x) : plane(p.src,y*p.iw+x); }
+
+// gaussianFilter's correlate1d, mode 'nearest', kernel at t2.
+vec3 gauss(int x,int y,bool rows){
+    vec3 acc=at(x,y)*t[p.t2+p.r];
+    for(int j=1;j<=p.r;++j){
+        vec3 lo=rows ? at(clamp(x-j,0,p.iw-1),y) : at(x,clamp(y-j,0,p.ih-1));
+        vec3 hi=rows ? at(clamp(x+j,0,p.iw-1),y) : at(x,clamp(y+j,0,p.ih-1));
+        acc+=(lo+hi)*t[p.t2+p.r+j];
+    }
+    return acc;
+}
+
+// Bilinear upscale of the iw-wide float plane at src to the frame, horizontal pass first (Pillow mode F).
+vec3 up(int src,int iw,int T0,int T1,int x,int y){
+    ivec2 bx=bounds(T0,x),by=bounds(T1,y);
+    vec3 b=vec3(0.);
+    for(int j=0;j<by.y;++j){
+        vec3 row=vec3(0.);
+        for(int q=0;q<bx.y;++q) row+=plane(src,(by.x+j)*iw+bx.x+q)*t[kbase(T0,p.w,x)+q];
+        b+=row*t[kbase(T1,p.h,y)+j];
+    }
+    return b;
+}
+
+// bloom's source: toBytes(x * clip((y - .64) / .36)).
+uvec3 source(int i){
+    precise float m=clip01(div(luma[i]-.64,.36));
+    precise vec3 v=frame(i)*m*255.+.5;
+    return uvec3(clamp(v,0.,255.));
+}
+
+void main(){
+    int x=int(gl_GlobalInvocationID.x),y=int(gl_GlobalInvocationID.y);
+    if(x>=p.ow || y>=p.oh) return;
+    int i=y*p.ow+x;
+    if(p.mode==0 || p.mode==10){  // horizontal then vertical bilinear pass, each rounded to float as Pillow mode F
+        ivec2 bx=bounds(p.t0,x),by=bounds(p.t1,y);
+        vec3 acc=vec3(0.);
+        for(int j=0;j<by.y;++j){
+            vec3 row=vec3(0.);
+            for(int q=0;q<bx.y;++q){
+                vec3 v=frame((by.x+j)*p.w+bx.x+q);
+                row+=(p.mode==10 ? mist(lin(v)) : v)*t[kbase(p.t0,p.ow,x)+q];
+            }
+            acc+=row*t[kbase(p.t1,p.oh,y)+j];
+        }
+        o[p.dst+3*i]=acc.r; o[p.dst+3*i+1]=acc.g; o[p.dst+3*i+2]=acc.b;
+    } else if(p.mode==1 || p.mode==2){
+        vec3 v=gauss(x,y,p.mode==2);
+        o[p.dst+3*i]=v.r; o[p.dst+3*i+1]=v.g; o[p.dst+3*i+2]=v.b;
+    } else if(p.mode==3){
+        // full-size labBlur: the row pass, fused; downscaled: bilinear upscale of the blurred plane at src
+        vec3 b=(p.flags&ROWS)!=0 ? gauss(x,y,true) : up(p.src,p.iw,p.t0,p.t1,x,y);
+        vec3 c=frame(i);
+        if((p.flags&LENS)!=0){
+            float u=t[p.t3+x],v=t[p.t3+p.w+y];
+            c+=(b*.86-c)*(min(1.,v*v+u*u)*p.a*.01);
+        } else c+=p.a*(c-b);
+        put(i,c);
+    } else if(p.mode==4){  // frame (w x h) -> packed ow x h
+        ivec2 bx=bounds(p.t0,x);
+        ivec3 ss=ivec3(1<<21);
+        for(int q=0;q<bx.y;++q) ss+=ivec3(source(y*p.w+bx.x+q))*int(t[kbase(p.t0,p.ow,x)+q]);
+        putP(p.dst+i,uvec3(clip8(ss)));
+    } else if(p.mode==5){  // packed ow x ih -> ow x oh
+        ivec2 by=bounds(p.t0,y);
+        ivec3 ss=ivec3(1<<21);
+        for(int q=0;q<by.y;++q) ss+=ivec3(getP(p.src+(by.x+q)*p.ow+x))*int(t[kbase(p.t0,p.oh,y)+q]);
+        putP(p.dst+i,uvec3(clip8(ss)));
+    } else if(p.mode==6){  // Pillow box line, every edge clamped; along rows or columns
+        bool cols=(p.flags&COLUMNS)!=0;
+        int n=cols ? p.oh : p.ow,pos=cols ? y : x,stride=cols ? p.ow : 1,base=p.src+i-pos*stride;
+        uvec3 acc=uvec3(0u);
+        for(int q=-p.r;q<=p.r;++q) acc+=getP(base+clamp(pos+q,0,n-1)*stride);
+        uvec3 edge=getP(base+clamp(pos-p.r-1,0,n-1)*stride)+getP(base+clamp(pos+p.r+1,0,n-1)*stride);
+        putP(p.dst+i,(acc*p.ww+edge*p.fw+(1u<<23))>>24);
+    } else if(p.mode==7){  // packed iw x ih -> bicubic w x h (horizontal pass first), added to the frame
+        ivec2 bx=bounds(p.t0,x),by=bounds(p.t1,y);
+        ivec3 vs=ivec3(1<<21);
+        for(int j=0;j<by.y;++j){
+            ivec3 hs=ivec3(1<<21);
+            for(int q=0;q<bx.y;++q) hs+=ivec3(getP(p.src+(by.x+j)*p.iw+bx.x+q))*int(t[kbase(p.t0,p.ow,x)+q]);
+            vs+=clip8(hs)*int(t[kbase(p.t1,p.oh,y)+j]);
+        }
+        vec3 g=vec3(clip8(vs));
+        put(i,frame(i)+g/255.*p.a*.009);
+    } else if(p.mode==8){  // straylight: a, b at t0, t1; tints (leak, fringe, hot) at t2
+        float a=t[p.t0+x],b=t[p.t1+y];
+        vec3 c=lin(frame(i));
+        vec3 leakTint=vec3(t[p.t2],t[p.t2+1],t[p.t2+2]);
+        vec3 fringeTint=vec3(t[p.t2+3],t[p.t2+4],t[p.t2+5]),hotTint=vec3(t[p.t2+6],t[p.t2+7],t[p.t2+8]);
+        // a leak, b burn, c drift, d centre, e phase, f 1.7 phase, g spread, k reach
+        if((p.flags&LEAK)!=0){
+            float db=b-p.d;
+            float bow=.058*(db*db)+.012*sin(10.*b+p.e);
+            float across=db/(.48*p.g),off=(db+.14)/.36;
+            float d=(a+bow)/p.g,e=(d-.074)/.045;
+            float fog=exp(-max(0.,d)*9.-across*across),reflected=exp(-e*e-off*off);
+            c+=(fog+.34*reflected)*leakTint*(p.a*.008);
+        }
+        if((p.flags&BURN)!=0){
+            float v=b+p.c;
+            float edge=.022*sin(20.*a+p.e)+.009*cos(43.*a-p.f);
+            float u=(1.-a)*.72;
+            float d=sqrt(u*u+v*v)+edge,s=(d-.2*p.k)/(.055*p.k);
+            float fringe=exp(-max(s,0.)*.63),hot=1./(1.+exp(clamp(s,-50.,50.)));
+            c+=p.b*.01*(fringe*fringeTint+hot*hotTint);
+        }
+        put(i,vec3(display(c.r),display(c.g),display(c.b)));
+    } else if(p.mode==9){  // vignette: u, v at t3
+        float u=t[p.t3+x],v=t[p.t3+p.w+y];
+        put(i,frame(i)*(1.-pow(v*v+u*u,1.5)*.0029*p.a));
+    } else if(p.mode==11){  // mist: r parts (src, iw, t0, t1, amount, tinted) at t2, tint at t3, strength a
+        vec3 l=lin(frame(i)),tint=vec3(t[p.t3],t[p.t3+1],t[p.t3+2]),glow=vec3(0.);
+        for(int q=0;q<p.r;++q){
+            int D=p.t2+6*q;
+            vec3 b=up(int(t[D]),int(t[D+1]),int(t[D+2]),int(t[D+3]),x,y);
+            glow+=b*t[D+4]*(t[D+5]!=0. ? tint : vec3(1.));
+        }
+        if((p.flags&COLOURED)==0) glow*=tint;
+        vec3 c=l+p.a*(glow-mist(l));
+        put(i,vec3(display(c.r),display(c.g),display(c.b)));
+    }
+}

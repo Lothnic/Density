@@ -2,8 +2,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 #include "film.h"
+#include "gpu.h"
 #include "numpyrng.h"
 #include "resample.h"
 
@@ -212,8 +214,183 @@ bool idle(const Settings& s) {
 }
 }  // namespace
 
-// ponytail: no GPU path yet; an idle grade leaves the device-resident frame alone.
-bool OpticsStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const { return idle(s); }
+#ifdef WITH_VULKAN
+#include "optics_comp.h"
+#endif
+
+namespace {
+// optics.comp push constants and flags.
+struct OpticsPush {
+    int mode, w, h, iw, ih, ow, oh, src, dst, flags, r, t0, t1, t2, t3;
+    uint32_t ww, fw;
+    float a, b, c, d, e, f, g, k;
+};
+enum { FROM_FRAME = 1, ROWS = 2, LENS = 4, COLUMNS = 8, LEAK = 16, BURN = 32, MASK = 64, COLOURED = 128 };
+
+// The stage's passes, collected first: the stage takes the CPU when its planes do not fit binding 1.
+struct Queue {
+    int w, h, top = 0;  // floats of binding 1 the current effect uses
+    bool fits = true;
+    shared_ptr<vector<float>> t;  // the current effect's tables, shared by its passes
+    vector<pair<OpticsPush, shared_ptr<vector<float>>>> passes;
+    void effect() { t = make_shared<vector<float>>(), top = 0; }
+    int table(const vector<float>& v) {
+        t->insert(t->end(), v.begin(), v.end());
+        return int(t->size() - v.size());
+    }
+    int plane(size_t floats) {
+        const int at = top;
+        top += int(floats);
+        fits &= size_t(top) <= size_t(w) * h * 3;
+        return at;
+    }
+    void add(OpticsPush q, int mode, int ow, int oh) {
+        q.mode = mode, q.w = w, q.h = h, q.ow = ow, q.oh = oh;
+        passes.push_back({q, t});
+    }
+    void kernel(OpticsPush& q, double sigma) {
+        const vector<double> k = gaussKernel(sigma);
+        q.t2 = table(vector<float>(k.begin(), k.end())), q.r = int(k.size() / 2);
+    }
+    // labBlur at the downscaled size: frame (mode 0) or mist source (10) -> plane `a` (scratch `b`).
+    void downBlur(OpticsPush q, int mode, double sigma, double s, int sw, int sh, int a, int b) {
+        q.t0 = table(resizeTable(w, sw, false)), q.t1 = table(resizeTable(h, sh, false)), q.dst = a;
+        add(q, mode, sw, sh);
+        q.flags &= ~FROM_FRAME, q.iw = sw, q.ih = sh;
+        kernel(q, sigma / s);
+        q.src = a, q.dst = b;
+        add(q, 1, sw, sh);
+        q.src = b, q.dst = a;
+        add(q, 2, sw, sh);
+    }
+    // labBlur(frame, sigma) mixed into the frame by mode 3 (`q.flags` LENS or not, `q.a`).
+    void blurMix(OpticsPush q, double sigma) {
+        int sw, sh;
+        const double s = labBlurSize(sigma, w, h, sw, sh);
+        if (s <= 1) {
+            q.iw = w, q.ih = h, q.dst = plane(size_t(w) * h * 3);
+            kernel(q, sigma);
+            q.flags |= FROM_FRAME;
+            add(q, 1, w, h);
+            q.flags = (q.flags & ~FROM_FRAME) | ROWS, q.src = q.dst;
+        } else {
+            const int a = plane(size_t(sw) * sh * 3), b = plane(size_t(sw) * sh * 3);
+            downBlur(q, 0, sigma, s, sw, sh, a, b);
+            q.iw = sw, q.src = a, q.t0 = table(resizeTable(sw, w, false)), q.t1 = table(resizeTable(sh, h, false));
+        }
+        add(q, 3, w, h);
+    }
+};
+}  // namespace
+
+// ponytail: bloom reads the 1.0 `y` at binding 2, which ToneStage (always ahead of optics) writes; Renderer 1's
+// Python halation and mist parts blurred at full size (sigma <= 3) stay on the CPU (docs/gpu.md).
+bool OpticsStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const {
+    if (idle(s)) return true;
+    if (s.number("Renderer") == 1 && s.number("Halation")) return false;
+    const double lens = s.number("Vintage Lens"), vignette = s.number("Vignette"), acutance = s.number("Acutance");
+    const int w = g.width(), h = g.height(), W = f.fullWidth ? f.fullWidth : w, H = f.fullHeight ? f.fullHeight : h;
+    Queue Q{w, h};
+    vector<float> uv = linspace(-1, 1, W, f.x, w);
+    const vector<float> v = linspace(-1, 1, H, f.y, h);
+    uv.insert(uv.end(), v.begin(), v.end());
+    if (lens) {
+        Q.effect();
+        OpticsPush q{};
+        q.flags = LENS, q.a = float(lens), q.t3 = Q.table(uv);
+        Q.blurMix(q, max(1., max(w, h) / 750.));
+    }
+    if (const int filter = s.integer("Filter")) {
+        if (filter < 1 || filter > int(size(mists))) return false;
+        const Mist& m = mists[filter - 1];
+        Q.effect();
+        OpticsPush q{};
+        q.flags = m.mask ? MASK : 0;
+        const double warm = s.number("Filter warmth") / 20;
+        float tint[3] = {float(1 + .12 * warm), 1, float(1 - .18 * warm)};
+        const float ty = luma(tint);
+        for (float& c : tint) c /= ty;
+        q.t3 = Q.table({tint, tint + 3});
+        struct Part { double sigma, s; int sw, sh, plane; };
+        vector<Part> parts;
+        vector<float> desc;
+        int biggest = 0;
+        for (const auto& [r, amount, tinted] : m.parts) {
+            Part p{max(.4, max(w, h) * r)};
+            p.s = labBlurSize(p.sigma, w, h, p.sw, p.sh);
+            if (p.s <= 1) return false;
+            p.plane = Q.plane(size_t(p.sw) * p.sh * 3);
+            biggest = max(biggest, p.sw * p.sh * 3);
+            parts.push_back(p);
+            if (tinted) q.flags |= COLOURED;
+            const float d[] = {float(p.plane), float(p.sw), float(Q.table(resizeTable(p.sw, w, false))),
+                               float(Q.table(resizeTable(p.sh, h, false))), float(amount), float(tinted)};
+            desc.insert(desc.end(), d, d + 6);
+        }
+        const int scratch = Q.plane(size_t(biggest));
+        for (const Part& p : parts) Q.downBlur(q, 10, p.sigma, p.s, p.sw, p.sh, p.plane, scratch);
+        q.t2 = Q.table(desc), q.r = int(parts.size()), q.a = float(m.power * s.number("Strength") * .025);
+        Q.add(q, 11, w, h);
+    }
+    if (const double leak = s.number("Leak"), burn = s.number("Burn"); leak || burn) {
+        // straylight's NumPy draws, in its order, on the host.
+        NumpyRng rng(uint32_t(74811 + s.integer("Roll")));
+        vector<float> a = linspace(0, 1, W, f.x, w), b = linspace(0, 1, H, f.y, h);
+        if (rng.integers(2))
+            for (float& c : a) c = 1 - c;
+        if (rng.integers(2))
+            for (float& c : b) c = 1 - c;
+        const double phase = rng.uniform(0, 6.28), drift = .017 * sin(f.frame * .041 + phase);
+        Q.effect();
+        OpticsPush q{};
+        q.t0 = Q.table(a), q.t1 = Q.table(b), q.a = float(leak), q.b = float(burn), q.c = float(drift);
+        q.e = float(phase), q.f = float(1.7 * phase);
+        const double lt = s.number("Leak warmth") / 20, bt = s.number("Burn warmth") / 20;
+        q.t2 = Q.table({float(1 + .7 * lt), float(.32 + .04 * lt), float(.16 - .15 * lt), float(1 + .5 * bt), .12f,
+                        float(.05 - .04 * bt), .85f, .85f, float(.65 - .28 * bt)});
+        if (leak) q.flags |= LEAK, q.d = float(.3 + .36 * rng.random() + drift), q.g = float(s.number("Leak spread") / 20);
+        if (burn) q.flags |= BURN, q.k = float(s.number("Burn reach") / 20);
+        Q.add(q, 8, w, h);
+    }
+    if (const double amount = s.number("Bloom")) {  // bloom: Pillow 8-bit downscale, GaussianBlur, upscale
+        const double scale = max(1., max(w, h) / 800.);
+        const int sw = max(1, int(w / scale)), sh = max(1, int(h / scale));
+        Q.effect();
+        OpticsPush q{};
+        const int rows = Q.plane(size_t(sw) * h), a = Q.plane(size_t(sw) * sh), b = Q.plane(size_t(sw) * sh);
+        q.t0 = Q.table(resizeTable(w, sw, true)), q.dst = rows;
+        Q.add(q, 4, sw, h);
+        q.t0 = Q.table(resizeTable(h, sh, true)), q.src = rows, q.dst = a;
+        Q.add(q, 5, sw, sh);
+        const Box box = gaussianBox(float(max(.6, 15. * max(sw, sh) / 800)));
+        q.r = box.r, q.ww = box.ww, q.fw = box.fw;
+        for (int i = 0; box.r >= 0 && i < 6; ++i) {
+            q.flags = i < 3 ? 0 : COLUMNS, q.src = i % 2 ? b : a, q.dst = i % 2 ? a : b;
+            Q.add(q, 6, sw, sh);
+        }
+        q.iw = sw, q.src = a, q.a = float(amount);
+        q.t0 = Q.table(resizeTable(sw, w, true)), q.t1 = Q.table(resizeTable(sh, h, true));
+        Q.add(q, 7, w, h);
+    }
+    if (vignette) {
+        Q.effect();
+        OpticsPush q{};
+        q.t3 = Q.table(uv), q.a = float(vignette);
+        Q.add(q, 9, w, h);
+    }
+    if (acutance) {
+        Q.effect();
+        OpticsPush q{};
+        q.a = float(acutance * .02);
+        Q.blurMix(q, .9);
+    }
+    if (!Q.fits) return false;
+#ifdef WITH_VULKAN
+    for (const auto& [q, t] : Q.passes)
+        g.pass(optics_comp, sizeof optics_comp, q, uint32_t(q.ow + 15) / 16, uint32_t(q.oh + 15) / 16, *t);
+#endif
+    return true;
+}
 
 Image OpticsStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     const double lens = s.number("Vintage Lens"), vignette = s.number("Vignette"), acutance = s.number("Acutance");
