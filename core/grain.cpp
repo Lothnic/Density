@@ -6,6 +6,10 @@
 #include <stdexcept>
 #include <vector>
 #include "film.h"
+#include "gpu.h"
+#ifdef WITH_VULKAN
+#include "grain_comp.h"
+#endif
 
 static uint32_t scramble(uint32_t a) {  // MurmurHash3 finalizer, as pixel.inc
     a ^= a >> 16; a *= 0x85ebca6bu; a ^= a >> 13; a *= 0xc2b2ae35u; return a ^ (a >> 16);
@@ -19,6 +23,9 @@ float grainCell(uint32_t seed, int layer, int cx, int cy) {
     return float(std::sqrt(-2 * std::log(u1)) * std::cos(6.283185307179586 * u2));  // Box-Muller
 }
 
+// 1.0: NumPy generator seeded 3481 + frame + Seed.
+static uint32_t grainSeed(const Settings& s, const FrameInfo& f) { return f.seed + uint32_t(f.frame) + uint32_t(s.integer("Seed")); }
+
 // PIL BILINEAR upscale of a cells-wide grid to `size` pixels: source position (X+.5)*cells/size-.5,
 // clamped at the edges (PIL's renormalised triangle taps give the same).
 struct Tap { int a, b; float w; };
@@ -30,9 +37,15 @@ static Tap tap(int X, int cells, int size) {
     return {a, a + 1, float(t - a)};
 }
 
-Image classicGrain(Image in, const Settings& s, const FrameInfo& f, const GrainCells& cells) {
-    if (s.number("Renderer") || !s.number("Grain") || s.number("Physical")) return in;
-    const int W = f.fullWidth ? f.fullWidth : in.width, H = f.fullHeight ? f.fullHeight : in.height;
+// Everything classicGrain derives from the grade and the frame before touching pixels; the Vulkan path
+// (GrainStage::gpu) uses the same plan.
+struct GrainPlan {
+    std::vector<Tap> tx, ty;
+    float c, amount;
+    double gs, gm, gh2;
+};
+static GrainPlan grainPlan(const Settings& s, const FrameInfo& f, int width, int height) {
+    const int W = f.fullWidth ? f.fullWidth : width, H = f.fullHeight ? f.fullHeight : height;
     const double longSide = std::max(W, H), ref = f.span ? f.span : longSide;
     const int gauge = s.integer("Gauge");
     if (gauge < 0 || gauge >= int(std::size(gates))) throw std::invalid_argument("Gauge out of range");
@@ -45,13 +58,27 @@ Image classicGrain(Image in, const Settings& s, const FrameInfo& f, const GrainC
     // Python round(): half to even, as nearbyint in the default rounding mode.
     const int gw = std::max(1, int(std::nearbyint(W / step))), gh = std::max(1, int(std::nearbyint(H / step)));
 
-    std::vector<Tap> tx(in.width), ty(in.height);
-    for (int x = 0; x < in.width; ++x) tx[x] = tap(f.x + x, gw, W);
-    for (int y = 0; y < in.height; ++y) ty[y] = tap(f.y + y, gh, H);
+    GrainPlan q;
+    q.tx.resize(width), q.ty.resize(height);
+    for (int x = 0; x < width; ++x) q.tx[x] = tap(f.x + x, gw, W);
+    for (int y = 0; y < height; ++y) q.ty[y] = tap(f.y + y, gh, H);
+    q.c = float(s.number("Chroma") / 100);
+    q.gs = s.number("Grain shadows") / 100 - 1, q.gm = s.number("Grain midtones") / 100 - 1,
+    q.gh2 = s.number("Grain highlights") / 100 - 1;
+    q.amount = float(s.number("Grain") * .0011 * s.number("profile.grain_coeff", 1) * std::sqrt(iso / 200) / (1 + diffusion));
+    return q;
+}
+
+static bool grainIdle(const Settings& s) { return s.number("Renderer") || !s.number("Grain") || s.number("Physical"); }
+
+Image classicGrain(Image in, const Settings& s, const FrameInfo& f, const GrainCells& cells) {
+    if (grainIdle(s)) return in;
+    const GrainPlan q = grainPlan(s, f, in.width, in.height);
+    const std::vector<Tap>&tx = q.tx, &ty = q.ty;
     // Cell window this region touches; taps are monotonic.
     const int cx0 = tx.front().a, cx1 = tx.back().b, cy0 = ty.front().a, cy1 = ty.back().b;
     const int cw = cx1 - cx0 + 1, ch = cy1 - cy0 + 1;
-    const float c = float(s.number("Chroma") / 100);
+    const float c = q.c;
     std::vector<float> grid(size_t(4) * cw * ch);
     for (int l = 0; l < 4; ++l) {
         if ((l == 0 && c >= 1) || (l > 0 && c <= 0)) continue;
@@ -65,10 +92,8 @@ Image classicGrain(Image in, const Settings& s, const FrameInfo& f, const GrainC
         return row(v.a) * (1 - v.w) + row(v.b) * v.w;
     };
 
-    const double gs = s.number("Grain shadows") / 100 - 1, gm = s.number("Grain midtones") / 100 - 1,
-                 gh2 = s.number("Grain highlights") / 100 - 1;
-    const float amount = float(s.number("Grain") * .0011 * s.number("profile.grain_coeff", 1) * std::sqrt(iso / 200) /
-                               (1 + diffusion));
+    const double gs = q.gs, gm = q.gm, gh2 = q.gh2;
+    const float amount = q.amount;
     Image out = std::move(in);
 #pragma omp parallel for
     for (int y = 0; y < out.height; ++y)
@@ -84,14 +109,29 @@ Image classicGrain(Image in, const Settings& s, const FrameInfo& f, const GrainC
     return out;
 }
 
-// ponytail: no GPU path yet; when classicGrain would return its input the device frame is left alone.
-bool GrainStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const {
-    return s.number("Renderer") || !s.number("Grain") || s.number("Physical");
+bool GrainStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const {
+    if (grainIdle(s)) return true;
+    const GrainPlan q = grainPlan(s, f, g.width(), g.height());
+    struct {
+        int w, h, ownLuma;
+        uint32_t seed;
+        float c, amount, gs, gm, gh;
+    } push{g.width(), g.height(), s.integer("Output") == 2, grainSeed(s, f), q.c, q.amount,
+           float(q.gs), float(q.gm), float(q.gh2)};
+    // The darkroom print (PrintStage Output 2) returns a new image without luma, so the CPU stage takes
+    // luma from its own input; every other graph path carries tone's luma to here.
+    std::vector<float> taps;
+    taps.reserve(3 * (q.tx.size() + q.ty.size()));
+    for (const auto* v : {&q.tx, &q.ty})
+        for (const Tap& t : *v) taps.insert(taps.end(), {float(t.a), float(t.b), t.w});
+#ifdef WITH_VULKAN
+    g.pass(grain_comp, sizeof grain_comp, push, uint32_t(g.width() + 15) / 16, uint32_t(g.height() + 15) / 16, std::move(taps));
+#endif
+    return true;
 }
 
 Image GrainStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
-    // 1.0: NumPy generator seeded 3481 + frame + Seed.
-    const uint32_t seed = f.seed + uint32_t(f.frame) + uint32_t(s.integer("Seed"));
+    const uint32_t seed = grainSeed(s, f);
     return classicGrain(std::move(in), s, f, [seed](int l, int x, int y) { return grainCell(seed, l, x, y); });
 }
 

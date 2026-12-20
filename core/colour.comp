@@ -1,0 +1,28 @@
+#version 450
+// InputSpaceStage (colour.to_working) on the device: the OCIO chain of core/colour.cpp config() written
+// out, source curve, one 3x3 matrix to linear sRGB, sRGB curve, clip, then 1.0's 8-bit rounding.
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0,std430) buffer Frame { float rgb[]; };
+layout(push_constant) uniform Push {
+    int w, h, curve;            // source curve: 0 sRGB (ExponentWithLinear), 1 none, 2 pure power
+    float gamma, brk, slope;    // power; sRGB curve: encoded break point and linear slope (OCIO moncurve)
+    float m[9];                 // source linear to sRGB linear, row-major
+} p;
+
+float decode(float v){
+    if(p.curve==0) return v<=p.brk ? v*p.slope : pow((v+.055)/1.055,2.4);  // negatives: linear segment
+    if(p.curve==2) return pow(max(v,0.),p.gamma);  // ExponentTransform: negatives clamp
+    return v;
+}
+float encode(float v){ return v<=p.brk*p.slope ? v/p.slope : 1.055*pow(v,1./2.4)-.055; }
+
+void main(){
+    int x=int(gl_GlobalInvocationID.x),y=int(gl_GlobalInvocationID.y);
+    if(x>=p.w || y>=p.h) return;
+    int j=3*(y*p.w+x);
+    vec3 c=vec3(decode(rgb[j]),decode(rgb[j+1]),decode(rgb[j+2]));
+    for(int k=0;k<3;++k){
+        float v=clamp(encode(p.m[3*k]*c.r+p.m[3*k+1]*c.g+p.m[3*k+2]*c.b),0.,1.);
+        rgb[j+k]=floor(v*255.+.5)/255.;
+    }
+}

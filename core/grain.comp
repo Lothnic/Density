@@ -1,0 +1,42 @@
+#version 450
+// GrainStage (classic grain) on the device: core/grain.cpp classicGrain, same float operations in the
+// same order, with grainCell's hash and Box-Muller evaluated per tap instead of a host grid.
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0,std430) buffer Frame { float rgb[]; };
+layout(binding=2,std430) readonly buffer Luma { float luma[]; };
+// classicGrain's taps: cell a, cell b, weight per column (3*w floats), then per row (3*h).
+layout(binding=3,std430) readonly buffer Tables { float t[]; };
+layout(push_constant) uniform Push {
+    int w, h, ownLuma;  // ownLuma: the frame has no 1.0 `y` (Image::luma empty on the CPU); take it from RGB
+    uint seed;
+    float c, amount, gs, gm, gh;
+} p;
+
+uint scramble(uint a){  // MurmurHash3 finalizer, as grain.cpp
+    a^=a>>16; a*=0x85ebca6bu; a^=a>>13; a*=0xc2b2ae35u; return a^(a>>16);
+}
+float cell(int l,int cx,int cy){  // grainCell
+    uint key=scramble(p.seed^scramble(uint(l)+0x6a09e667u));
+    key=scramble(key^uint(cx));
+    key=scramble(key^uint(cy));
+    float u1=(float(key>>8)+.5)/16777216.,u2=float(scramble(key^0x9e3779b9u)>>8)/16777216.;
+    // cos(2 pi u2) = -cos(2 pi u2 - pi): keeps the argument in [-pi, pi], where device cos is accurate.
+    return -sqrt(-2.*log(u1))*cos(6.2831853*u2-3.1415927);
+}
+float grain(int l,int x,int y){  // classicGrain's sample()
+    int ua=int(t[3*x]),ub=int(t[3*x+1]),o=3*(p.w+y),va=int(t[o]),vb=int(t[o+1]);
+    float uw=t[3*x+2],vw=t[o+2];
+    float a=cell(l,ua,va)*(1.-uw)+cell(l,ub,va)*uw,b=cell(l,ua,vb)*(1.-uw)+cell(l,ub,vb)*uw;
+    return a*(1.-vw)+b*vw;
+}
+
+void main(){
+    int x=int(gl_GlobalInvocationID.x),y=int(gl_GlobalInvocationID.y);
+    if(x>=p.w || y>=p.h) return;
+    int i=y*p.w+x,j=3*i;
+    float l=p.ownLuma!=0 ? clamp(.2126*rgb[j]+.7152*rgb[j+1]+.0722*rgb[j+2],0.,1.) : luma[i];
+    float tone=1.+p.gs*(1.-l)*(1.-l)+p.gm*2.*l*(1.-l)+p.gh*l*l;
+    float shape=(.22+3.12*l*(1.-l))*tone*p.amount;
+    float mono=p.c<1. ? grain(0,x,y)*(1.-p.c) : 0.;
+    for(int k=0;k<3;++k) rgb[j+k]+=(p.c>0. ? mono+p.c*grain(k+1,x,y) : mono)*shape;
+}

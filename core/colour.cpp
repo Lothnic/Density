@@ -5,7 +5,12 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <cmath>
 #include <stdexcept>
+#include "gpu.h"
+#ifdef WITH_VULKAN
+#include "colour_comp.h"
+#endif
 
 namespace OCIO = OCIO_NAMESPACE;
 using Vec = std::array<double, 3>;
@@ -84,11 +89,15 @@ Mat toXyz(const Space& s, const Vec& white) {
     return mul(adapt(xyz(s.white), white), m);
 }
 
+// A space's linear RGB to the reference (the "Linear" space), the config's matrix.
+Mat toLinear(const Space& s) {
+    const Space& linear = find("Linear");
+    return mul(inverse(toXyz(linear, xyz(linear.white))), toXyz(s, xyz(linear.white)));
+}
+
 OCIO::ConstConfigRcPtr config() {
     static OCIO::ConstConfigRcPtr cfg = [] {
         OCIO::ConfigRcPtr c = OCIO::Config::CreateRaw()->createEditableCopy();
-        const Space& linear = find("Linear");
-        Mat fromXyz = inverse(toXyz(linear, xyz(linear.white)));
         for (const Space& s : spaces) {
             auto group = OCIO::GroupTransform::Create();
             if (s.gamma == 0) {
@@ -103,7 +112,7 @@ OCIO::ConstConfigRcPtr config() {
                 t->setValue(value);
                 group->appendTransform(t);
             }
-            Mat m = mul(fromXyz, toXyz(s, xyz(linear.white)));
+            Mat m = toLinear(s);
             double m44[16] = {};
             for (int r = 0; r < 3; ++r)
                 for (int k = 0; k < 3; ++k) m44[r * 4 + k] = m[r][k];
@@ -147,9 +156,25 @@ Image convertColour(const Image& in, const std::string& src, const std::string& 
     return out;
 }
 
-// ponytail: no GPU path yet; sRGB input leaves the device-resident frame alone.
-bool InputSpaceStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const {
-    return pick(colourInputs(), s, "Input space") == "sRGB";
+// colour.comp writes out config()'s chain for src -> sRGB: source curve, the two matrices folded into one,
+// OCIO's sRGB moncurve (gamma 2.4, offset .055, C1 linear segment), clip, 8-bit rounding.
+bool InputSpaceStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo&) const {
+    const std::string& src = pick(colourInputs(), s, "Input space");
+    if (src == "sRGB") return true;
+    const Space& in = find(src);
+    struct {
+        int w, h, curve;
+        float gamma, brk, slope, m[9];
+    } push{g.width(), g.height(), in.gamma == 0 ? 0 : in.gamma == 1 ? 1 : 2, float(in.gamma)};
+    const double brk = .055 / (2.4 - 1);  // OCIO GammaOpUtils: break where the power's tangent meets 0
+    push.brk = float(brk), push.slope = float(std::pow((brk + .055) / 1.055, 2.4) / brk);
+    const Mat m = mul(inverse(toLinear(find("sRGB"))), toLinear(in));
+    for (int r = 0; r < 3; ++r)
+        for (int k = 0; k < 3; ++k) push.m[r * 3 + k] = float(m[r][k]);
+#ifdef WITH_VULKAN
+    g.pass(colour_comp, sizeof colour_comp, push, uint32_t(g.width() + 15) / 16, uint32_t(g.height() + 15) / 16);
+#endif
+    return true;
 }
 
 Image InputSpaceStage::apply(Image in, const Settings& s, const FrameInfo&) const {

@@ -157,3 +157,52 @@ except their owner: `resample.cpp` (optics), `pil.cpp` (texture), `numpyrng.h` a
 | grain-colour | GrainStage (classic grain), InputSpaceStage (colour.to_working, OCIO/LittleCMS) | core/grain.cpp, core/colour.cpp, core/grain.comp, core/colour.comp, tests/test_gpu_grain.cpp | `grainCell` is the `scramble` hash plus Box-Muller: port it exactly and use `sampled()`. Bake the input transform into a 3D table on the host (OCIO CPU processor over a lattice). Keep the 8-bit rounding. If a space misses one level, keep that space on the CPU. |
 | texture | DustStage, ScratchStage, WeaveStage, FrameStage | core/temporal.cpp, core/frames.cpp, core/pil.cpp, core/texture.comp, tests/test_gpu_texture.cpp | These stages work on 8-bit planes (`pil::fromImage` quantising). Specks, scratches and frame drawing use Pillow primitives and the `rnd::` hash. Weave is a Pillow affine resample. Port what reproduces exactly; Pillow ellipse/line rasterisation may stay on the CPU, and the reason goes here. |
 | renderers | GoldStage (Renderer 1, gold physics), TubeStage (Renderer 2) | core/film/gold.cpp, core/tube.cpp, core/gold.comp, core/tube.comp, tests/test_gpu_renderers.cpp | Alternative renderers, off by default. Gold's film model uses doubles in places; `shaderFloat64` is enabled only on crystal-capable devices, so prefer float within bounds. Graph::run stops after the tube read; export and playback carry `Tube` charge outside the graph (state stays host-side). |
+
+## Lane: grain-colour
+
+Both stages run on the device; neither is kept on the CPU. Parity is `tests/test_gpu_grain.cpp` (ctest `gpu_grain`).
+
+- **GrainStage (classic grain), `grain.comp`.** The host builds `classicGrain`'s plan (`grainPlan`, shared
+  with the CPU: PIL bilinear taps, tone weights, amount) and uploads the taps. The shader evaluates
+  `grainCell` (the same `scramble` hash and Box-Muller) at each tap instead of a host grid. `cos` is
+  evaluated as `-cos(2 pi u - pi)`, which keeps the argument where the device `cos` is accurate. Luma is
+  1.0's `y` at binding 2. The darkroom print (Output 2) is the one CPU path that drops luma before grain.
+  There, the shader takes luma from RGB, as the CPU does. Off the graph, `gpu()` assumes luma is present
+  unless Output is 2.
+- **InputSpaceStage, `colour.comp`.** I did not bake a 3D table. The OCIO chain from `config()` is
+  short: a source curve, two matrices folded into one 3x3 (`toLinear`, shared with the config), OCIO's
+  sRGB moncurve, a clip and 1.0's 8-bit rounding. The shader evaluates that chain directly. A lattice
+  table would add interpolation error to the curves, worst for the Linear and ACEScg inputs in the
+  darks. Writing the chain out keeps every space within one rounding flip.
+
+Parity, 8-bit levels (max / mean / p99.9). Grain uses the `sampled()` bound. The input space must stay
+within one level and have a mean under 0.05. A flip of the 8-bit rounding is exactly one level, which
+prints as 1.0000 and can sit an ulp above 1 in float.
+
+| Case | max | mean | p99.9 |
+|---|---|---|---|
+| grain default / chroma / fine / coarse (tests/ref/grain) | 0.0002 | 0.00000 | 0.0000 |
+| grain every control 1023x767 | 0.0005 | 0.00000 | 0.0000 |
+| grain mono, 720 proxy span 3840 | 0.0003 | 0.00000 | 0.0000 |
+| grain full chroma, region | 0.0014 | 0.00000 | 0.0000 |
+| grain darkroom (own luma) | 0.0003 | 0.00000 | 0.0000 |
+| Rec.709 / Display P3 / Adobe RGB (chart, 1023x767, region) | 1 | <= 0.00052 | 0.0000 |
+| Linear / ACEScg (chart, 1023x767, region) | 1 | <= 0.00032 | 0.0000 |
+| graph, P3 + tone + grain (Vulkan vs CPU) | 2.32 | 0.00060 | 0.0018 |
+| graph, darkroom split | 1.93 | 0.00054 | 0.0002 |
+
+The graph maxima come from tone's luma and curves feeding an input that differs by one rounding flip.
+They stay inside the `sampled()` bound.
+
+1080p, median of 15. "GPU alone" means the stage on its own resident frame, including upload and
+download (about 7 ms for RGB, plus luma for grain). Load average was about 3.7.
+
+| | CPU | GPU alone |
+|---|---|---|
+| classic grain (Grain 32, Chroma 40, Size 1.5) | 79.0 ms | 13.2 ms |
+| input space Display P3 | 48.4 ms | 14.3 ms |
+| input space ACEScg | 34.3 ms | 13.3 ms |
+| graph: P3 input, tone, classic grain (one resident frame) | 178.2 ms | 29.3 ms |
+
+The `bench` looks use physical grain and sRGB input, so neither stage runs in them, and `bench preview`
+does not change. The numbers above come from a throwaway timer built against `lumenapi`.
