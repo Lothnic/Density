@@ -30,6 +30,8 @@ endif()
 add_test(NAME app_version COMMAND lumendesk --version)
 set_tests_properties(app_version PROPERTIES PASS_REGULAR_EXPRESSION "^Lumen Desk ${PROJECT_VERSION}"
                      ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+# Link the QML modules Main.qml imports, not every module under app/ (app/library needs the api/ lanes).
+set_target_properties(lumendesk PROPERTIES QT_QML_ROOT_PATH ${CMAKE_CURRENT_SOURCE_DIR}/qml)
 
 add_executable(test_app ${PROJECT_SOURCE_DIR}/tests/test_app.cpp)
 target_link_libraries(test_app PRIVATE lumenapp lumenappplugin)
@@ -64,3 +66,5 @@ target_link_libraries(test_motion PRIVATE lumenapp lumenappplugin)
 target_include_directories(test_motion PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 add_test(NAME motion COMMAND test_motion WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(motion PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+add_subdirectory(library)  # Lumen.Library workspaces (ui-library lane)

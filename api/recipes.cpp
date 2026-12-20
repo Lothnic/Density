@@ -254,7 +254,9 @@ fs::path saveRecipe(const Recipe& r, bool replace) {
     }
     nlohmann::ordered_json doc = {{"format_version", recipeFormatVersion}, {"name", r.name}, {"modules", modules}};
     std::FILE* f = std::fopen(path.c_str(), replace ? "wb" : "wbx");
-    if (!f) throw std::runtime_error((fs::exists(path) ? "File exists: " : "Cannot write ") + path.string());
+    if (!f && !replace && fs::exists(path))  // 1.0 FileExistsError: callers ask before replacing
+        throw fs::filesystem_error("File exists", path, std::make_error_code(std::errc::file_exists));
+    if (!f) throw std::runtime_error("Cannot write " + path.string());
     const string text = doc.dump(2, ' ', true);
     const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
     if (std::fclose(f) != 0 || !ok) throw std::runtime_error("Cannot write " + path.string());
