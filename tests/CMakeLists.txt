@@ -27,3 +27,6 @@ add_test(NAME library COMMAND test_library WORKING_DIRECTORY ${PROJECT_SOURCE_DI
 add_executable(test_export test_export.cpp)
 target_link_libraries(test_export PRIVATE lumenexport)
 add_test(NAME export COMMAND test_export WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_executable(test_scheduler test_scheduler.cpp)
+target_link_libraries(test_scheduler PRIVATE lumenapi)
+add_test(NAME scheduler COMMAND test_scheduler WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})

@@ -54,6 +54,12 @@ public:
     std::string device() const;
     static constexpr int tile = 512;  // FilmStage tile, also the scheduler's
 
+    // Preview stage cache (submit only; render() never caches): stages reused and run since
+    // construction, and bytes held. Least recently used entries go beyond cacheLimit.
+    struct CacheStats { uint64_t hits = 0, misses = 0; size_t bytes = 0; };
+    CacheStats cacheStats() const;
+    static constexpr size_t cacheLimit = size_t(768) << 20;
+
 private:
     struct State;
     std::unique_ptr<State> state_;

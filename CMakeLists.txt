@@ -58,6 +58,13 @@ target_include_directories(lumenexport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/api)
 target_link_libraries(lumenexport PUBLIC lumencore2 lumenmedia lumenproject PkgConfig::EXPORTAV)
 target_link_libraries(lumenapi INTERFACE lumenexport)
 
+# Scheduler lane: Renderer (api/scheduler.h).
+find_package(Threads REQUIRED)
+add_library(lumenscheduler STATIC api/scheduler.cpp)
+target_include_directories(lumenscheduler PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/api)
+target_link_libraries(lumenscheduler PUBLIC lumencore2 lumenexport Threads::Threads)
+target_link_libraries(lumenapi INTERFACE lumenscheduler)
+
 add_subdirectory(cli)
 add_subdirectory(tests)
 
