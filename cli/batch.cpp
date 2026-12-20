@@ -110,7 +110,7 @@ int runBatch(const std::vector<string>& argv) {
     }
     std::vector<Stock> stocks;
     try {
-        stocks = loadStocks(LUMEN_SOURCE_DIR, profileDir());
+        stocks = loadStocks(shareDir(), profileDir());
     } catch (const std::exception& e) {
         return usage(e.what());
     }

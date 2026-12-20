@@ -6,7 +6,6 @@ target_include_directories(lumencli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(lumencli PUBLIC lumenapi)
 add_library(lumenbatch OBJECT batch.cpp)
 target_link_libraries(lumenbatch PRIVATE lumencli)
-target_compile_definitions(lumenbatch PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 if(NOT DEFINED LUMEN_CLI_BATCH)
   # ponytail: looks for each definition by its return type in the tree's .cpp files; a link probe

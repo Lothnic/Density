@@ -41,7 +41,6 @@ find_package(OpenSSL REQUIRED)
 add_library(lumenformats STATIC api/formats.cpp api/recipes.cpp)
 target_include_directories(lumenformats PUBLIC api)
 target_link_libraries(lumenformats PUBLIC lumencore2 nlohmann_json::nlohmann_json PRIVATE OpenSSL::Crypto)
-target_compile_definitions(lumenformats PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_link_libraries(lumenapi INTERFACE lumenformats)
 
 # api/library.h (1.0 library.py).
@@ -66,6 +65,15 @@ target_link_libraries(lumenscheduler PUBLIC lumencore2 lumenexport Threads::Thre
 target_link_libraries(lumenapi INTERFACE lumenscheduler)
 
 add_subdirectory(cli)
+
+# Install layout (Linux AppImage, Windows zip): bin/, and share/lumendesk/ with what shareDir() reads.
+# Version: project() above is the only place; scripts read it from here.
+include(GNUInstallDirs)
+install(TARGETS lumen-cli)
+install(FILES Gold200_Physical_Preview.cube Portrait160.cube Night500T.cube Slide100.cube MonoFine100.cube
+              MonoCine250.cube Expired400.cube Reel8.cube Test_chart.png
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/lumendesk)
+install(DIRECTORY recipes/ DESTINATION ${CMAKE_INSTALL_DATADIR}/lumendesk/recipes FILES_MATCHING PATTERN "*.lrecipe")
 add_subdirectory(tests)
 
 # QML app: on when Qt 6 Quick is found (pass -DCMAKE_PREFIX_PATH=<Qt>/gcc_64).

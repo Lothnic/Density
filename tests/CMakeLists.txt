@@ -12,7 +12,13 @@ add_executable(test_api test_api.cpp)
 target_link_libraries(test_api PRIVATE lumenapi)
 add_test(NAME api COMMAND test_api WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_test(NAME cli_version COMMAND lumen-cli --version)
-set_tests_properties(cli_version PROPERTIES PASS_REGULAR_EXPRESSION "^lumen-cli 2\\.0\\.0")
+set_tests_properties(cli_version PROPERTIES PASS_REGULAR_EXPRESSION "^lumen-cli ${PROJECT_VERSION}")
+# Install rules: an installed lumen-cli finds the stock tables beside itself (shareDir) and renders.
+add_test(NAME install COMMAND sh -c "rm -rf stage && ${CMAKE_COMMAND} --install . --prefix stage >/dev/null && \
+test \"$(env -u LUMEN_DATA_DIR stage/bin/lumen-cli --data-dir)\" = \"$(pwd -P)/stage/share/lumendesk\" && \
+env -u LUMEN_DATA_DIR stage/bin/lumen-cli render ${PROJECT_SOURCE_DIR}/Test_chart.png stage/render.png Stock=GOLD_200 Grain=32 Physical=1 Halation=18 && \
+test -s stage/render.png && test -f stage/share/lumendesk/recipes/Golden_Summer.lrecipe"
+  WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
 add_executable(test_project test_project.cpp)
 target_link_libraries(test_project PRIVATE lumenproject)
 add_test(NAME project COMMAND test_project WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})

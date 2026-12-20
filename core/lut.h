@@ -43,6 +43,10 @@ bool printable(const std::u32string& s);
 std::string pyRepr(double v);
 std::string pyString(const std::string& utf);
 
+// Built-in stock tables, the demo chart and recipes/: LUMEN_DATA_DIR, else <exe dir>/../share/lumendesk
+// when installed, else the source tree.
+std::string shareDir();
+
 // stocks.ids without the leading '': built-ins (cube paths joined onto root), then valid user
 // profiles in userDir sorted by name. Damaged user profiles are skipped with a warning, as 1.0 scan.
 std::vector<Stock> loadStocks(const std::string& root, const std::string& userDir);

@@ -8,12 +8,25 @@ qt_add_qml_module(lumenapp URI Lumen VERSION 1.0 RESOURCE_PREFIX /qt/qml OUTPUT_
   QML_FILES qml/Main.qml qml/Theme.qml
   SOURCES app.h app.cpp)
 target_include_directories(lumenapp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-# ponytail: the chart and stock tables are read from the source tree until packaging installs them.
-target_compile_definitions(lumenapp PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_link_libraries(lumenapp PUBLIC Qt6::Quick Qt6::QuickControls2 lumenapi)
 
 qt_add_executable(lumendesk main.cpp)
 target_link_libraries(lumendesk PRIVATE lumenapp lumenappplugin)
+target_compile_definitions(lumendesk PRIVATE LUMEN_VERSION="${PROJECT_VERSION}")
+set_target_properties(lumendesk PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)
+install(TARGETS lumendesk BUNDLE DESTINATION .)
+install(FILES lumendesk.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES ${PROJECT_SOURCE_DIR}/lumen-desk.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+        RENAME lumendesk.svg)
+# Windows and macOS: Qt, its plugins and QML modules beside the binary (windeployqt/macdeployqt).
+# Linux bundles them with linuxdeploy (scripts/package_linux.sh).
+if(WIN32 OR APPLE)
+  qt_generate_deploy_qml_app_script(TARGET lumendesk OUTPUT_SCRIPT deploy NO_UNSUPPORTED_PLATFORM_ERROR)
+  install(SCRIPT ${deploy})
+endif()
+add_test(NAME app_version COMMAND lumendesk --version)
+set_tests_properties(app_version PROPERTIES PASS_REGULAR_EXPRESSION "^Lumen Desk ${PROJECT_VERSION}"
+                     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_executable(test_app ${PROJECT_SOURCE_DIR}/tests/test_app.cpp)
 target_link_libraries(test_app PRIVATE lumenapp lumenappplugin)

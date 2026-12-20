@@ -1,0 +1,40 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "linux",
+      "displayName": "Linux, GCC, Qt from $QT",
+      "binaryDir": "${sourceDir}/build/linux",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_PREFIX_PATH": "$env{QT}" }
+    },
+    {
+      "name": "windows-msvc",
+      "displayName": "Windows, MSVC x64, vcpkg manifest, Qt from $env:QT",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/win",
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+      "environment": { "PKG_CONFIG_PATH": "${sourceDir}/build/win/vcpkg_installed/x64-windows/lib/pkgconfig" },
+      "cacheVariables": {
+        "CMAKE_PREFIX_PATH": "$env{QT}",
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "X_VCPKG_APPLOCAL_DEPS_INSTALL": "ON"
+      },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "linux", "configurePreset": "linux" },
+    { "name": "windows-msvc", "configurePreset": "windows-msvc", "configuration": "Release" }
+  ],
+  "testPresets": [
+    {
+      "name": "linux", "configurePreset": "linux",
+      "output": { "outputOnFailure": true }, "environment": { "QT_QPA_PLATFORM": "offscreen" }
+    },
+    {
+      "name": "windows-msvc", "configurePreset": "windows-msvc", "configuration": "Release",
+      "output": { "outputOnFailure": true }, "environment": { "QT_QPA_PLATFORM": "offscreen" }
+    }
+  ]
+}

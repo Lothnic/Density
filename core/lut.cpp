@@ -2,6 +2,7 @@
 #include "lut.h"
 #include <OpenImageIO/filesystem.h>
 #include <OpenImageIO/imageio.h>
+#include <OpenImageIO/sysutil.h>
 #include <lcms2.h>
 #include <nlohmann/json.hpp>
 #include <openssl/evp.h>
@@ -385,6 +386,14 @@ string dataDir() {
     base = xdg && *xdg ? fs::path(xdg) : base / ".local" / "share";
 #endif
     return base.string();
+}
+
+string shareDir() {
+    if (const char* dir = std::getenv("LUMEN_DATA_DIR"); dir && *dir) return dir;
+    const fs::path exe = OIIO::Sysutil::this_program_path();
+    const fs::path installed = (exe.parent_path() / ".." / "share" / "lumendesk").lexically_normal();
+    std::error_code ec;
+    return fs::exists(installed / builtins[0].cube, ec) ? installed.string() : LUMEN_SOURCE_DIR;
 }
 
 std::pair<Stock, Lut> readUserStock(const string& dir, const string& key) {

@@ -103,7 +103,7 @@ fs::path recipeDir() {
     return fs::path(dataDir()) / "LumenDesk" / "recipes";
 }
 
-fs::path builtinRecipeDir() { return fs::path(LUMEN_SOURCE_DIR) / "recipes"; }
+fs::path builtinRecipeDir() { return fs::path(shareDir()) / "recipes"; }
 
 Recipe readRecipe(const fs::path& path) {
     if (fs::file_size(path) > 1 << 20) bad("Recipe file is too large");
