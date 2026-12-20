@@ -35,6 +35,15 @@ add_library(lumenapi INTERFACE)
 target_include_directories(lumenapi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/api)
 target_link_libraries(lumenapi INTERFACE lumencore2 nlohmann_json::nlohmann_json SQLite::SQLite3)
 
+# api/library.h (1.0 library.py).
+find_package(PkgConfig REQUIRED)
+find_package(OpenSSL REQUIRED)
+pkg_check_modules(LIBRARY_DEPS REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
+add_library(lumenlibrary STATIC api/library.cpp)
+target_include_directories(lumenlibrary PUBLIC api)
+target_link_libraries(lumenlibrary PUBLIC lumencore2 PRIVATE nlohmann_json::nlohmann_json SQLite::SQLite3 OpenSSL::Crypto PkgConfig::LIBRARY_DEPS)
+target_link_libraries(lumenapi INTERFACE lumenlibrary)
+
 add_subdirectory(cli)
 add_subdirectory(tests)
 
