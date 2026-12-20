@@ -79,7 +79,10 @@ Image Tube::read(const Image& in, const Settings& p, double dt) {
     return pil::toImage(scale < 1 ? pil::resize(out, W, H, pil::Bilinear) : out);
 }
 
-// ponytail: no GPU path yet; outside Renderer 2 the device-resident frame is left alone.
+// Renderer 2 stays on the CPU (docs/gpu.md, renderers): Graph::run ends after the tube's apply(), so a
+// queued tube would be followed by the later stages; frames over 960 px need Pillow's resample
+// coefficients, private to pil.cpp; export and playback read through a host Tube outside the graph.
+// Outside Renderer 2 the device-resident frame is left alone.
 bool TubeStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const { return s.integer("Renderer") != 2; }
 
 Image TubeStage::apply(Image in, const Settings& s, const FrameInfo&) const {

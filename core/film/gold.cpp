@@ -3,7 +3,11 @@
 #include <cmath>
 #include <stdexcept>
 #include "film.h"
+#include "gpu.h"
 #include "tone.h"
+#ifdef WITH_VULKAN
+#include "gold_comp.h"
+#endif
 
 namespace gold {
 
@@ -235,12 +239,45 @@ double normal(uint64_t k, uint64_t counter) {
     return std::sqrt(-2 * std::log(u)) * std::cos(6.283185307179586 * v);
 }
 
-void blur(std::vector<float>& data, int width, int height, int channels, int channel, double sigma) {
+namespace {
+// blur()'s normalised taps, radius int(4 sigma + .5) (also gold.comp's blur tables).
+std::vector<double> gaussian(double sigma) {
     int r = int(4 * sigma + .5);
     std::vector<double> w(2 * r + 1);
     double sum = 0;
     for (int i = -r; i <= r; ++i) sum += w[i + r] = std::exp(-.5 / (sigma * sigma) * i * i);
     for (auto& v : w) v /= sum;
+    return w;
+}
+
+// render()'s per-grade quantities after the mix test (shared with GoldStage::gpu).
+struct Plan {
+    double ev, grain;
+    float gain, scale;
+    Mat3 proj;
+    double pitch, sites, radius;
+};
+Plan plan(const RenderOptions& o, int w, int h) {
+    Plan p{o.ev, o.grain, float(development(o.time, o.temp))};
+    if (o.push) {
+        PushPull pp = pushPull(o.push);
+        p.gain *= float(pp.density);
+        p.ev += pp.speed;
+        p.grain *= pp.grain;
+    }
+    p.proj = projection(o.kelvin);
+    p.scale = float(std::pow(10., reference) / .18 * std::exp2(p.ev));
+    int fw = o.fullWidth ? o.fullWidth : w, fh = o.fullHeight ? o.fullHeight : h;
+    p.pitch = o.gate * 1000 / std::max(fw, fh);
+    p.sites = std::max(8., .55 * p.pitch * p.pitch * std::pow(4 / o.size, .65));
+    p.radius = (2 + o.size) / p.pitch;
+    return p;
+}
+}  // namespace
+
+void blur(std::vector<float>& data, int width, int height, int channels, int channel, double sigma) {
+    const std::vector<double> w = gaussian(sigma);
+    const int r = int(w.size()) / 2;
     auto reflect = [](int i, int n) {
         int m = ((i % (2 * n)) + 2 * n) % (2 * n);
         return m < n ? m : 2 * n - 1 - m;
@@ -267,30 +304,22 @@ Image render(const Image& x, const RenderOptions& o) {
     const Tables& t = tables();
     const int w = x.width, h = x.height;
     const size_t n = size_t(w) * h;
-    double ev = o.ev, grain = o.grain;
     Image linear(w, h), base(w, h), out(w, h);
     for (size_t i = 0; i < x.data.size(); ++i) {
         linear.data[i] = decode(x.data[i]);
-        base.data[i] = ev ? encode(linear.data[i] * float(std::exp2(ev))) : std::clamp(x.data[i], 0.f, 1.f);
+        base.data[i] = o.ev ? encode(linear.data[i] * float(std::exp2(o.ev))) : std::clamp(x.data[i], 0.f, 1.f);
     }
     if (o.mix <= 0) return base;
-    float gain = float(development(o.time, o.temp));
-    if (o.push) {
-        PushPull pp = pushPull(o.push);
-        gain *= float(pp.density);
-        ev += pp.speed;
-        grain *= pp.grain;
-    }
-    Mat3 proj = projection(o.kelvin);
-    float scale = float(std::pow(10., reference) / .18 * std::exp2(ev));
+    const Plan pl = plan(o, w, h);
+    const double grain = pl.grain, pitch = pl.pitch, sites = pl.sites;
+    const float gain = pl.gain, scale = pl.scale;
+    const Mat3& proj = pl.proj;
     std::vector<float> e(n * 3);
     for (size_t p = 0; p < n; ++p)
         for (int k = 0; k < 3; ++k) {
             const float* l = &linear.data[p * 3];
             e[p * 3 + k] = (l[0] * proj[0][k] + l[1] * proj[1][k] + l[2] * proj[2][k]) * scale;
         }
-    int fw = o.fullWidth ? o.fullWidth : w, fh = o.fullHeight ? o.fullHeight : h;
-    double pitch = o.gate * 1000 / std::max(fw, fh);
     if (o.halo) {
         // Reflected photons re-expose the emulsion through the backing.
         const float tint[3] = {.145f, .031f, .006f};
@@ -298,7 +327,6 @@ Image render(const Image& x, const RenderOptions& o) {
         for (int k = 0; k < 3; ++k) blur(spread, w, h, 3, k, 80 / pitch);
         for (size_t i = 0; i < e.size(); ++i) e[i] += float(o.halo) * tint[i % 3] * spread[i];
     }
-    double sites = std::max(8., .55 * pitch * pitch * std::pow(4 / o.size, .65));
     std::vector<float> noise(grain ? n * 3 : 0);
     const uint64_t seedKey = mix64(o.seed);
     for (size_t p = 0; p < n; ++p) {
@@ -333,7 +361,7 @@ Image render(const Image& x, const RenderOptions& o) {
         for (int c = 0; c < 3; ++c) out.data[p * 3 + c] = d[c];
     }
     if (grain) {
-        double radius = (2 + o.size) / pitch;
+        const double radius = pl.radius;
         if (radius > .25)
             for (int c = 0; c < 3; ++c) blur(noise, w, h, 3, c, radius);
         for (size_t i = 0; i < out.data.size(); ++i)
@@ -352,11 +380,8 @@ Image render(const Image& x, const RenderOptions& o) {
 
 }  // namespace gold
 
-// ponytail: no GPU path yet; outside Renderer 1 the device-resident frame is left alone.
-bool GoldStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const { return s.integer("Renderer") != 1; }
-
-Image GoldStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
-    if (s.integer("Renderer") != 1) return in;
+namespace {
+gold::RenderOptions options(const Settings& s, const FrameInfo& f) {
     gold::RenderOptions o;
     o.ev = exposureEv(s, f);  // Exposure / 10 plus flicker, as 1.0 passes ev
     o.mix = s.number("Mix") / 100;
@@ -376,5 +401,78 @@ Image GoldStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     o.fullHeight = f.fullHeight;
     o.x = f.x;
     o.y = f.y;
-    return gold::render(in, o);
+    return o;
+}
+
+// gold.comp push constants.
+struct GoldPush {
+    int mode, w, h, ch, x0, y0, flags, haloTaps, noiseTaps;
+    uint32_t seedLo, seedHi;
+    float halo, scale, gain, grain, sites, mix, evGain;
+    float proj[9];
+};
+}  // namespace
+
+// gold.comp, per channel c (the film model is per layer until the scan): 1 vertical halation blur of
+// the exposure into luma (scratch), 2 exposure (+ horizontal blur) into binding 1, 3 vertical blur of
+// the grain noise into luma, 4 developed density (+ horizontal blur of the noise) into binding 1;
+// then 5 scan, shoulder and mix into the frame. Luma is not read after this stage under Renderer 1
+// (classic grain and the film stage are off), and the CPU path drops it.
+bool GoldStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const {
+    if (s.integer("Renderer") != 1) return true;
+    const gold::RenderOptions o = options(s, f);
+    // ponytail: discrete sites stay on the CPU: up to thousands of hashed Bernoulli draws per pixel
+    // and a noise plane the frame's bindings have no room for. Fast-variance grain is ported.
+    if (o.grain && o.discrete) return false;
+    GoldPush q{};
+    q.w = g.width(), q.h = g.height(), q.x0 = o.x, q.y0 = o.y;
+    q.mix = float(o.mix), q.evGain = float(std::exp2(o.ev));
+    q.flags = o.ev ? 1 : 0;
+    std::vector<float> t;
+    std::vector<std::pair<int, int>> passes;  // (mode, channel)
+    if (o.mix > 0) {
+        const gold::Plan pl = gold::plan(o, q.w, q.h);
+        q.gain = pl.gain, q.scale = pl.scale, q.grain = float(pl.grain), q.sites = float(pl.sites);
+        q.halo = float(o.halo);
+        for (int c = 0; c < 3; ++c)
+            for (int k = 0; k < 3; ++k) q.proj[c * 3 + k] = pl.proj[c][k];
+        const uint64_t key = gold::mix64(o.seed);
+        q.seedLo = uint32_t(key), q.seedHi = uint32_t(key >> 32);
+        // Tables: rate[16], mass[16][3], scanTables(), halation taps, noise taps (layout in gold.comp).
+        for (int r = 0; r < gold::classes; ++r) t.push_back(gold::classRate(r));
+        for (int r = 0; r < gold::classes; ++r)
+            for (int k = 0; k < 3; ++k) t.push_back(gold::classMass(r, k));
+        const std::vector<float> scan = gold::scanTables();
+        t.insert(t.end(), scan.begin(), scan.end());
+        if (o.halo) {
+            const std::vector<double> w = gold::gaussian(80 / pl.pitch);
+            q.haloTaps = int(w.size()) / 2, q.flags |= 2;
+            t.insert(t.end(), w.begin(), w.end());
+        }
+        if (pl.grain) q.flags |= 4;
+        if (pl.grain && pl.radius > .25) {
+            const std::vector<double> w = gold::gaussian(pl.radius);
+            q.noiseTaps = int(w.size()) / 2, q.flags |= 8;
+            t.insert(t.end(), w.begin(), w.end());
+        }
+        for (int c = 0; c < 3; ++c) {
+            if (o.halo) passes.push_back({1, c});
+            passes.push_back({2, c});
+            if (q.flags & 8) passes.push_back({3, c});
+            passes.push_back({4, c});
+        }
+    }
+    passes.push_back({5, 0});
+#ifdef WITH_VULKAN
+    for (auto [mode, c] : passes) {
+        q.mode = mode, q.ch = c;
+        g.pass(gold_comp, sizeof gold_comp, q, uint32_t(q.w + 15) / 16, uint32_t(q.h + 15) / 16, t);
+    }
+#endif
+    return true;
+}
+
+Image GoldStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
+    if (s.integer("Renderer") != 1) return in;
+    return gold::render(in, options(s, f));
 }
