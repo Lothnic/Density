@@ -157,3 +157,36 @@ except their owner: `resample.cpp` (optics), `pil.cpp` (texture), `numpyrng.h` a
 | grain-colour | GrainStage (classic grain), InputSpaceStage (colour.to_working, OCIO/LittleCMS) | core/grain.cpp, core/colour.cpp, core/grain.comp, core/colour.comp, tests/test_gpu_grain.cpp | `grainCell` is the `scramble` hash plus Box-Muller: port it exactly and use `sampled()`. Bake the input transform into a 3D table on the host (OCIO CPU processor over a lattice). Keep the 8-bit rounding. If a space misses one level, keep that space on the CPU. |
 | texture | DustStage, ScratchStage, WeaveStage, FrameStage | core/temporal.cpp, core/frames.cpp, core/pil.cpp, core/texture.comp, tests/test_gpu_texture.cpp | These stages work on 8-bit planes (`pil::fromImage` quantising). Specks, scratches and frame drawing use Pillow primitives and the `rnd::` hash. Weave is a Pillow affine resample. Port what reproduces exactly; Pillow ellipse/line rasterisation may stay on the CPU, and the reason goes here. |
 | renderers | GoldStage (Renderer 1, gold physics), TubeStage (Renderer 2) | core/film/gold.cpp, core/tube.cpp, core/gold.comp, core/tube.comp, tests/test_gpu_renderers.cpp | Alternative renderers, off by default. Gold's film model uses doubles in places; `shaderFloat64` is enabled only on crystal-capable devices, so prefer float within bounds. Graph::run stops after the tube read; export and playback carry `Tube` charge outside the graph (state stays host-side). |
+
+## Optics lane
+
+`OpticsStage::gpu` (core/optics.cpp, core/optics.comp) runs vintage lens, mist filters, straylight leaks and
+burns, bloom, vignette and acutance on the resident frame. Binding 1 is scratch. labBlur keeps float planes
+there, and bloom's Pillow chain keeps 8-bit RGB packed into one float per pixel, with the same integer
+arithmetic as Pillow. The resize weights, Gaussian kernels and box weights are tables made by resample.cpp's
+own code. Straylight's NumPy draws are made on the host. Bloom reads the 1.0 `y` at binding 2, which
+ToneStage, always ahead of optics, writes.
+
+Parity, `tests/test_gpu_optics.cpp`, 15 settings sets (8-bit levels, RTX 4060): worst max 0.0002, mean
+0.00002, p99.9 0.0001. Bloom matches exactly (max 0). On llvmpipe the worst is max 0.0003. The whole
+Vulkan graph (optics with every control, grain and halation) against the CPU graph: max 0.034, mean
+0.00003, p99.9 0.0011.
+
+Grades that stay on the CPU (`gpu()` returns false):
+- Renderer 1's Python halation. Its glows would need about five more scratch planes, and GoldStage, which
+  follows it, is on the CPU anyway.
+- A mist part blurred at full size (sigma <= 3, so filter 3 below a 2000 px long side, or any filter on
+  small frames), and a downscaled vintage lens whose two planes do not fit binding 1 (long side 2250-3180 px).
+  Both need more scratch planes than binding 1's w*h*3 floats.
+
+Timings, `bench`. During these runs other lanes kept the load average at 30-40, so the times are high
+and noisy. The CPU numbers are inflated the most.
+
+| | CPU | Vulkan (GPU, with transfers) |
+|---|---|---|
+| optics (bloom), 1080p grain + halation | 52.0 (24.9 quiet, above) | 14.5 |
+| optics (bloom), 720 px proxy | 6.9 | 2.5 |
+
+`bench preview`, 1080p grain + halation, Vulkan, p50: 38.5-41.9 ms (24-26 fps). Back-to-back runs of the
+foundation build under the same load gave 166-242 ms. Film Lab default: 26.6-27.3 ms. The frame is now one
+upload and one download.

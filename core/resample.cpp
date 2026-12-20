@@ -58,11 +58,12 @@ Coeffs coeffs(int inSize, int outSize, double (*filter)(double), double support)
     return c;
 }
 
+int32_t fixed22(double k) { return k < 0 ? int32_t(-.5 + k * (1 << 22)) : int32_t(.5 + k * (1 << 22)); }
+
 // One horizontal Pillow pass: 8-bit in 22-bit fixed point, float accumulated in double.
 vector<uint8_t> pass(const vector<uint8_t>& in, int w, int h, int outW, const Coeffs& c) {
     vector<int32_t> k(c.k.size());
-    for (size_t i = 0; i < k.size(); ++i)
-        k[i] = c.k[i] < 0 ? int32_t(-.5 + c.k[i] * (1 << 22)) : int32_t(.5 + c.k[i] * (1 << 22));
+    for (size_t i = 0; i < k.size(); ++i) k[i] = fixed22(c.k[i]);
     vector<uint8_t> out(size_t(outW) * h * 3);
 #pragma omp parallel for
     for (int y = 0; y < h; ++y)
@@ -123,11 +124,15 @@ void boxLine(uint8_t* line, int n, int radius, uint32_t ww, uint32_t fw, vector<
     }
 }
 
-// Pillow ImagingHorizontalBoxBlur, `passes` times on every row.
-void boxRows(vector<uint8_t>& v, int w, int h, float radius, int passes) {
+Box boxWeights(float radius) {
     const int r = int(radius);
     const uint32_t ww = uint32_t(float(1 << 24) / (radius * 2 + 1));
-    const uint32_t fw = ((1 << 24) - uint32_t(r * 2 + 1) * ww) / 2;
+    return {r, ww, ((1 << 24) - uint32_t(r * 2 + 1) * ww) / 2};
+}
+
+// Pillow ImagingHorizontalBoxBlur, `passes` times on every row.
+void boxRows(vector<uint8_t>& v, int w, int h, float radius, int passes) {
+    const auto [r, ww, fw] = boxWeights(radius);
 #pragma omp parallel
     {
     vector<uint8_t> line(w), scratch;
@@ -202,6 +207,25 @@ Image resizeBilinear(const Image& in, int w, int h) {
     return out;
 }
 
+vector<float> resizeTable(int in, int out, bool cubic) {
+    vector<float> t{1};
+    if (in == out) {
+        for (int i = 0; i < out; ++i) t.insert(t.end(), {float(i), 1});
+        t.insert(t.end(), size_t(out), cubic ? float(1 << 22) : 1.f);
+        return t;
+    }
+    const Coeffs c = cubic ? coeffs(in, out, bicubic, 2) : coeffs(in, out, bilinear, 1);
+    t[0] = float(c.ksize);
+    for (int b : c.bounds) t.push_back(float(b));
+    for (double k : c.k) t.push_back(cubic ? float(fixed22(k)) : float(k));
+    return t;
+}
+
+Box gaussianBox(float radius) {
+    const float r = radius == 0 ? 0 : boxRadius(radius, 3);
+    return r == 0 ? Box{-1, 0, 0} : boxWeights(r);
+}
+
 Bytes gaussianBlur(const Bytes& in, float radius) {
     Bytes out = in;
     if (radius == 0) return out;  // ImageFilter.GaussianBlur copies
@@ -214,13 +238,18 @@ Bytes gaussianBlur(const Bytes& in, float radius) {
     return out;
 }
 
-Image gaussianFilter(const Image& in, double sigma) {
-    if (sigma <= 1e-15) return in;
+vector<double> gaussKernel(double sigma) {
     const int r = int(4 * sigma + .5);
     vector<double> k(size_t(2 * r + 1));
     double sum = 0;
     for (int i = -r; i <= r; ++i) sum += k[i + r] = exp(-.5 / (sigma * sigma) * double(i * i));
     for (double& v : k) v /= sum;
+    return k;
+}
+
+Image gaussianFilter(const Image& in, double sigma) {
+    if (sigma <= 1e-15) return in;
+    const vector<double> k = gaussKernel(sigma);
     Image out = in;
     // SciPy filters axis 0 (columns) first, then axis 1 (rows).
     out.data = transpose(gaussRows(transpose(in.data, in.width, in.height), in.height, in.width, k), in.height, in.width);
@@ -228,11 +257,17 @@ Image gaussianFilter(const Image& in, double sigma) {
     return out;
 }
 
-Image labBlur(const Image& x, double sigma) {
+double labBlurSize(double sigma, int w, int h, int& sw, int& sh) {
     const double s = max(1., sigma / 3);
-    if (s <= 1) return gaussianFilter(x, sigma);
     // Python round(): half to even, as nearbyint in the default rounding mode.
-    const int w = max(1, int(nearbyint(x.width / s))), h = max(1, int(nearbyint(x.height / s)));
+    sw = max(1, int(nearbyint(w / s))), sh = max(1, int(nearbyint(h / s)));
+    return s;
+}
+
+Image labBlur(const Image& x, double sigma) {
+    int w, h;
+    const double s = labBlurSize(sigma, x.width, x.height, w, h);
+    if (s <= 1) return gaussianFilter(x, sigma);
     Image out = resizeBilinear(gaussianFilter(resizeBilinear(x, w, h), sigma / s), x.width, x.height);
     out.luma = x.luma;
     return out;
