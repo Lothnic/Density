@@ -1,0 +1,65 @@
+#version 450
+// Dust, scratches and weave on the device (core/temporal.cpp). Each stage works on 8-bit levels as
+// pil::fromImage makes them (clip(x*255+.5) truncated) and returns them /255, like pil::toImage.
+// Modes: 0 quantise in place (dust), 1 draw dust speck pixels (table: x, y, level per pixel; one
+// invocation each), 2 scratches (table: column, alpha, target per scratch), 3 weave: Pillow bilinear
+// affine into binding 1 (table: per column xi, dx hi, dx lo, inside; then per row the same for y).
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0,std430) buffer Frame { float rgb[]; };
+layout(binding=1,std430) buffer Other { float other[]; };
+layout(binding=3,std430) readonly buffer Tables { float t[]; };
+layout(push_constant) uniform Push { int mode, w, h, n, width; } p;
+
+// precise: no fused multiply-add, the CPU rounds the product and the sum separately.
+float level(float v){ precise float q=v*255.+.5; return floor(clamp(q,0.,255.)); }
+// Correctly rounded v/255 (pil::toImage), as tone.comp's div.
+float out8(float v){ float q=v/255.; return q+fma(-q,255.,v)/255.; }
+// pil::affine interpolates in double: float-float (hi, lo) pairs carry ~48 bits, so the truncation
+// to a level only differs when a double rounding lands within 2^-48 of a whole level.
+precise vec2 ffAdd(vec2 a,vec2 b){ precise float s=a.x+b.x,bb=s-a.x,e=(a.x-(s-bb))+(b.x-bb)+a.y+b.y; precise float h=s+e; return vec2(h,e-(h-s)); }
+precise vec2 ffMul(vec2 a,vec2 b){ precise float p=a.x*b.x,e=fma(a.x,b.x,-p)+(a.x*b.y+a.y*b.x); precise float h=p+e; return vec2(h,e-(h-p)); }
+float ffFloor(vec2 a){ float f=floor(a.x); return a.x==f && a.y<0. ? f-1. : f; }
+precise vec2 lerp(float a,float b,vec2 d){ return ffAdd(vec2(a,0),ffMul(vec2(b-a,0),d)); }
+
+void main(){
+    if(p.mode==1){
+        int k=int(gl_WorkGroupID.x)*256+int(gl_LocalInvocationIndex);
+        if(k>=p.n) return;
+        int j=3*(int(t[3*k+1])*p.w+int(t[3*k]));
+        float c=out8(t[3*k+2]);
+        rgb[j]=c; rgb[j+1]=c; rgb[j+2]=c;
+        return;
+    }
+    int x=int(gl_GlobalInvocationID.x),y=int(gl_GlobalInvocationID.y);
+    if(x>=p.w || y>=p.h) return;
+    int j=3*(y*p.w+x);
+    if(p.mode==0){
+        for(int c=0;c<3;++c) rgb[j+c]=out8(level(rgb[j+c]));
+    }else if(p.mode==2){
+        for(int c=0;c<3;++c){
+            precise float v=level(rgb[j+c]);
+            for(int i=0;i<p.n;++i){
+                int col=int(t[3*i]);
+                if(x<col || x>=col+p.width) continue;
+                precise float d=(t[3*i+2]-v)*t[3*i+1];
+                v+=d;
+            }
+            rgb[j+c]=out8(floor(clamp(v+.5,0.,255.)));
+        }
+    }else{
+        int cx=4*x,ry=4*(p.w+y);
+        vec3 o=vec3(0);
+        if(t[cx+3]!=0. && t[ry+3]!=0.){
+            int xi=int(t[cx]),yi=int(t[ry]);
+            vec2 dx=vec2(t[cx+1],t[cx+2]),dy=vec2(t[ry+1],t[ry+2]);
+            int ys=clamp(yi,0,p.h-1),x0=clamp(xi,0,p.w-1),x1=clamp(xi+1,0,p.w-1);
+            bool below=yi+1>=0 && yi+1<p.h;
+            for(int c=0;c<3;++c){
+                vec2 v1=lerp(level(rgb[3*(ys*p.w+x0)+c]),level(rgb[3*(ys*p.w+x1)+c]),dx),v2=v1;
+                if(below) v2=lerp(level(rgb[3*((yi+1)*p.w+x0)+c]),level(rgb[3*((yi+1)*p.w+x1)+c]),dx);
+                o[c]=out8(ffFloor(ffAdd(v1,ffMul(ffAdd(v2,-v1),dy))));
+            }
+        }
+        other[j]=o.r; other[j+1]=o.g; other[j+2]=o.b;
+    }
+}
