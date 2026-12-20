@@ -75,12 +75,12 @@ Image DamageStage::apply(const Image& in, const Settings& p, const FrameInfo&) c
     for (int c = 0; c < 3; ++c) fw[c] = fog[c] / std::max(fmax, 1e-6);
     std::vector<double> x(in.data.begin(), in.data.end());
     uint64_t key = rnd::key({305 + p.integer("Roll")});
-    if (p.number("Texture")) {
-        double amt = p.number("Texture") / 20 * a;
+    if (p.number("Texture", 14)) {
+        double amt = p.number("Texture", 14) / 20 * a;
         auto b = blur(in.data, w, h, std::max(.55, std::max(w, h) * .0012));
         for (size_t i = 0; i < x.size(); ++i) x[i] += (b[i] - x[i]) * amt * .6;
     }
-    if (p.number("Mottle")) {
+    if (p.number("Mottle", 14)) {
         std::vector<float> grid(13 * 17 * 3);
         for (size_t i = 0; i < grid.size(); ++i) grid[i] = float(rnd::normal(key, int64_t(i)));
         for (size_t i = 0; i < grid.size(); i += 3) {
@@ -88,16 +88,16 @@ Image DamageStage::apply(const Image& in, const Settings& p, const FrameInfo&) c
             for (int c = 0; c < 3; ++c) grid[i + c] = .65f * mean + .35f * grid[i + c];
         }
         auto noise = resize3(grid, 17, 13, w, h);
-        double k = p.number("Mottle") / 20 * a * .145;
+        double k = p.number("Mottle", 14) / 20 * a * .145;
         for (size_t i = 0; i < x.size(); i += 3) {
             double shade = std::pow(std::max(1 - luma(&x[i]) / .7, 0.0), 1.2);
             for (int c = 0; c < 3; ++c) x[i + c] += noise[i + c] * fw[c] * shade * k;
         }
     }
-    if (p.number("Edge Fog")) {
+    if (p.number("Edge Fog", 10)) {
         double edge[4];
         for (int i = 0; i < 4; ++i) edge[i] = .45 + rnd::uniform(key, 1000 + i);
-        double k = a * .25 * (p.number("Edge Fog") / 20);
+        double k = a * .25 * (p.number("Edge Fog", 10) / 20);
         for (int y = 0; y < h; ++y)
             for (int xx = 0; xx < w; ++xx) {
                 double u = w > 1 ? double(xx) / (w - 1) : 0, v = h > 1 ? double(y) / (h - 1) : 0;

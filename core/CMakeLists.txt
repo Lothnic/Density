@@ -1,6 +1,6 @@
 add_library(lumencore2 STATIC image.cpp settings.cpp film.cpp graph.cpp lut.cpp tone.cpp colour.cpp optics.cpp resample.cpp grain.cpp
   pil.cpp frames.cpp temporal.cpp tube.cpp damage.cpp
-  film/gold.cpp film/crystal.cpp)
+  film/gold.cpp film/crystal.cpp print.cpp)
 target_include_directories(lumencore2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 find_package(OpenMP)
 # lut.cpp: Hald images, ICC descriptions, user profile metadata and digests (OpenSSL, zlib).
