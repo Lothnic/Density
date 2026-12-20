@@ -30,10 +30,11 @@ endif()
 enable_testing()
 add_subdirectory(core)
 
-# api/: the lane contracts (docs/2.0.md "Lanes"). Headers only until a lane adds its sources.
-add_library(lumenapi INTERFACE)
-target_include_directories(lumenapi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/api)
-target_link_libraries(lumenapi INTERFACE lumencore2 nlohmann_json::nlohmann_json SQLite::SQLite3)
+# api/: the lane contracts (docs/2.0.md "Lanes") and their implementations.
+find_package(OpenSSL REQUIRED)
+add_library(lumenapi STATIC api/keyframes.cpp api/history.cpp api/stocks_user.cpp)
+target_include_directories(lumenapi PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/api)
+target_link_libraries(lumenapi PUBLIC lumencore2 nlohmann_json::nlohmann_json SQLite::SQLite3 PRIVATE OpenSSL::Crypto)
 
 add_subdirectory(cli)
 add_subdirectory(tests)

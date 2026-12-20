@@ -3,17 +3,21 @@
 // registered on the engine. Shared by lumendesk and the offscreen smoke test.
 #include <QQmlEngine>
 #include <QQuickImageProvider>
+#include "grade.h"
 #include "graph.h"
 
 // image://graph/chart: Test_chart.png through Graph with 1.0's demo grade (main.Desk.demo), rendered
 // as a proxy fitting the requested size (1100 px long side by default) with the full-size grain span.
+// image://graph/grade/<revision>: the same with the grade being edited.
 class GraphImageProvider : public QQuickImageProvider {
 public:
-    GraphImageProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+    explicit GraphImageProvider(const GradeModel* grade = nullptr)
+        : QQuickImageProvider(QQuickImageProvider::Image), grade(grade) {}
     QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override;
 
 private:
     Graph graph;
+    const GradeModel* grade;
 };
 
 // Image <-> QImage (8-bit RGB, values clipped and rounded as 1.0 to_image).
@@ -22,5 +26,5 @@ QImage toQImage(const Image& x);
 // 1.0 main.Desk.demo grade with the stock resolved against the registry.
 Settings demoGrade();
 
-// Adds the providers to an engine before Main.qml loads.
+// Adds the providers and the `grade` object to an engine before Main.qml loads.
 void setupEngine(QQmlEngine& engine);

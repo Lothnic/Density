@@ -39,6 +39,9 @@ ApplicationWindow {
         }
     }
 
+    Shortcut { sequences: [StandardKey.Undo]; onActivated: grade.undo() }
+    Shortcut { sequences: [StandardKey.Redo, "Ctrl+Shift+Z"]; onActivated: grade.redo() }
+
     header: Rectangle {
         height: 48
         color: Theme.window
@@ -76,8 +79,8 @@ ApplicationWindow {
                 }
             }
             Label { text: window.projectName; color: Theme.muted; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
-            ShellButton { text: "Undo"; enabled: false }
-            ShellButton { text: "Redo"; enabled: false }
+            ShellButton { objectName: "undo"; text: "Undo"; enabled: grade.canUndo; onClicked: grade.undo() }
+            ShellButton { objectName: "redo"; text: "Redo"; enabled: grade.canRedo; onClicked: grade.redo() }
             ShellButton { id: compare; objectName: "compare"; text: "Compare"; checkable: true }
         }
     }
@@ -106,7 +109,7 @@ ApplicationWindow {
                         anchors.margins: 8
                         asynchronous: true
                         fillMode: Image.PreserveAspectFit
-                        source: "image://graph/chart"
+                        source: "image://graph/grade/" + grade.revision
                     }
                 }
                 Placeholder { label: "Filmstrip · Timeline"; Layout.fillWidth: true; Layout.preferredHeight: 96 }
@@ -118,10 +121,12 @@ ApplicationWindow {
                 Layout.preferredWidth: Theme.adjustments
                 Layout.fillWidth: false
                 Layout.fillHeight: true
-                Repeater {
-                    model: window.workspaces
-                    Placeholder { required property string modelData; label: modelData }
-                }
+                Placeholder { label: "Library" }
+                Adjustments { objectName: "develop"; title: "DEVELOP"; modules: ["Light", "Color", "Texture", "Optics"] }
+                Adjustments { objectName: "filmLab"; title: "FILM LAB"; modules: ["Stock", "Expired", "Diffuse", "Prints"] }
+                Placeholder { label: "Motion" }
+                Placeholder { label: "Microscope" }
+                Placeholder { label: "Deliver" }
             }
         }
     }
