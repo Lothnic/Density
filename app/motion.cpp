@@ -357,6 +357,7 @@ void Transport::togglePlay() {  // main.Desk.toggle
         if (audio_->valid()) {
             audioChannels_ = format.channelCount();
             sink_ = new QAudioSink(device, format, this);
+            if (qEnvironmentVariableIsSet("LUMEN_MUTE")) sink_->setVolume(0);  // tests: keep the A/V clock, no sound
             audioOut_ = sink_->start();
             feedAudio();
         }
