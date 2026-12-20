@@ -157,3 +157,36 @@ except their owner: `resample.cpp` (optics), `pil.cpp` (texture), `numpyrng.h` a
 | grain-colour | GrainStage (classic grain), InputSpaceStage (colour.to_working, OCIO/LittleCMS) | core/grain.cpp, core/colour.cpp, core/grain.comp, core/colour.comp, tests/test_gpu_grain.cpp | `grainCell` is the `scramble` hash plus Box-Muller: port it exactly and use `sampled()`. Bake the input transform into a 3D table on the host (OCIO CPU processor over a lattice). Keep the 8-bit rounding. If a space misses one level, keep that space on the CPU. |
 | texture | DustStage, ScratchStage, WeaveStage, FrameStage | core/temporal.cpp, core/frames.cpp, core/pil.cpp, core/texture.comp, tests/test_gpu_texture.cpp | These stages work on 8-bit planes (`pil::fromImage` quantising). Specks, scratches and frame drawing use Pillow primitives and the `rnd::` hash. Weave is a Pillow affine resample. Port what reproduces exactly; Pillow ellipse/line rasterisation may stay on the CPU, and the reason goes here. |
 | renderers | GoldStage (Renderer 1, gold physics), TubeStage (Renderer 2) | core/film/gold.cpp, core/tube.cpp, core/gold.comp, core/tube.comp, tests/test_gpu_renderers.cpp | Alternative renderers, off by default. Gold's film model uses doubles in places; `shaderFloat64` is enabled only on crystal-capable devices, so prefer float within bounds. Graph::run stops after the tube read; export and playback carry `Tube` charge outside the graph (state stays host-side). |
+
+## Lane: print
+
+`core/print.comp`, host code in `core/print.cpp` (`AgeStage::gpu`, `PrintStage::gpu`, and the shared
+`printPass`, `printTaps`, `printBlur` declared in `print.h`) and `core/damage.cpp` (`DamageStage::gpu`).
+Age, cinema, darkroom, scanner, optical and LED are one per-pixel pass. Sharpen reads the input's
+neighbours, so with Sharpen the pass writes binding 1 and swaps. The projector flare and the damage texture
+are `lab.blur`. On frames where it runs at full size, a vertical Gaussian pass writes binding 1, and the
+final pass does the horizontal pass. Otherwise one pass does the Pillow bilinear downscale into binding 1,
+then a vertical and a horizontal Gaussian run on the small copy, and the final pass resizes it back up
+(taps from `taps()`, the same `precompute_coeffs` the CPU uses). The mottle grid is drawn on the host with
+`rnd::normal`, the CPU's own counter hash (663 values), and resized up in the final pass. The parts that
+use random numbers therefore match like the deterministic ones. The CPU darkroom returns no luma, so the
+grain stage reads the print. The device darkroom writes that luma (`clip(lum(print))`).
+
+Parity (`tests/test_gpu_print.cpp`, RTX 4060; llvmpipe the same within 0.0002): every case has max
+<= 0.0001 and mean <= 0.00001 levels. The cases are the three age references, cinema, darkroom, scanner,
+optical, LED, projector and damage references, the 1023x767 frame, a region, and a 4000x300 damage
+frame (downscaled blur). The Vulkan graph (aged darkroom, then classic grain on the CPU reading luma)
+also has max 0.0001.
+
+1920x1080, ms, CPU `apply` / Vulkan stage alone (one upload and one download, ~7 ms of it). Load
+average was 25-60 (other builds), so expect large noise: age 273 / 14, cinema 169 / 27, darkroom
+126 / 31, scanner + sharpen 117 / 37, projector 206 / 17, damage (texture, mottle, edge fog) 334 / 14.
+`bench preview` has no look with these stages, so it does not change.
+
+Kept on the CPU (gpu() returns false and queues nothing):
+- Projector with Sharpen: it needs the flare, the input's neighbours and the result at the same time.
+  That is three frame-sized buffers, and GpuFrame has two.
+- `lab.blur`'s downscaled copy and its vertical pass share the spare RGB buffer. When they do not fit
+  (2 * small > frame: long side 240-340 px for the projector, 2500-3500 px for damage), the stage runs
+  on the CPU.
+- White point equal to Black point: 0/0 is NaN on the CPU, and the device clamps NaN its own way.

@@ -6,6 +6,10 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "gpu.h"
+#ifdef WITH_VULKAN
+#include "print_comp.h"
+#endif
 
 namespace {
 const double luma[3] = {.2126, .7152, .0722};
@@ -84,7 +88,7 @@ double normal(uint64_t key, uint64_t i) {  // Box-Muller
 
 // 1.0 lab.age_params: strength a, then per channel fog, gain and gamma.
 struct Aged {
-    double a, fog[3], gain[3], gamma[3];
+    double a, fog[3], gain[3], gamma[3], scale[3];
 };
 Aged aged(const Settings& s, double iso) {
     // Fog colour, per-channel speed loss, per-channel contrast loss per character (lab.CASTS).
@@ -102,12 +106,19 @@ Aged aged(const Settings& s, double iso) {
         g.gain[c] = std::pow(2., -1.5 * g.a * cast[1][c]);
         g.gamma[c] = 1 - .3 * g.a * cast[2][c];
     }
+    bool correct = s.flag("Lab correction");
+    for (int c = 0; c < 3; ++c)
+        g.scale[c] = correct ? std::clamp(.18 / (.18 * std::pow(g.gain[c], g.gamma[c]) + g.fog[c]), 1. / 16, 16.) : 1;
     return g;
 }
 
+// Print density as a logistic of log exposure, anchored so mid grey prints near 0.46 (lab.PRINTS).
+const double contrast[3] = {1, .9, 1.35}, white[3][3] = {{1, 1, 1}, {1.04, 1, .93}, {.99, 1, 1.02}};
+// Paper grade 2 is neutral; each grade scales contrast in logit space by 2^0.3 (lab.TONES).
+const double tones[5][3] = {{.9, .82, .95}, {1, .84, .62}, {.86, .92, 1}, {.55, .74, 1}, {.97, .93, .86}};
+const double warm[3] = {.06, .02, -.06};
+
 Image cinema(const Image& in, const Settings& s) {
-    // Print density as a logistic of log exposure, anchored so mid grey prints near 0.46 (lab.PRINTS).
-    static const double contrast[3] = {1, .9, 1.35}, white[3][3] = {{1, 1, 1}, {1.04, 1, .93}, {.99, 1, 1.02}};
     int paper = std::clamp(s.integer("Paper"), 0, 2);
     double k = .6 * contrast[paper] * s.number("Print contrast") / 70, shift = s.number("Print exposure") * .05;
     Image out = in;
@@ -119,9 +130,6 @@ Image cinema(const Image& in, const Settings& s) {
 }
 
 Image darkroom(const Image& in, const Settings& s) {
-    // Paper grade 2 is neutral; each grade scales contrast in logit space by 2^0.3 (lab.TONES).
-    static const double tones[5][3] = {{.9, .82, .95}, {1, .84, .62}, {.86, .92, 1}, {.55, .74, 1}, {.97, .93, .86}};
-    static const double warm[3] = {.06, .02, -.06};
     double c = std::pow(2., (s.number("Grade") * .5 - 2) * .3), warmth = s.number("Paper warmth") / 20;
     const double* low = tones[std::clamp(s.integer("Shadow toner"), 0, 4)];
     const double* high = tones[std::clamp(s.integer("Highlight toner"), 0, 4)];
@@ -141,24 +149,109 @@ Image darkroom(const Image& in, const Settings& s) {
 }
 }  // namespace
 
-// ponytail: no GPU paths yet; idle grades leave the device-resident frame alone.
-bool AgeStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const { return !s.number("Years"); }
-bool PrintStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const {
-    return s.integer("Output") <= 0 || s.integer("Output") > 6;
+void printPass(GpuFrame& g, PrintPush q, int mode, int W, int H, const std::vector<float>& t, bool swap, bool luma) {
+#ifdef WITH_VULKAN
+    q.mode = mode, q.W = W, q.H = H;
+    g.pass(print_comp, sizeof print_comp, q, uint32_t(W + 15) / 16, uint32_t(H + 15) / 16, t, swap, luma);
+#endif
+}
+
+int printTaps(std::vector<float>& t, int in, int out) {
+    const Taps k = taps(in, out);
+    const int at = int(t.size());
+    t.push_back(float(k.size));
+    for (int o = 0; o < out; ++o) {
+        t.push_back(float(k.start[o]));
+        t.push_back(float(k.count[o]));
+        t.insert(t.end(), k.k.begin() + ptrdiff_t(o) * k.size, k.k.begin() + ptrdiff_t(o + 1) * k.size);
+    }
+    return at;
+}
+
+bool printBlur(GpuFrame& g, PrintPush& q, std::vector<float>& t, double sigma) {
+    // As labBlur (resample.cpp): a Gaussian, on a copy downscaled by sigma / 3 when that is over 1.
+    q.w = g.width(), q.h = g.height(), q.sw = q.w, q.sh = q.h;
+    const double s = std::max(1., sigma / 3);
+    if (s > 1) {
+        q.sw = std::max(1, int(std::nearbyint(q.w / s))), q.sh = std::max(1, int(std::nearbyint(q.h / s)));
+        // ponytail: the small copy and its vertical pass share the spare RGB buffer; when they do not fit
+        // (long side 240-340 px for the projector, 2500-3500 px for damage) the stage runs on the CPU.
+        if (2 * int64_t(q.sw) * q.sh > int64_t(q.w) * q.h) return false;
+        sigma /= s;
+        q.flags |= PrintPush::SMALL;
+    }
+    q.r = int(4 * sigma + .5);
+    std::vector<double> k(size_t(2 * q.r + 1));
+    double sum = 0;
+    for (int i = -q.r; i <= q.r; ++i) sum += k[i + q.r] = std::exp(-.5 / (sigma * sigma) * double(i * i));
+    for (double v : k) t.push_back(float(v / sum));
+    if (s <= 1) return printPass(g, q, 5, q.w, q.h, t), true;
+    q.dH = printTaps(t, q.w, q.sw), q.dV = printTaps(t, q.h, q.sh);
+    q.uH = printTaps(t, q.sw, q.w), q.uV = printTaps(t, q.sh, q.h);
+    for (int mode : {4, 5, 6}) printPass(g, q, mode, q.sw, q.sh, t);
+    return true;
+}
+
+bool AgeStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo&) const {
+    if (!s.number("Years")) return true;
+    const Aged a = aged(s, s.number("profile.iso", 200));
+    PrintPush q{};
+    q.w = g.width(), q.h = g.height();
+    for (int c = 0; c < 3; ++c)
+        q.v[c] = float(a.gain[c]), q.v[3 + c] = float(a.gamma[c]), q.v[6 + c] = float(a.fog[c]), q.v[9 + c] = float(a.scale[c]);
+    printPass(g, q, 0, q.w, q.h, {});
+    return true;
+}
+
+bool PrintStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo&) const {
+    const int mode = s.integer("Output");
+    if (mode <= 0 || mode > 6) return true;
+    PrintPush q{};
+    q.w = g.width(), q.h = g.height(), q.sub = mode;
+    if (mode == 1) {  // as cinema()
+        const int paper = std::clamp(s.integer("Paper"), 0, 2);
+        q.v[0] = float(.6 * contrast[paper] * s.number("Print contrast") / 70), q.v[1] = float(s.number("Print exposure") * .05);
+        q.v[2] = float(logit(.46));
+        for (int c = 0; c < 3; ++c) q.v[3 + c] = float(white[paper][c]);
+        printPass(g, q, 1, q.w, q.h, {});
+        return true;
+    }
+    if (mode == 2) {  // as darkroom(). Its CPU result has no luma, so the grain stage reads the print: write that.
+        const double* low = tones[std::clamp(s.integer("Shadow toner"), 0, 4)];
+        const double* high = tones[std::clamp(s.integer("Highlight toner"), 0, 4)];
+        q.v[0] = float(std::pow(2., (s.number("Grade") * .5 - 2) * .3));
+        for (int c = 0; c < 3; ++c)
+            q.v[1 + c] = float(s.number("Paper warmth") / 20 * warm[c]), q.v[4 + c] = float(low[c] - 1), q.v[8 + c] = float(high[c] - 1);
+        q.v[7] = float(s.number("Shadows tone") / 50), q.v[11] = float(s.number("Highlights tone") / 50);
+        q.flags |= PrintPush::LUMA;
+        printPass(g, q, 2, q.w, q.h, {}, false, true);
+        return true;
+    }
+    const double black = s.number("Black point") / 100, span = (s.number("White point") - s.number("Black point")) / 100;
+    const double sharpen = s.number("Sharpen");
+    if (!span) return false;  // ponytail: 0/0 is NaN on the CPU; the device clamps NaN its own way
+    // ponytail: the projector's sharpen needs the flare, the input's neighbours and the result at once:
+    // three frames, and GpuFrame has two. It stays on the CPU.
+    if (mode == 6 && sharpen) return false;
+    q.v[0] = float(black), q.v[1] = float(span), q.v[2] = float(sharpen * .05 / span);
+    std::vector<float> t;
+    if (mode == 6) {
+        q.flags |= PrintPush::FLARE;
+        if (!printBlur(g, q, t, std::max(1., std::max(q.w, q.h) / 80.))) return false;
+    }
+    if (sharpen) q.flags |= PrintPush::SHARPEN;
+    printPass(g, q, 3, q.w, q.h, t, sharpen != 0);  // sharpen reads neighbours, so it writes binding 1
+    return true;
 }
 
 Image AgeStage::apply(Image in, const Settings& s, const FrameInfo&) const {
     if (!s.number("Years")) return in;
     Aged g = aged(s, s.number("profile.iso", 200));
-    bool correct = s.flag("Lab correction");
-    double scale[3];
-    for (int c = 0; c < 3; ++c)
-        scale[c] = correct ? std::clamp(.18 / (.18 * std::pow(g.gain[c], g.gamma[c]) + g.fog[c]), 1. / 16, 16.) : 1;
     Image out = in;
     for (size_t i = 0; i < out.data.size(); ++i) {
         int c = int(i % 3);
         double z = std::max(linear(in.data[i]) * g.gain[c] / .18, 0.);
-        out.data[i] = float(display((.18 * std::pow(z, g.gamma[c]) + g.fog[c]) * scale[c]));
+        out.data[i] = float(display((.18 * std::pow(z, g.gamma[c]) + g.fog[c]) * g.scale[c]));
     }
     return out;
 }

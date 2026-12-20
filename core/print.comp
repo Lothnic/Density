@@ -1,0 +1,137 @@
+#version 450
+// AgeStage, PrintStage and DamageStage on the device (core/print.cpp, core/damage.cpp). The CPU loops run in
+// double; these are the same operations in the same order, in float. Modes: 0 age, 1 cinema, 2 darkroom,
+// 3 scanner/optical/LED/projector (sub = Output), 4-6 lab.blur (downscale; vertical, horizontal Gaussian),
+// 7 damage. The blur leaves its result in binding 1 for the final pass: full size, or the small copy at 0.
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0,std430) buffer Frame { float rgb[]; };
+layout(binding=1,std430) buffer Other { float other[]; };
+layout(binding=2,std430) buffer Luma { float luma[]; };
+// [0, 2r] Gaussian kernel; resize taps at dH dV uH uV mH mV (ksize, then per output: start, count, ksize
+// weights); the mottle grid (13 x 17 x 3) at grid.
+layout(binding=3,std430) readonly buffer Tables { float t[]; };
+layout(push_constant) uniform Push {
+    int mode,W,H,w,h,sw,sh,r,flags,sub,dH,dV,uH,uV,mH,mV,grid;
+    float v[15];
+} p;
+const int SMALL=1,SHARPEN=2,TEXTURE=4,MOTTLE=8,EDGE=16,FLARE=32,LUMA=64;
+
+float clip01(float x){ return clamp(x,0.,1.); }
+float lum(vec3 c){ return c.r*.2126+c.g*.7152+c.b*.0722; }
+float linear(float x){ x=clip01(x); return x<=.04045 ? x/12.92 : pow((x+.055)/1.055,2.4); }
+float display(float x){ x=clip01(x); return x<=.0031308 ? x*12.92 : 1.055*pow(x,1./2.4)-.055; }
+float expit(float x){ return 1./(1.+exp(-x)); }
+float logit(float x){ return log(x/(1.-x)); }
+float pos(float x,float e){ return x>0. ? pow(x,e) : 0.; }  // pow(0, e) without relying on log2(0)
+
+vec3 frame(int x,int y){ int j=3*(y*p.w+x); return vec3(rgb[j],rgb[j+1],rgb[j+2]); }
+vec3 small(int x,int y,int at){ int j=at+3*(y*p.sw+x); return vec3(other[j],other[j+1],other[j+2]); }
+// 0: the blur source (the frame, or the projector's flare source from it), 1: the small blurred copy,
+// 2: the mottle grid.
+vec3 fetch(int which,int x,int y){
+    if(which==1) return small(x,y,0);
+    if(which==2){ int j=p.grid+3*(y*17+x); return vec3(t[j],t[j+1],t[j+2]); }
+    vec3 c=frame(x,y);
+    if((p.flags&FLARE)!=0){ c=clamp(c,0.,1.); c*=max((lum(c)-.65)/.35,0.); }
+    return c;
+}
+// Pillow bilinear resize: the horizontal pass, then the vertical one over its results.
+vec3 resize(int which,int x,int y,int oh,int ov){
+    int bh=oh+1+x*(int(t[oh])+2),bv=ov+1+y*(int(t[ov])+2);
+    int sx=int(t[bh]),nx=int(t[bh+1]),sy=int(t[bv]),ny=int(t[bv+1]);
+    vec3 acc=vec3(0.);
+    for(int j=0;j<ny;++j){
+        vec3 row=vec3(0.);
+        for(int i=0;i<nx;++i) row+=t[bh+2+i]*fetch(which,sx+i,sy+j);
+        acc+=t[bv+2+j]*row;
+    }
+    return acc;
+}
+// lab.blur at (x, y): the horizontal Gaussian of the vertical pass, or the small copy resized up.
+vec3 blurred(int x,int y){
+    if((p.flags&SMALL)!=0) return resize(1,x,y,p.uH,p.uV);
+    vec3 acc=t[p.r]*small(x,y,0);
+    for(int d=1;d<=p.r;++d) acc+=(small(clamp(x-d,0,p.w-1),y,0)+small(clamp(x+d,0,p.w-1),y,0))*t[p.r+d];
+    return acc;
+}
+vec3 col(int x,int y){ return clamp(frame(clamp(x,0,p.w-1),clamp(y,0,p.h-1)),0.,1.); }
+
+void main(){
+    int x=int(gl_GlobalInvocationID.x),y=int(gl_GlobalInvocationID.y);
+    if(x>=p.W || y>=p.H) return;
+    if(p.mode>=4 && p.mode<=6){
+        vec3 c;
+        int n=3*p.sw*p.sh,out_=0;
+        if(p.mode==4) c=resize(0,x,y,p.dH,p.dV);
+        else if(p.mode==5 && (p.flags&SMALL)==0){  // full size: frame -> binding 1
+            c=t[p.r]*fetch(0,x,y);
+            for(int d=1;d<=p.r;++d) c+=(fetch(0,x,max(y-d,0))+fetch(0,x,min(y+d,p.h-1)))*t[p.r+d];
+        } else if(p.mode==5){  // small copy at 0 -> n
+            c=t[p.r]*small(x,y,0);
+            for(int d=1;d<=p.r;++d) c+=(small(x,max(y-d,0),0)+small(x,min(y+d,p.sh-1),0))*t[p.r+d];
+            out_=n;
+        } else {  // n -> 0
+            c=t[p.r]*small(x,y,n);
+            for(int d=1;d<=p.r;++d) c+=(small(max(x-d,0),y,n)+small(min(x+d,p.sw-1),y,n))*t[p.r+d];
+        }
+        int j=out_+3*(y*p.W+x);
+        other[j]=c.r; other[j+1]=c.g; other[j+2]=c.b;
+        return;
+    }
+    int i=y*p.w+x,j=3*i;
+    vec3 c=frame(x,y);
+    if(p.mode==0){
+        for(int k=0;k<3;++k){
+            float z=max(linear(c[k])*p.v[k]/.18,0.);
+            c[k]=display((.18*pos(z,p.v[3+k])+p.v[6+k])*p.v[9+k]);
+        }
+    } else if(p.mode==1){
+        for(int k=0;k<3;++k){
+            float stops=log2(max(linear(c[k]),1e-5)/.18)+p.v[1];
+            c[k]=clip01(expit(p.v[0]*stops+p.v[2])*p.v[3+k]);
+        }
+    } else if(p.mode==2){
+        for(int k=0;k<3;++k) c[k]=expit(p.v[0]*logit(clamp(c[k],1e-4,1.-1e-4)));
+        float l=lum(c);
+        for(int k=0;k<3;++k) c[k]=clip01(c[k]*(1.+p.v[1+k]*l));
+        l=lum(c);
+        float lo=(1.-l)*(1.-l),hi=l*l;
+        for(int k=0;k<3;++k) c[k]=clip01(c[k]+c[k]*p.v[4+k]*lo*p.v[7]+c[k]*p.v[8+k]*hi*p.v[11]);
+        if((p.flags&LUMA)!=0) luma[i]=clip01(lum(c));
+    } else if(p.mode==3){
+        vec3 a=clamp(c,0.,1.);
+        if(p.sub==3){
+            c=a*.935+.045;
+            c+=max(1.-2.*lum(c),0.)*vec3(-.015,.015,.025);
+        } else if(p.sub==4) c=(a*.99+.01)*vec3(1.02,1.005,.985);
+        else if(p.sub==5) c=a+max(2.*lum(a)-1.,0.)*vec3(-.005,0.,.015);
+        else {  // row vector times matrix, plus the highlight flare
+            vec3 f=blurred(x,y);
+            const mat3 m=mat3(1.1,-.05,-.05, -.05,1.1,-.05, -.1,.15,.95);  // columns: output channels
+            for(int k=0;k<3;++k){
+                float o=clip01(a.r*m[k][0]+a.g*m[k][1]+a.b*m[k][2]);
+                c[k]=o+.1*(1.-o)*f[k];
+            }
+        }
+        c=clamp((c-p.v[0])/p.v[1],0.,1.);
+        if((p.flags&SHARPEN)!=0){  // 3-tap [.25 .5 .25] blur, rows then columns, edges repeated
+            vec3 soft=vec3(0.);
+            for(int d=-1;d<=1;++d)
+                soft+=(d==0 ? .5 : .25)*(col(x+d,y-1)*.25+col(x+d,y)*.5+col(x+d,y+1)*.25);
+            c=clamp(c+(a-soft)*p.v[2],0.,1.);
+            other[j]=c.r; other[j+1]=c.g; other[j+2]=c.b;
+            return;
+        }
+    } else {
+        vec3 fw=vec3(p.v[3],p.v[4],p.v[5]);
+        if((p.flags&TEXTURE)!=0) c+=(blurred(x,y)-c)*p.v[0]*.6;
+        if((p.flags&MOTTLE)!=0) c+=resize(2,x,y,p.mH,p.mV)*fw*pos(max(1.-lum(c)/.7,0.),1.2)*p.v[1];
+        if((p.flags&EDGE)!=0){
+            float u=p.w>1 ? float(x)/float(p.w-1) : 0.,s=p.h>1 ? float(y)/float(p.h-1) : 0.;
+            float f=p.v[6]*exp(-u*13.)+p.v[7]*exp(-(1.-u)*13.)+p.v[8]*exp(-s*13.)+p.v[9]*exp(-(1.-s)*13.);
+            c+=f*fw*p.v[2];
+        }
+        c=clamp(c,0.,1.);
+    }
+    rgb[j]=c.r; rgb[j+1]=c.g; rgb[j+2]=c.b;
+}

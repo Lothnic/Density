@@ -3,6 +3,8 @@
 #include <cmath>
 #include <stdexcept>
 #include "frames.h"
+#include "gpu.h"
+#include "print.h"
 
 namespace {
 const int STORAGE_C[3] = {5, 20, 35};
@@ -57,14 +59,13 @@ std::vector<float> blur(const std::vector<float>& x, int w, int h, double sigma)
     gauss(small, sw, sh, sigma / s);
     return resize3(small, sw, sh, w, h);
 }
-}  // namespace
 
-// ponytail: no GPU path yet; an idle grade leaves the device-resident frame alone.
-bool DamageStage::gpu(GpuFrame&, const Settings& p, const FrameInfo&) const { return !p.number("Years"); }
-
-Image DamageStage::apply(Image in, const Settings& p, const FrameInfo&) const {
-    if (!p.number("Years")) return in;
-    int w = in.width, h = in.height;
+// lab.age_params strength `a`, fog weights and the roll's draws, for both paths.
+struct Aging {
+    double a, fw[3], edge[4];
+    uint64_t key;
+};
+Aging aging(const Settings& p) {
     const int storage = p.integer("Storage"), hue = p.flag("profile.is_bw") ? 3 : p.integer("Character");
     if (storage < 0 || storage >= 3) throw std::invalid_argument("Storage out of range");
     if (hue < 0 || hue >= 4) throw std::invalid_argument("Character out of range");
@@ -74,23 +75,66 @@ Image DamageStage::apply(Image in, const Settings& p, const FrameInfo&) const {
     double a = 1 - std::exp(-age / 40 * std::pow(std::max(50.0, iso) / 200, .4));
     double fog[3], fmax = 0;
     for (int c = 0; c < 3; ++c) fmax = std::max(fmax, fog[c] = .1 * a * FOG[hue][c]);
-    double fw[3];
-    for (int c = 0; c < 3; ++c) fw[c] = fog[c] / std::max(fmax, 1e-6);
+    Aging g;
+    g.a = a;
+    for (int c = 0; c < 3; ++c) g.fw[c] = fog[c] / std::max(fmax, 1e-6);
+    g.key = rnd::key({305 + p.integer("Roll")});
+    for (int i = 0; i < 4; ++i) g.edge[i] = .45 + rnd::uniform(g.key, 1000 + i);
+    return g;
+}
+
+// 13 x 17 x 3 normal draws, each mixed with its cell's mean.
+std::vector<float> mottleGrid(uint64_t key) {
+    std::vector<float> grid(13 * 17 * 3);
+    for (size_t i = 0; i < grid.size(); ++i) grid[i] = float(rnd::normal(key, int64_t(i)));
+    for (size_t i = 0; i < grid.size(); i += 3) {
+        float mean = (grid[i] + grid[i + 1] + grid[i + 2]) / 3;
+        for (int c = 0; c < 3; ++c) grid[i + c] = .65f * mean + .35f * grid[i + c];
+    }
+    return grid;
+}
+}  // namespace
+
+// print.comp mode 7; the texture blur and the mottle resize as Pillow/SciPy, in float.
+bool DamageStage::gpu(GpuFrame& g, const Settings& p, const FrameInfo&) const {
+    if (!p.number("Years")) return true;
+    const Aging d = aging(p);
+    PrintPush q{};
+    q.w = g.width(), q.h = g.height();
+    std::vector<float> t;
+    if (p.number("Texture")) {
+        q.flags |= PrintPush::TEXTURE, q.v[0] = float(p.number("Texture") / 20 * d.a);
+        if (!printBlur(g, q, t, std::max(.55, std::max(q.w, q.h) * .0012))) return false;
+    }
+    if (p.number("Mottle")) {
+        q.flags |= PrintPush::MOTTLE, q.v[1] = float(p.number("Mottle") / 20 * d.a * .145);
+        const std::vector<float> grid = mottleGrid(d.key);
+        q.grid = int(t.size());
+        t.insert(t.end(), grid.begin(), grid.end());
+        q.mH = printTaps(t, 17, q.w), q.mV = printTaps(t, 13, q.h);
+    }
+    if (p.number("Edge Fog")) {
+        q.flags |= PrintPush::EDGE, q.v[2] = float(d.a * .25 * (p.number("Edge Fog") / 20));
+        for (int i = 0; i < 4; ++i) q.v[6 + i] = float(d.edge[i]);
+    }
+    for (int c = 0; c < 3; ++c) q.v[3 + c] = float(d.fw[c]);
+    printPass(g, q, 7, q.w, q.h, t);
+    return true;
+}
+
+Image DamageStage::apply(Image in, const Settings& p, const FrameInfo&) const {
+    if (!p.number("Years")) return in;
+    int w = in.width, h = in.height;
+    const Aging d = aging(p);
+    const double a = d.a, *fw = d.fw;
     std::vector<double> x(in.data.begin(), in.data.end());
-    uint64_t key = rnd::key({305 + p.integer("Roll")});
     if (p.number("Texture")) {
         double amt = p.number("Texture") / 20 * a;
         auto b = blur(in.data, w, h, std::max(.55, std::max(w, h) * .0012));
         for (size_t i = 0; i < x.size(); ++i) x[i] += (b[i] - x[i]) * amt * .6;
     }
     if (p.number("Mottle")) {
-        std::vector<float> grid(13 * 17 * 3);
-        for (size_t i = 0; i < grid.size(); ++i) grid[i] = float(rnd::normal(key, int64_t(i)));
-        for (size_t i = 0; i < grid.size(); i += 3) {
-            float mean = (grid[i] + grid[i + 1] + grid[i + 2]) / 3;
-            for (int c = 0; c < 3; ++c) grid[i + c] = .65f * mean + .35f * grid[i + c];
-        }
-        auto noise = resize3(grid, 17, 13, w, h);
+        auto noise = resize3(mottleGrid(d.key), 17, 13, w, h);
         double k = p.number("Mottle") / 20 * a * .145;
         for (size_t i = 0; i < x.size(); i += 3) {
             double shade = std::pow(std::max(1 - luma(&x[i]) / .7, 0.0), 1.2);
@@ -98,8 +142,7 @@ Image DamageStage::apply(Image in, const Settings& p, const FrameInfo&) const {
         }
     }
     if (p.number("Edge Fog")) {
-        double edge[4];
-        for (int i = 0; i < 4; ++i) edge[i] = .45 + rnd::uniform(key, 1000 + i);
+        const double* edge = d.edge;
         double k = a * .25 * (p.number("Edge Fog") / 20);
         for (int y = 0; y < h; ++y)
             for (int xx = 0; xx < w; ++xx) {
