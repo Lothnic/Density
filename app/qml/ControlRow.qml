@@ -31,6 +31,7 @@ RowLayout {
         model: row.spec.choices
         currentIndex: { grade.revision; return grade.menuIndex(row.name) }
         onActivated: (index) => grade.choice(row.name, index)
+        Accessible.name: row.title
         Layout.fillWidth: true
     }
     Slider {
@@ -44,6 +45,7 @@ RowLayout {
         // 1.0: pressing records one undo step for the whole drag; keys and wheel record each move.
         onPressedChanged: if (pressed) grade.remember()
         onMoved: grade.adjust(row.name, Math.round(value), pressed)
+        Accessible.name: row.title
         Layout.fillWidth: true
     }
     TextField {
@@ -53,6 +55,7 @@ RowLayout {
         horizontalAlignment: Text.AlignRight
         selectByMouse: true
         onEditingFinished: grade.entry(row.name, text)
+        Accessible.name: row.title + " value"
         Layout.preferredWidth: 56
     }
     ToolButton {
@@ -63,6 +66,7 @@ RowLayout {
         checkable: true
         checked: row.keyState === 2
         onClicked: grade.keyToggle(row.name)
+        Accessible.name: row.title + (row.keyState === 2 ? " keyframe at playhead" : row.keyState === 1 ? " has keyframes" : " no keyframes")
         ToolTip.visible: hovered
         ToolTip.text: row.keyState === 2 ? "Keyframe · " + grade.keyEasing(row.name) + ". Click to remove, right-click to change easing."
                                          : "Keyframe at the playhead. Right-click a keyframe to cycle linear, ease-in-out and hold."

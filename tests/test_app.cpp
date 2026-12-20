@@ -1,5 +1,6 @@
 // Offscreen smoke test of the QML app: load Main.qml, render one frame with the chart through
 // Graph, and drive the workspace tabs. Run with QT_QPA_PLATFORM=offscreen.
+#include <QScreen>
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -38,6 +39,10 @@ int main(int argc, char** argv) {
     CHECK(engine.rootObjects().size() == 1);
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects()[0]);
     CHECK(window);
+    // 1280 x 820 clamped to the screen's free area (offscreen: 800 x 600), so the status area shows.
+    CHECK(window->height() <= window->screen()->availableGeometry().height() && window->height() >= 600);
+    window->resize(1280, 820);
+    QCoreApplication::processEvents();
     auto* canvas = window->findChild<QQuickItem*>("canvas");
     CHECK(canvas);
     // The viewer canvas shows the demo chart: a 1100 x 756 proxy of the 1600 x 1100 still.
@@ -73,5 +78,11 @@ int main(int argc, char** argv) {
         QCoreApplication::processEvents();
         CHECK(stack->property("currentIndex").toInt() == i);
     }
+    // Microscope at 1280 x 720: the sidebar steps aside and the inspection view keeps its room.
+    window->resize(1280, 720);
+    tabs->setProperty("currentIndex", 4);
+    QCoreApplication::processEvents();
+    auto* sample = window->findChild<QQuickItem*>("microscopeImage");
+    CHECK(sample && sample->width() > 300 && !window->findChild<QQuickItem*>("workspaceStack")->isVisible());
     std::puts("PASS app");
 }

@@ -135,7 +135,8 @@ public:
     // switch to Renderer::submit (api/scheduler.h) when the scheduler lane lands.
     void setSource(const Image& proxy, const Settings& grade, int frame, int span, const Image& full = {});
     void setFrame(const Image& proxy, int frame, int span);  // seek/playback: same media, view kept
-    void setGrade(const Settings& grade);  // an edit: re-render the same source
+    void setGrade(const Settings& grade);  // an edit: re-render the same source (unchanged: nothing)
+    Image frame() const { return full_.width ? full_ : proxy_; }  // the source: full still, else the frame
 
     Q_INVOKABLE void fitView();
     Q_INVOKABLE void actualSize();                           // 100 %: one device pixel per image pixel

@@ -3,6 +3,8 @@
 //   lumen-cli [batch.py arguments]            batch rendering (cli/batch.cpp, when LUMEN_CLI_BATCH)
 //   lumen-cli --data-dir                      where the stock tables and recipes are read from
 //   lumen-cli render IN OUT [Key=Value ...]   grade a still through Graph; Stock takes an id or index
+//   lumen-cli grain_meter REF SIM [--crop X Y W H] [--json]   1.0 grain_meter.py
+//   lumen-cli benchmark [--width --height --runs --tile --backend --require-gpu]   1.0 benchmark.sh
 #include <OpenImageIO/imageio.h>
 #include <algorithm>
 #include <cstdio>
@@ -62,6 +64,9 @@ int main(int argc, char** argv) {
         std::printf("%s\n", shareDir().c_str());
         return 0;
     }
+    const std::vector<std::string> rest(argv + std::min(argc, 2), argv + argc);
+    if (argc >= 2 && !std::strcmp(argv[1], "grain_meter")) return grainMeter(rest);
+    if (argc >= 2 && !std::strcmp(argv[1], "benchmark")) return benchmark(rest);
     // ponytail: "render" as the first argument is the subcommand, not an input file named render.
     if (argc >= 4 && !std::strcmp(argv[1], "render")) try {
         return render(argc, argv);

@@ -24,12 +24,14 @@ class GradeModel : public QObject {
     Q_PROPERTY(bool raw READ raw WRITE setRaw NOTIFY changed)       // the source is a RAW photo
     Q_PROPERTY(QVariantList presets READ presets NOTIFY changed)
     Q_PROPERTY(QString presetName READ presetName NOTIFY changed)
+    Q_PROPERTY(QVariantMap map READ map NOTIFY changed)  // the settings as {key: tick}, for the recipe browser
 
 public:
     explicit GradeModel(QObject* parent = nullptr);
 
     Settings settings() const { return p_; }  // ticks as 1.0 stores them
     Settings graded() const;                   // with profile.* filled in; safe from any thread
+    Settings gradedAt(double t) const;         // graded() with keyframes evaluated at media time t; any thread
     const Keyframes& keyframes() const { return kf_; }
     const std::vector<Stock>& stocks() const { return stocks_; }
     void load(const Settings& p, const Keyframes& kf = {});  // a new edit: clears history
@@ -46,6 +48,9 @@ public:
     void setRaw(bool v);
     QVariantList presets() const;
     QString presetName() const;
+    QVariantMap map() const;
+    // A grade from QML (a recipe applied in the browser): its controls replace the settings as one undo step.
+    Q_INVOKABLE void applyMap(const QVariantMap& m);
 
     // Control spec (core/controls.inc): {name, label, min, max, scale, unit, decimals, choices}.
     Q_INVOKABLE QVariantMap control(const QString& k) const;
@@ -110,5 +115,6 @@ private:
     int revision_ = 0;
     mutable std::mutex lock_;
     Settings graded_;
+    Keyframes keysShared_;  // kf_ as of the last sync, for gradedAt (under lock_)
     mutable std::map<std::string, int> edges_;  // stock key -> table edge, for the info line
 };

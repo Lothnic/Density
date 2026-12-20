@@ -139,6 +139,11 @@ int main(int argc, char** argv) {
     b->setPositive(true);
     waitIdle(b);
     CHECK(b->image() == photo && negative != photo);
+    // Mode changes while a render runs: the dropped queued render must not leave busy stuck.
+    b->setMode("Photo");
+    b->setMode("Statistical");
+    b->setMode("Density");
+    waitIdle(b);
     root.reset();
     std::puts("PASS microscope_ui");
 }

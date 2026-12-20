@@ -1,6 +1,7 @@
 #include "app.h"
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <QQmlContext>
 #include "desk.h"
 #include "lut.h"
@@ -58,6 +59,9 @@ QImage GraphImageProvider::requestImage(const QString& id, QSize* size, const QS
 }
 
 Desk* setupEngine(QQmlEngine& engine) {
+    // The transport first: children are deleted in creation order, and its decode threads (joined in
+    // its destructor) call into the grade.
+    auto* transport = new Transport(&engine);
     auto* grade = new GradeModel(&engine);
     engine.rootContext()->setContextProperty("grade", grade);
     engine.addImageProvider("graph", new GraphImageProvider(grade));
@@ -67,16 +71,51 @@ Desk* setupEngine(QQmlEngine& engine) {
     QObject::connect(grade, &GradeModel::changed, viewer, [grade, viewer] { viewer->setGrade(grade->graded()); });
     auto* desk = new Desk(*grade, *viewer, &engine);
     engine.rootContext()->setContextProperty("desk", desk);
-    auto* transport = new Transport(&engine);
     engine.rootContext()->setContextProperty("transport", transport);
     engine.addImageProvider("motion", new MotionImageProvider(transport));
-    // main.Desk.load: opened media reaches the transport (a still leaves it unloaded, as 1.0 hides it).
-    // ponytail: transport.gradeAt is not set yet, so Motion shows clips ungraded; it needs a
-    // thread-safe grade snapshot since the decode threads call it.
+    // main.Desk.load: opened media reaches the transport with the edit's trims, the playhead at the
+    // in point (a still leaves it unloaded, as 1.0 hides it). Seek and playback frames render with the
+    // grade at their time (preview.Preview), and trims edited in the transport are saved with the edit.
+    transport->gradeAt = [grade](double t) { return grade->gradedAt(t); };
     QObject::connect(desk, &Desk::changed, transport, [desk, transport, last = QString()]() mutable {
         if (desk->mediaPath() == last) return;
         last = desk->mediaPath();
-        if (!last.isEmpty()) transport->load(last);
+        if (last.isEmpty()) return;
+        const auto range = desk->range();
+        transport->load(last);
+        if (!transport->loaded()) return;
+        transport->setInPoint(range[0]);
+        transport->setOutPoint(range[1]);
+        transport->seek(range[0]);
+    });
+    QObject::connect(transport, &Transport::trimChanged, desk, [desk, transport] {
+        if (transport->loaded()) desk->setRange(transport->inPoint(), transport->outPoint());
+    });
+    // The playhead is the keyframe time (main.Desk.raw_time: the frame on screen), and the canvas of
+    // Develop and Film Lab shows that frame (main.Desk.paint). Playback frames reach it when it stops.
+    auto toViewer = [transport, viewer, desk, sent = std::make_shared<std::pair<QString, double>>()] {
+        const Image frame = transport->source();
+        const std::pair<QString, double> now{desk->mediaPath(), transport->frameTime()};
+        if (!frame.width || now == *sent) return;  // a re-render of the same frame: the grade reaches it
+        *sent = now;
+        viewer->setFrame(frame, transport->frame(), transport->span());
+    };
+    QObject::connect(transport, &Transport::frameChanged, grade, [grade, transport, toViewer] {
+        grade->setTime(transport->frameTime());
+        if (!transport->playing()) toViewer();
+    });
+    QObject::connect(transport, &Transport::playingChanged, viewer, [transport, toViewer] {
+        if (!transport->playing()) toViewer();
+    });
+    // Keyframe markers on the scrubber (keyframes.times); in Motion an edit re-renders the paused frame.
+    QObject::connect(grade, &GradeModel::changed, transport, [grade, transport, desk] {
+        QVariantList times;
+        for (double t : keyTimes(grade->keyframes())) times.append(t);
+        if (times != transport->keyTimes()) transport->setKeyTimes(times);
+        if (desk->workspace() == 3) transport->regrade();
+    });
+    QObject::connect(desk, &Desk::changed, transport, [desk, transport] {
+        if (desk->workspace() == 3) transport->regrade();
     });
     // ponytail: until media is opened the canvas shows 1.0's test chart with the demo grade.
     const QImage chart(QString::fromStdString(shareDir() + "/Test_chart.png"));

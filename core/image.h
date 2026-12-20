@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 #include "settings.h"
@@ -11,6 +12,9 @@ struct Image {
     // 1.0 engine.render `y`: display luma taken after warmth, clipped to [0,1], width*height.
     // Bloom, halation and Python grain weight by it. Empty: those stages take it from their input.
     std::vector<float> luma;
+    // 1.0 im.info['raw']: set on a RAW proof (api/media.h decodeStill). Redevelops the camera data at
+    // (width, height) with the grade's RAW keys; Graph::run calls it first, as engine.render rawdev.apply.
+    std::function<Image(int width, int height, const Settings&)> redevelop;
     Image() = default;
     Image(int w, int h) : width(w), height(h), data(size_t(w) * h * 3) {}
 };

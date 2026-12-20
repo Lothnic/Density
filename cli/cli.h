@@ -51,3 +51,5 @@ struct Progress {
 };
 
 int runBatch(const std::vector<std::string>& argv);  // batch.main (batch.cpp)
+int grainMeter(const std::vector<std::string>& args);  // grain_meter.py (tools.cpp): exit 2 on input errors
+int benchmark(const std::vector<std::string>& args);   // benchmark.py: exit 1 when --require-gpu finds no GPU

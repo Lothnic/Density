@@ -210,9 +210,9 @@ Project Desk::record(const fs::path& at) const {
 
 void Desk::autosave() {
     if (!hasMedia()) return;
-    Project now = record(project_.empty() ? fs::path(info_.path) : project_);
-    if (!project_.empty()) now.project = project_.string();
-    try {
+    try {  // nothing may escape the timer slot
+        Project now = record(project_.empty() ? fs::path(info_.path) : project_);
+        if (!project_.empty()) now.project = project_.string();
         autosave_.tick(now);
     } catch (const std::exception& e) {
         status_ = QStringLiteral("Autosave failed  /  ") + QString::fromUtf8(e.what());

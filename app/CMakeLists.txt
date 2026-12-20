@@ -1,6 +1,6 @@
 # QML app. lumenapp holds the QML module "Lumen" and the backend bindings; lumendesk and the
 # offscreen smoke test link it.
-find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Test Multimedia Quick3D)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 QuickDialogs2 Test Multimedia Quick3D)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswresample)
 qt_standard_project_setup(REQUIRES 6.8)
@@ -9,9 +9,13 @@ set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(lumenapp URI Lumen VERSION 1.0 RESOURCE_PREFIX /qt/qml OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Lumen
   QML_FILES qml/Main.qml qml/Theme.qml qml/Adjustments.qml qml/Module.qml qml/ControlRow.qml qml/CurveEditor.qml
     qml/HslMixer.qml qml/ProfileDialog.qml qml/ViewerCanvas.qml qml/ScopePanel.qml qml/InspectorDialog.qml qml/Transport.qml qml/Microscope.qml
-  SOURCES app.h app.cpp desk.h desk.cpp grade.h grade.cpp viewer.h viewer.cpp motion.h motion.cpp microscopemodel.h microscopemodel.cpp)
-target_include_directories(lumenapp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(lumenapp PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::Quick3D lumenapi PRIVATE PkgConfig::FFMPEG)
+    library/LibraryWorkspace.qml library/RecipesPanel.qml library/DeliverWorkspace.qml library/PanelButton.qml library/PanelCheck.qml
+  SOURCES app.h app.cpp desk.h desk.cpp grade.h grade.cpp viewer.h viewer.cpp motion.h motion.cpp microscopemodel.h microscopemodel.cpp
+    library/workspaces.h library/workspaces.cpp
+  IMPORTS QtQuick.Dialogs)
+target_include_directories(lumenapp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/library)
+target_link_libraries(lumenapp PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Multimedia Qt6::Quick3D lumenapi
+                      PRIVATE PkgConfig::FFMPEG)
 
 qt_add_executable(lumendesk main.cpp)
 target_link_libraries(lumendesk PRIVATE lumenapp lumenappplugin)
@@ -30,29 +34,30 @@ endif()
 add_test(NAME app_version COMMAND lumendesk --version)
 set_tests_properties(app_version PROPERTIES PASS_REGULAR_EXPRESSION "^Lumen Desk ${PROJECT_VERSION}"
                      ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-# Link the QML modules Main.qml imports, not every module under app/ (app/library needs the api/ lanes).
-set_target_properties(lumendesk PROPERTIES QT_QML_ROOT_PATH ${CMAKE_CURRENT_SOURCE_DIR}/qml)
+set_target_properties(lumendesk PROPERTIES QT_QML_ROOT_PATH ${CMAKE_CURRENT_SOURCE_DIR})  # import scan for deployment
 
+# Main.qml holds the Library and Recipes models: tests keep them off the user's folders.
+set(shell_env "LUMEN_LIBRARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/library;LUMEN_RECIPE_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/recipes")
 add_executable(test_app ${PROJECT_SOURCE_DIR}/tests/test_app.cpp)
 target_link_libraries(test_app PRIVATE lumenapp lumenappplugin)
 target_include_directories(test_app PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 target_compile_definitions(test_app PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME app COMMAND test_app WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-set_tests_properties(app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+set_tests_properties(app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;${shell_env}")
 
 add_executable(test_shell ${PROJECT_SOURCE_DIR}/tests/test_shell.cpp)
 target_link_libraries(test_shell PRIVATE lumenapp lumenappplugin Qt6::Test)
 target_include_directories(test_shell PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 target_compile_definitions(test_shell PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME shell COMMAND test_shell WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-set_tests_properties(shell PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+set_tests_properties(shell PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;${shell_env}")
 
 add_executable(test_panels ${PROJECT_SOURCE_DIR}/tests/test_panels.cpp)
 target_link_libraries(test_panels PRIVATE lumenapp lumenappplugin)
 target_include_directories(test_panels PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 target_compile_definitions(test_panels PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME panels COMMAND test_panels WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-set_tests_properties(panels PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+set_tests_properties(panels PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;${shell_env}")
 
 add_executable(test_viewer ${PROJECT_SOURCE_DIR}/tests/test_viewer.cpp)
 target_link_libraries(test_viewer PRIVATE lumenapp lumenappplugin)
@@ -65,9 +70,17 @@ add_executable(test_motion ${PROJECT_SOURCE_DIR}/tests/test_motion.cpp)
 target_link_libraries(test_motion PRIVATE lumenapp lumenappplugin)
 target_include_directories(test_motion PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 add_test(NAME motion COMMAND test_motion WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-set_tests_properties(motion PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+set_tests_properties(motion PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;${shell_env}")
 
-add_subdirectory(library)  # Lumen.Library workspaces (ui-library lane)
+# Library, Recipes and Deliver workspaces (app/library), one offscreen smoke test each.
+add_executable(test_ui_library ${PROJECT_SOURCE_DIR}/tests/test_ui_library.cpp)
+target_link_libraries(test_ui_library PRIVATE lumenapp lumenappplugin)
+target_include_directories(test_ui_library PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+target_compile_definitions(test_ui_library PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+foreach(ws library recipes deliver)
+  add_test(NAME ui_${ws} COMMAND test_ui_library ${ws} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  set_tests_properties(ui_${ws} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endforeach()
 
 add_executable(test_microscope_ui ${PROJECT_SOURCE_DIR}/tests/test_microscope_ui.cpp)
 target_link_libraries(test_microscope_ui PRIVATE lumenapp lumenappplugin)

@@ -1,7 +1,9 @@
 // Offscreen test of the shell (Main.qml + Desk): every 1.0 shortcut, Tab outside and inside text
 // fields, compare, undo/redo, open by drop, save and reopen, relink with a mismatch, and the
 // recovery prompt (restore, and a failed restore that keeps the snapshot).
+#include <QAbstractItemModel>
 #include <QDir>
+#include <QImage>
 #include <QMimeData>
 #include <QQmlContext>
 #include <QQmlApplicationEngine>
@@ -171,6 +173,33 @@ int main(int argc, char** argv) {
     QObject::connect(desk, &Desk::exportRequested, [&] { ++exports; });
     key(Qt::Key_E, Qt::ControlModifier);
     CHECK(exports == 1 && desk->workspace() == 5 && !shown("warning"));
+    // The Deliver workspace is the real one: the media, the edit, an export that runs.
+    {
+        CHECK(shown("deliver") && !shown("workspaceStack") && shown("format") && shown("export"));
+        auto* model = find("deliver")->property("model").value<QObject*>();
+        CHECK(model && model->property("source").toString() == desk->mediaPath() && model->property("still").toBool());
+        QString message;
+        const QString out = tmp.filePath("export.png");
+        CHECK(QMetaObject::invokeMethod(model, "enqueue", Q_RETURN_ARG(QString, message), Q_ARG(QString, out)));
+        CHECK(message.isEmpty());
+        auto* queue = model->property("queue").value<QObject*>();
+        for (int i = 0; i < 3000 && (queue->property("running").toBool() || !QFileInfo::exists(out)); ++i) QTest::qWait(10);
+        CHECK(QFileInfo::exists(out) && QImage(out).size() == QSize(1600, 1100));
+    }
+    // Ctrl+L: the Library workspace; the recipe browser applies a recipe as one undo step.
+    key(Qt::Key_L, Qt::ControlModifier);
+    CHECK(shown("library") && !shown("deliver") && shown("folders"));
+    {
+        auto* recipes = find("leftSidebar")->property("model").value<QAbstractItemModel*>();
+        CHECK(recipes && recipes->rowCount() > 0);
+        const QVariantMap before = recipes->property("grade").toMap();
+        bool ok = false;
+        CHECK(QMetaObject::invokeMethod(recipes, "apply", Q_RETURN_ARG(bool, ok), Q_ARG(int, 0)) && ok);
+        settle();
+        CHECK(recipes->property("grade").toMap() != before);
+        key(Qt::Key_Z, Qt::ControlModifier);
+        CHECK(recipes->property("grade").toMap() == before);
+    }
 
     // Ctrl+S opens the save dialog; saving adds .lumen and names the project.
     key(Qt::Key_S, Qt::ControlModifier);

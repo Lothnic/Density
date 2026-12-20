@@ -2,7 +2,9 @@
 #include <QQuickImageProvider>
 #include <algorithm>
 #include <cmath>
+#include <QQmlContext>
 #include "app.h"
+#include "desk.h"
 #include "lut.h"
 #include "resample.h"
 
@@ -11,8 +13,8 @@ namespace {
 class Provider : public QQuickImageProvider {
 public:
     explicit Provider(MicroscopeBackend* b) : QQuickImageProvider(QQuickImageProvider::Image), backend(b) {}
-    QImage requestImage(const QString&, QSize* size, const QSize&) override {
-        QImage q = backend->image();
+    QImage requestImage(const QString& id, QSize* size, const QSize&) override {
+        QImage q = id.startsWith("frame/") ? backend->frame() : backend->image();
         if (size) *size = q.size();
         return q;
     }
@@ -59,7 +61,27 @@ MicroscopeBackend::~MicroscopeBackend() {
 }
 
 MicroscopeBackend* MicroscopeBackend::create(QQmlEngine* engine, QJSEngine*) {
-    return new MicroscopeBackend(engine);
+    auto* b = new MicroscopeBackend(engine);
+    auto* desk = qobject_cast<Desk*>(engine->rootContext()->contextProperty("desk").value<QObject*>());
+    auto* grade = qobject_cast<GradeModel*>(engine->rootContext()->contextProperty("grade").value<QObject*>());
+    auto* viewer = qobject_cast<Viewer*>(engine->rootContext()->contextProperty("viewer").value<QObject*>());
+    if (!desk || !grade || !viewer) return b;  // a bare engine (tests): the chart with the demo grade
+    // Until media is opened: the test chart with the demo grade, as the canvas.
+    // Queued: Desk::changed also relays the grade's signal, which Desk::finish raises before the
+    // viewer has the new media.
+    auto media = [b, desk, grade, viewer, last = QString()]() mutable {
+        if (!desk->hasMedia()) return;
+        b->setGrade(grade->graded());
+        if (desk->mediaPath() == last) return;
+        last = desk->mediaPath();
+        b->setImage(viewer->frame(), last);
+    };
+    QObject::connect(desk, &Desk::changed, b, media, Qt::QueuedConnection);
+    QObject::connect(grade, &GradeModel::changed, b, [b, desk, grade] {
+        if (desk->hasMedia()) b->setGrade(grade->graded());
+    });
+    media();
+    return b;
 }
 
 void MicroscopeBackend::setSource(const QString& path) {
@@ -69,15 +91,35 @@ void MicroscopeBackend::setSource(const QString& path) {
         emit rendered();
         return;
     }
+    setImage(fromQImage(q), path);
+}
+
+void MicroscopeBackend::setImage(const Image& display, const QString& path) {
+    if (!display.width) return;
+    const double u = cx >= 0 ? cx / linear.width : -1, v = cy >= 0 ? cy / linear.height : -1;
     source_ = path;
-    linear = fromQImage(q);
-    for (float& v : linear.data) v = ::linear(v);
-    cx = cy = -1;
+    {
+        QMutexLocker hold(&lock);
+        frame_ = toQImage(display);
+    }
+    ++sources;
+    linear = display;
+    linear.luma.clear();
+    for (float& x : linear.data) x = ::linear(x);
+    cx = u >= 0 ? u * linear.width : -1;
+    cy = v >= 0 ? v * linear.height : -1;
     emit sourceChanged();
     emit changed();
+    if (cx >= 0) render();
+}
+
+QImage MicroscopeBackend::frame() const {
+    QMutexLocker hold(&lock);
+    return frame_;
 }
 
 void MicroscopeBackend::setGrade(const Settings& g) {
+    if (g.numbers() == grade.numbers() && g.texts() == grade.texts()) return;
     grade = g;
     emit changed();
     if (cx >= 0) render();
@@ -228,7 +270,6 @@ void MicroscopeBackend::render() {
         std::copy_n(b, 6, q.box);
     }
     const int id = ++generation;
-    ++pending;
     emit busyChanged();
     pool.clear();  // latest only: drop requests that have not started
     pool.start([this, q, id] {
@@ -240,8 +281,8 @@ void MicroscopeBackend::render() {
             err = e.what();
         }
         QMetaObject::invokeMethod(this, [this, res = std::move(res), err, id]() mutable {
-            --pending;
             if (id == generation) {
+                finished = id;
                 error_ = err;
                 if (err.isEmpty()) {
                     result = std::move(res);

@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include "image.h"
 #include "stocks_user.h"
+#include "workspaces.h"
 #include "tone.h"
 
 using std::string;
@@ -118,6 +119,20 @@ Settings GradeModel::graded() const {
     return graded_;
 }
 
+QVariantMap GradeModel::map() const { return toVariant(p_); }
+
+void GradeModel::applyMap(const QVariantMap& m) {
+    const Settings in = fromVariant(m);
+    Settings g;
+    for (const Control& c : controls()) g = g.with(c.name, in.integer(c.name));  // controls only, not profile.*
+    apply(g);
+}
+
+Settings GradeModel::gradedAt(double t) const {
+    std::lock_guard g(lock_);
+    return evaluate(graded_, keysShared_, t);  // menus (Stock) are never keyed, so profile.* stay valid
+}
+
 void GradeModel::load(const Settings& p, const Keyframes& kf) {
     kf_ = kf;
     p_ = evaluate(p, kf_, now());
@@ -133,6 +148,7 @@ void GradeModel::sync() {
     {
         std::lock_guard g(lock_);
         graded_ = withStock(p_, stocks_);
+        keysShared_ = kf_;
     }
     ++revision_;
     emit changed();

@@ -1,10 +1,11 @@
 #pragma once
-// Library, Recipes and Deliver workspaces: QML module Lumen.Library (docs/2.0.md "UI binding").
+// Library, Recipes and Deliver workspaces: in QML module Lumen (docs/2.0.md "UI binding").
 // LibraryModel is 1.0 library.Library, RecipeModel recipe_dialog.RecipeBrowser, DeliverModel
 // main.Desk.export with vcodec.dialog plus an export queue. QML holds no logic; long work (scan,
 // thumbnails, encoder probing, export) runs on worker threads and lands through queued calls.
 #include <QAbstractListModel>
 #include <QImage>
+#include <QPointer>
 #include <QQuickPaintedItem>
 #include <QThread>
 #include <QVariantMap>
@@ -109,7 +110,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     QVariantMap grade() const { return toVariant(grade_); }
-    void setGrade(const QVariantMap& g);
+    void setGrade(const QVariantMap& g);  // unchanged: nothing
     bool preserve() const { return preserve_; }
     void setPreserve(bool p);
     QString source() const { return source_; }
@@ -208,6 +209,7 @@ class DeliverModel : public QObject {
     Q_PROPERTY(double start READ start WRITE setStart NOTIFY rangeChanged)
     Q_PROPERTY(double end READ end WRITE setEnd NOTIFY rangeChanged)
     Q_PROPERTY(ExportQueue* queue READ queue CONSTANT)
+    Q_PROPERTY(QObject* edit MEMBER edit_ NOTIFY gradeChanged)  // a GradeModel: overrides grade and keyframes
 public:
     explicit DeliverModel(QObject* parent = nullptr);
     ~DeliverModel() override;
@@ -265,6 +267,7 @@ private:
     uint64_t probeGeneration_ = 0;
     Settings grade_;
     Keyframes keyframes_;
+    QPointer<QObject> edit_;
     double start_ = 0, end_ = 0;
     ExportQueue queue_;
 };

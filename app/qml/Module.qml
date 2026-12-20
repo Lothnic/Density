@@ -23,11 +23,13 @@ ColumnLayout {
             objectName: "collapse"
             text: module.open ? "▾" : "▸"
             onClicked: module.open = !module.open
+            Accessible.name: (module.open ? "Collapse " : "Expand ") + module.title
         }
         Label { text: module.title.toUpperCase(); color: Theme.accent; font.bold: true; Layout.fillWidth: true }
         CheckBox {
             objectName: "bypass"
             text: "Bypass"
+            Accessible.name: "Bypass " + module.title
             checked: { grade.revision; return grade.value("Bypass " + module.name) === 1 }
             onClicked: grade.choice("Bypass " + module.name, checked ? 1 : 0)
             ToolTip.visible: hovered
@@ -36,6 +38,7 @@ ColumnLayout {
         Button {
             objectName: "reset"
             text: "Reset"
+            Accessible.name: "Reset " + module.title
             onClicked: grade.reset(module.name)
             ToolTip.visible: hovered
             ToolTip.text: "Return " + module.name + " to its defaults"

@@ -7,14 +7,34 @@ import Lumen
 // Shell (1.0 shell.py and main.Desk's chrome): top bar (workspaces, project, file actions, undo/redo,
 // compare), collapsible sidebars (Tab), central canvas, bottom panel, status area, 1.0's keyboard
 // shortcuts, open by dialog or drop, and the project prompts. State and actions live in `desk`.
-// Workspace contents are placeholders the lanes fill in.
+// Library and Deliver cover the canvas (as the Microscope does); Develop, Film Lab and Motion keep the
+// adjustments on the right. The left sidebar holds the recipe browser.
 ApplicationWindow {
     id: window
-    width: 1280
-    height: 820
+    // 1280 x 820, clamped to the screen's free area (a 720 px screen keeps the status area visible).
+    width: Math.min(1280, Screen.desktopAvailableWidth || 1280)
+    height: Math.min(820, Screen.desktopAvailableHeight || 820)
+    minimumWidth: 960
+    minimumHeight: 600
     visible: true
     title: "Lumen Desk"
     color: Theme.window
+    // Charcoal palette for every control and popup (Basic's light defaults otherwise).
+    palette.window: Theme.panel
+    palette.windowText: Theme.text
+    palette.base: Theme.raised
+    palette.alternateBase: Theme.panel
+    palette.text: Theme.text
+    palette.button: Theme.raised
+    palette.buttonText: Theme.text
+    palette.highlight: Theme.accent
+    palette.highlightedText: Theme.accentText
+    palette.mid: Theme.border
+    palette.dark: Theme.border
+    palette.light: Theme.raised
+    palette.placeholderText: Theme.muted
+    palette.toolTipBase: Theme.raised
+    palette.toolTipText: Theme.text
 
     readonly property var workspaces: ["Library", "Develop", "Film Lab", "Motion", "Microscope", "Deliver"]
     property bool collapsed: false   // Tab hides both sidebars (shell.toggle)
@@ -31,6 +51,7 @@ ApplicationWindow {
         else collapsed = !collapsed
     }
     readonly property var transportBackend: transport  // Motion: context property from setupEngine
+    readonly property var gradeModel: grade  // context property, unshadowed inside workspaces with a `grade`
 
     component Placeholder: Rectangle {
         property string label
@@ -239,10 +260,14 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
-            Placeholder {
+            // Recipes (1.0 recipe_dialog.RecipeBrowser): thumbnails of the current grade, apply as one undo step.
+            RecipesPanel {
+                id: recipesPanel
                 objectName: "leftSidebar"
                 visible: !window.collapsed
-                label: "Media · Collections · Stocks · Recipes"
+                grade: window.gradeModel.map
+                source: desk.mediaPath
+                onApplied: window.gradeModel.applyMap(model.grade)
                 Layout.preferredWidth: Theme.sidebar
                 Layout.fillHeight: true
             }
@@ -278,6 +303,23 @@ ApplicationWindow {
                         }
                     }
                     Microscope { anchors.fill: parent; visible: desk.workspace === 4 }
+                    // Library (Ctrl+L, 1.0 library.Library): opening an item loads it for Develop.
+                    LibraryWorkspace {
+                        objectName: "library"
+                        anchors.fill: parent
+                        visible: desk.workspace === 0
+                        onOpenMedia: path => { desk.openPath(path); if (desk.hasMedia) desk.workspace = 1 }
+                    }
+                    // Deliver (Ctrl+E, 1.0 main.Desk.export): the edit, its keyframes and the transport's trims.
+                    DeliverWorkspace {
+                        objectName: "deliver"
+                        anchors.fill: parent
+                        visible: desk.workspace === 5
+                        source: desk.mediaPath
+                        edit: window.gradeModel
+                        start: window.transportBackend.inPoint
+                        end: window.transportBackend.outPoint
+                    }
                 }
                 Placeholder {
                     objectName: "bottomPanel"
@@ -288,20 +330,22 @@ ApplicationWindow {
                 }
                 Transport { objectName: "transport"; transport: window.transportBackend; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight; visible: desk.workspace === 3; focus: visible }
             }
-            Rectangle { visible: !window.collapsed; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
+            Rectangle { visible: stack.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
             StackLayout {
+                id: stack
                 objectName: "workspaceStack"
-                visible: !window.collapsed
+                // Library, Microscope and Deliver bring their own controls and take the width.
+                visible: !window.collapsed && desk.workspace >= 1 && desk.workspace <= 3
                 currentIndex: desk.workspace
                 Layout.preferredWidth: Theme.adjustments
                 Layout.fillWidth: false
                 Layout.fillHeight: true
-                Placeholder { label: "Library" }
+                Item {}  // Library: in the canvas
                 Adjustments { objectName: "develop"; title: "DEVELOP"; modules: ["Light", "Color", "Texture", "Optics"] }
                 Adjustments { objectName: "filmLab"; title: "FILM LAB"; modules: ["Stock", "Expired", "Diffuse", "Prints"] }
-                Placeholder { label: "Motion" }
-                Placeholder { label: "Microscope" }
-                Placeholder { label: "Deliver" }
+                Adjustments { objectName: "motionGrade"; title: "DEVELOP"; modules: ["Light", "Color", "Texture", "Optics"] }
+                Item {}  // Microscope: in the canvas
+                Item {}  // Deliver: in the canvas
             }
         }
     }

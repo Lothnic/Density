@@ -1,4 +1,4 @@
-// Offscreen smoke tests of the Lumen.Library workspaces (app/library): load the component, drive it
+// Offscreen smoke tests of the Library, Recipes and Deliver workspaces (app/library): load the component, drive it
 // through its model and controls, check the result. `test_ui_library library|recipes|deliver`.
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -49,7 +49,7 @@ struct Workspace {
     QString name;
     explicit Workspace(const char* component) : name(component) {
         QQmlComponent c(&engine);
-        c.loadFromModule("Lumen.Library", component);
+        c.loadFromModule("Lumen", component);
         if (c.isError()) std::fprintf(stderr, "%s\n", qPrintable(c.errorString()));
         item = qobject_cast<QQuickItem*>(c.create());
         CHECK(item);

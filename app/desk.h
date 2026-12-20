@@ -52,10 +52,13 @@ public:
     QString playbackRate() const;
     QString renderer() const;
     bool recoveryPending() const { return recovery_.has_value(); }
+    std::array<double, 2> range() const { return range_; }  // in and out points, seconds
+    void setRange(double in, double out) { if (hasMedia() && !info_.still) range_ = {in, out}; }  // transport trims
 
     // main.Desk.load: a .lumen edit or a media file. Errors reach QML as warning(); a missing
     // media file asks through relinkNeeded().
     Q_INVOKABLE void open(const QUrl& url);
+    Q_INVOKABLE void openPath(const QString& path) { load(path.toStdString()); }  // a library item
     void load(const fs::path& path);
     // projects.relink: the replacement for the missing media; a fingerprint mismatch asks through
     // confirmMismatch() and comes back with force.

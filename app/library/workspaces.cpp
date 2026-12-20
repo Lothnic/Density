@@ -3,6 +3,7 @@
 #include <QUrl>
 #include <cstdlib>
 #include "app.h"
+#include "grade.h"
 #include "graph.h"
 
 QVariantMap toVariant(const Settings& s) {
@@ -228,7 +229,9 @@ QVariant RecipeModel::data(const QModelIndex& index, int role) const {
 }
 
 void RecipeModel::setGrade(const QVariantMap& g) {
-    grade_ = fromVariant(g);
+    const Settings s = fromVariant(g);
+    if (s.numbers() == grade_.numbers() && s.texts() == grade_.texts()) return;
+    grade_ = s;
     emit gradeChanged();
     render();
 }
@@ -621,6 +624,7 @@ QString DeliverModel::enqueue(const QString& pathOrUrl) {
     }
     const fs::path out = f.movie || info_.still ? target : fs::path(target).replace_extension();  // a sequence's folder
     if (fs::exists(out) || queue_.pending(target)) return QStringLiteral("Choose a new output name");
+    if (auto* g = qobject_cast<GradeModel*>(edit_)) grade_ = g->settings(), keyframes_ = g->keyframes();
     job.source = localPath(source_);
     job.target = target;
     job.grade = withStock(grade_, stocks());

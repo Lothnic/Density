@@ -12,8 +12,12 @@
 #include <QTemporaryDir>
 #include <cstdlib>
 #include "app.h"
+#include "desk.h"
+#include "viewer.h"
 #include "check.h"
+#include "microscopemodel.h"
 #include "motion.h"
+#include <QFileInfo>
 
 static void waitFor(const std::function<bool()>& done, int ms = 20000) {
     QElapsedTimer t;
@@ -72,7 +76,8 @@ int main(int argc, char** argv) {
 
     // The QML shell with the Motion workspace and transport.
     QQmlApplicationEngine engine;
-    setupEngine(engine);
+    Desk* desk = setupEngine(engine);
+    auto* grade = qobject_cast<GradeModel*>(engine.rootContext()->contextProperty("grade").value<QObject*>());
     engine.loadFromModule("Lumen", "Main");
     CHECK(engine.rootObjects().size() == 1);
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects()[0]);
@@ -85,9 +90,13 @@ int main(int argc, char** argv) {
     QStringList errors;
     QObject::connect(tr, &Transport::failed, [&](const QString& m) { errors << m; });
 
-    tr->load(clip);
+    desk->open(QUrl::fromLocalFile(clip));  // reaches the transport with a default grade: frames as decoded
     CHECK(tr->loaded() && tr->duration() == 1 && tr->fps() == 24 && tr->outPoint() == 1);
     waitFor([&] { return tr->pts().size() == 24 && !tr->seeking(); });
+    {  // the Microscope inspects the opened media, not the test chart
+        auto* scope = engine.singletonInstance<MicroscopeBackend*>("Lumen", "MicroscopeBackend");
+        CHECK(scope && QFileInfo(scope->source()) == QFileInfo(clip) && scope->frame().size() == QSize(160, 96));
+    }
     const auto frames = every(clip);
     CHECK(frames.size() == 24 && tr->frame() == 0 && tr->image() == frames[0]);
     auto* canvas = window->findChild<QQuickItem*>("motionFrame");
@@ -131,6 +140,30 @@ int main(int argc, char** argv) {
     CHECK(tr->frame() == 23 && tr->position() == .958);
     std::puts("  frame stepping, go to in/out");
 
+    // The playhead is the keyframe time; keys show on the scrubber; frames render with the grade at
+    // their time, and an edit re-renders the paused frame (1.0 main.Desk.paint, keyframes.py).
+    CHECK(grade->time() == tr->frameTime() && tr->keyTimes().isEmpty());
+    grade->keyToggle("Saturation");
+    CHECK(tr->keyTimes().size() == 1 && std::abs(tr->keyTimes()[0].toDouble() - tr->frameTime()) < 1e-3);
+    CHECK(grade->keyState("Saturation") == 2);
+    grade->adjust("Saturation", -100);
+    waitFor([&] { return !tr->seeking() && tr->image() != frames[23]; });
+    const QImage grey = tr->image();
+    CHECK(tr->frame() == 23 && qRed(grey.pixel(80, 48)) == qGreen(grey.pixel(80, 48)));
+    tr->seek(0);
+    waitFor([&] { return !tr->seeking(); });
+    CHECK(grade->time() == 0 && grade->keyState("Saturation") == 1 && tr->image() != frames[0]);  // held key
+    grade->keyToggle("Saturation");  // a second key at 0, set to the default: the clip ramps
+    grade->adjust("Saturation", 0);
+    tr->seek(.5);
+    waitFor([&] { return !tr->seeking(); });
+    CHECK(tr->keyTimes().size() == 2 && grade->value("Saturation") < 0 && grade->value("Saturation") > -100);
+    grade->load(Settings{});
+    waitFor([&] { return !tr->seeking() && tr->image() == frames[12]; });
+    auto* viewer = qobject_cast<Viewer*>(engine.rootContext()->contextProperty("viewer").value<QObject*>());
+    CHECK(toQImage(viewer->frame()) == frames[12]);  // Develop's canvas follows the playhead
+    std::puts("  keyframes at the playhead, graded seek frames");
+
     // Seek coalescing: a burst of seeks runs at most the one in flight and the newest.
     const int before = tr->seekDecodes;
     for (int i = 1; i <= 30; ++i) tr->seek(i / 40.);
@@ -171,6 +204,17 @@ int main(int argc, char** argv) {
         const auto onset = std::find_if(s.begin(), s.end(), [](int16_t v) { return std::abs(v) > 1500; }) - s.begin();
         std::printf("  audio from %.1f s: tone at %.4f s\n", start, start + onset / 48000.);
         CHECK(std::abs(start + onset / 48000. - 1.0) < .003);
+    }
+    // A 20000 s timestamp jump pads boundedly: reading 2 s of audio stays small.
+    {
+        const QString gap = tmp.filePath("gap.mkv");
+        ffmpeg("-f lavfi -t 2 -i sine=sample_rate=48000 -af \"asetpts='PTS+if(gte(T,1),20000/TB,0)'\" -c:a pcm_s16le " + gap);
+        AudioStream a(gap.toStdString(), 0, 48000, 2);
+        CHECK(a.valid());
+        size_t total = 0;
+        for (int i = 0; i < 50; ++i) total += a.read(4096).size();
+        CHECK(total == size_t(50) * 4096 * 2);
+        std::puts("  audio timestamp jump padded boundedly");
     }
     // Clocked playback at 12 fps: each frame is presented when the clock reaches it, and the first
     // white frame lands within one preview frame of the tone.

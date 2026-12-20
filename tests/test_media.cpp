@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <nlohmann/json.hpp>
 #include "check.h"
+#include "graph.h"
 #include "media.h"
 
 namespace fs = std::filesystem;
@@ -27,6 +28,13 @@ template <class F> string thrown(F f) {
         return e.what();
     }
     return "";
+}
+
+// Python str(float) for the short decimals used here.
+static std::string fmt(double v) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.2f", v);
+    return b;
 }
 
 int main() {
@@ -90,6 +98,12 @@ int main() {
     Image bright = developRaw(dir / "a.dng", 64, 48, Settings({{"RAW exposure", 10}}));
     CHECK(px(warm, 48, 24, 0) > px(warm, 48, 24, 2) + 20 && px(bright, 48, 24, 1) > px(proof, 48, 24, 1) + 30);
     CHECK(px(mag, 48, 24, 1) < std::min(px(mag, 48, 24, 0), px(mag, 48, 24, 2)) - 10);
+    {  // engine.render's rawdev.apply: Graph redevelops a RAW proof (and its proxy) with the RAW keys.
+        const Settings k({{"RAW exposure", 20}, {"RAW temp", -30}});
+        CHECK(same(Graph().run(proof, k, {}), Graph().run(developRaw(dir / "a.dng", 64, 48, k), k, {})));
+        CHECK(same(Graph().run(proxy(proof, 32, 32), k, {}), Graph().run(developRaw(dir / "a.dng", 32, 24, k), k, {})));
+        CHECK(!same(Graph().run(proof, k, {}), Graph().run(proof, Settings({{"RAW temp", -30}}), {})));
+    }
     {  // Session cache keyed by mtime: a rewritten file is developed again.
         fs::path tmp = fs::temp_directory_path() / ("lumen_media_" + std::to_string(::getpid()));
         fs::create_directories(tmp);
@@ -171,5 +185,35 @@ int main() {
         CHECK(compare(proxy(in, bw, bh), ref.image, name.c_str()).max <= level);
     }
     CHECK(same(proxy(in, 1300, 950), in) && same(proxy(in, in.width, in.height), in));
+    {  // media.Media.frames is `ffmpeg -ss S -i SRC -t LEN -vf fps=R`: trims between source frames
+        // give the CLI's frames (a clip with audio repeats the first frame, -t ends at its absolute time).
+        const fs::path tmp = fs::temp_directory_path() / ("lumen_trim_" + std::to_string(::getpid()));
+        fs::create_directories(tmp);
+        auto sh = [](const std::string& c) { CHECK(std::system(c.c_str()) == 0); };
+        const std::string av = (tmp / "av.mp4").string(), mute = (tmp / "mute.mp4").string();
+        sh("ffmpeg -v error -y -f lavfi -i testsrc2=size=64x36:rate=24 -f lavfi -i sine=sample_rate=48000 -t 1.5 "
+           "-c:v libx264 -qp 0 -c:a aac " + av);
+        sh("ffmpeg -v error -y -f lavfi -i testsrc2=size=64x36:rate=30000/1001 -t 1.5 -c:v libx264 -qp 0 " + mute);
+        struct Case { std::string clip; double a, b; int rate; };
+        for (const Case& c : {Case{av, .3, .7, 0}, Case{av, .34, .7, 0}, Case{av, .32, .7, 0}, Case{av, .3, 1.2, 12},
+                              Case{mute, .37, 1.21, 0}, Case{mute, .3, .7, 0}, Case{mute, .25, .75, 0}}) {
+            char cmd[512];
+            std::snprintf(cmd, sizeof cmd, "ffmpeg -loglevel error -nostdin -ss %s -i %s -t %s -map 0:V:0 -vf fps=%s,scale=64:36 "
+                          "-pix_fmt rgb24 -f rawvideo pipe:1", fmt(c.a).c_str(), c.clip.c_str(), fmt(c.b - c.a).c_str(),
+                          c.rate ? std::to_string(c.rate).c_str() : (c.clip == av ? "24" : "30000/1001"));
+            FILE* pipe = popen(cmd, "r");
+            std::vector<uint8_t> cli;
+            for (int ch; (ch = std::fgetc(pipe)) != EOF;) cli.push_back(uint8_t(ch));
+            CHECK(pclose(pipe) == 0);
+            VideoDecoder d(c.clip);
+            d.open(c.a, c.b, c.rate ? Rational{c.rate, 1} : Rational{});
+            size_t n = 0, frame = 64 * 36 * 3;
+            for (Image x; d.next(x); ++n)
+                for (size_t i = 0; i < frame; ++i) CHECK((n + 1) * frame <= cli.size() && uint8_t(x.data[i] * 255 + .5f) == cli[n * frame + i]);
+            std::printf("  trim %.2f-%.2f: %zu frames as the CLI\n", c.a, c.b, n);
+            CHECK(n * frame == cli.size());
+        }
+        fs::remove_all(tmp);
+    }
     std::puts("PASS media");
 }

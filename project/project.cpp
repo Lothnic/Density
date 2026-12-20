@@ -30,7 +30,13 @@ static std::string slurp(const fs::path& path) {
     return s.str();
 }
 
-static fs::path resolved(const fs::path& p) { return fs::weakly_canonical(fs::absolute(p)); }  // Path.resolve()
+// Path.resolve(): non-strict, so a stat error (EACCES, EIO, ESTALE) leaves the path as given.
+static fs::path resolved(const fs::path& p) {
+    std::error_code ec;
+    const fs::path abs = fs::absolute(p);
+    const fs::path r = fs::weakly_canonical(abs, ec);
+    return ec ? abs.lexically_normal() : r;
+}
 
 Fingerprint fingerprint(const fs::path& media) {
     const int64_t size = int64_t(fs::file_size(media));

@@ -231,6 +231,11 @@ int main() {
         CHECK(p.media.relative == "renamed.png" && p.media.print);
         CHECK(!mediaRef(tmp / "gone.png", tmp / "perm.lumen").print);  // unreachable media still saves
         CHECK(mediaRef(tmp / "photo/renamed.png", tmp / "recovery/x.lumen").relative == "../photo/renamed.png");
+        // An unreadable media folder (EACCES, or a share returning EIO) must not throw: autosave
+        // runs from a timer, and 1.0's Path.resolve() is non-strict.
+        fs::permissions(tmp / "photo", fs::perms::none);
+        CHECK(mediaRef(tmp / "photo/renamed.png", tmp / "perm.lumen").absolute == (tmp / "photo/renamed.png").string());
+        fs::permissions(tmp / "photo", fs::perms::owner_all);
         fs::rename(tmp / "photo/renamed.png", tmp / "photo/in.png");
     }
 

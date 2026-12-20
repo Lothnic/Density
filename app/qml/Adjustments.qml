@@ -13,21 +13,6 @@ Rectangle {
     property var modules: ["Light", "Color", "Texture", "Optics"]
 
     color: Theme.panel
-    palette.window: Theme.panel
-    palette.windowText: Theme.text
-    palette.base: Theme.raised
-    palette.alternateBase: Theme.panel
-    palette.text: Theme.text
-    palette.button: Theme.raised
-    palette.buttonText: Theme.text
-    palette.highlight: Theme.accent
-    palette.highlightedText: Theme.accentText
-    palette.mid: Theme.border
-    palette.dark: Theme.border
-    palette.light: Theme.raised
-    palette.placeholderText: Theme.muted
-    palette.toolTipBase: Theme.raised
-    palette.toolTipText: Theme.text
 
     component Heading: Label { color: Theme.muted; font.pixelSize: 11; font.letterSpacing: 1; Layout.topMargin: 4 }
     component Info: Label { color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }

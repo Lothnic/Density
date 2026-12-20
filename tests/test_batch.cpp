@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <nlohmann/json.hpp>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -43,7 +45,7 @@ static Run invoke(const std::vector<string>& args, int status = 0) {
     Run r{{}, slurp(root / "stderr")};
     std::istringstream out(slurp(root / "stdout"));
     for (string line; std::getline(out, line);) r.paths.push_back(line);
-    if (WEXITSTATUS(raw) != status) std::fprintf(stderr, "status %d, expected %d\n%s", WEXITSTATUS(raw), status, r.log.c_str());
+    if (WEXITSTATUS(raw) != status) std::fprintf(stderr, "status %d, expected %d: %s\n%s", WEXITSTATUS(raw), status, command.c_str(), r.log.c_str());
     CHECK(WEXITSTATUS(raw) == status);
     return r;
 }
@@ -131,6 +133,44 @@ int main() {
     invoke({"-o", out, other}, 1);
     CHECK(!fs::exists(root / "outside.png"));
 
+    // grain_meter: 1.0 grain_meter.compare (tools/ref_grain_meter.py), 8-bit RGB with --crop and 16-bit grey PNG vs .npy.
+    {
+        const nlohmann::ordered_json want = nlohmann::ordered_json::parse(slurp(ref / "meter.json"));
+        std::function<void(const nlohmann::ordered_json&, const nlohmann::ordered_json&)> near = [&](const nlohmann::ordered_json& a,
+                                                                                                const nlohmann::ordered_json& b) {
+            CHECK(a.type() == b.type() || (a.is_number() && b.is_number()));
+            if (a.is_object()) {
+                CHECK(a.size() == b.size());
+                auto i = a.begin();
+                for (auto j = b.begin(); j != b.end(); ++i, ++j) {
+                    CHECK(i.key() == j.key());
+                    near(*i, *j);
+                }
+            } else if (a.is_array()) {
+                CHECK(a.size() == b.size());
+                for (size_t i = 0; i < a.size(); ++i) near(a[i], b[i]);
+            } else if (a.is_number()) {
+                CHECK(std::abs(a.get<double>() - b.get<double>()) <= 1e-5 * std::max(1., std::abs(a.get<double>())));
+            } else {
+                CHECK(a == b);
+            }
+        };
+        auto meter = [&](const std::vector<string>& args) {
+            std::string text;
+            for (const auto& line : invoke(args).paths) text += line + "\n";
+            return nlohmann::ordered_json::parse(text);
+        };
+        near(meter({"grain_meter", (ref / "meter_a.png").string(), (ref / "meter_b.png").string(), "--crop", "4", "8", "64", "64", "--json"}),
+             want["rgb"]);
+        near(meter({"grain_meter", (ref / "meter_g.png").string(), (ref / "meter_g.npy").string(), "--json"}),
+             want["grey"]);
+        CHECK(invoke({"grain_meter", (ref / "meter_a.png").string(), (ref / "meter_b.png").string(), "--crop", "40", "40", "64", "64"}, 2)
+                  .log.find("Crop lies outside the source") != string::npos);
+        // benchmark.sh: timing lines per backend; --require-gpu with the CPU alone is a usage error.
+        const Run bench = invoke({"benchmark", "--width", "64", "--height", "48", "--runs", "1", "--backend", "cpu"});
+        CHECK(bench.paths.size() == 5 && bench.paths[4] == "  Frame 0 repeated exactly");
+        invoke({"benchmark", "--require-gpu", "--backend", "cpu"}, 2);
+    }
     fs::remove_all(root);
     std::puts("PASS batch photos, trimmed clip with audio, grade validation, overrides, progress and output protection");
 }

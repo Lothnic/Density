@@ -15,6 +15,7 @@ class MicroscopeBackend : public QObject {
     QML_SINGLETON
     QML_ELEMENT
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
+    Q_PROPERTY(QString frameUrl READ frameUrl NOTIFY sourceChanged)  // image://microscope/frame/<n>
     Q_PROPERTY(int fullWidth READ fullWidth NOTIFY sourceChanged)
     Q_PROPERTY(int fullHeight READ fullHeight NOTIFY sourceChanged)
     Q_PROPERTY(QStringList modes READ modes CONSTANT)
@@ -47,10 +48,16 @@ public:
 
     explicit MicroscopeBackend(QQmlEngine* engine);  // not default-constructible, so QML uses create()
     ~MicroscopeBackend() override;
-    static MicroscopeBackend* create(QQmlEngine* engine, QJSEngine*);  // also adds image://microscope
+    // Also adds image://microscope and follows the engine's `desk` (opened media) and `grade`.
+    static MicroscopeBackend* create(QQmlEngine* engine, QJSEngine*);
 
     QString source() const { return source_; }
-    void setSource(const QString& path);
+    void setSource(const QString& path);  // a still read by Qt (the test chart)
+    // The frame to inspect, display-referred (a decoded still, RAW proof or video frame). A picked
+    // region keeps its place in the frame and renders again.
+    void setImage(const Image& display, const QString& path);
+    QString frameUrl() const { return QString("image://microscope/frame/%1").arg(sources); }
+    QImage frame() const;
     int fullWidth() const { return linear.width; }
     int fullHeight() const { return linear.height; }
     QStringList modes() const;
@@ -72,7 +79,7 @@ public:
     double umPerPixel() const;
     double scaleBarUm() const;
     QVector3D boxSize() const;
-    bool busy() const { return pending > 0; }
+    bool busy() const { return finished != generation; }  // the latest render has not landed
     QString error() const { return error_; }
     QString device() const { return QString::fromStdString(result.device); }
     QString imageUrl() const { return generation ? QString("image://microscope/%1").arg(generation) : QString(); }
@@ -102,6 +109,8 @@ private:
     QImage compose(const MicroscopeResult& r) const;
 
     QString source_;
+    QImage frame_;    // the frame as shown in the picker (under lock)
+    int sources = 0;  // frame generation, for frameUrl
     Image linear;  // full frame, linear RGB
     Settings grade;
     QString mode_ = "Photo";
@@ -112,7 +121,7 @@ private:
     QImage shown;
     mutable QMutex lock;  // shown, read by the image provider
     QString error_;
-    int generation = 0, pending = 0;
+    int generation = 0, finished = 0;  // pool.clear() drops queued jobs, so no counter
     QThreadPool pool;
 };
 

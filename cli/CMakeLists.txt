@@ -30,7 +30,7 @@ if(NOT DEFINED LUMEN_CLI_BATCH)
 endif()
 message(STATUS "lumen-cli batch: ${LUMEN_CLI_BATCH}")
 
-add_executable(lumen-cli main.cpp)
+add_executable(lumen-cli main.cpp tools.cpp)
 target_compile_definitions(lumen-cli PRIVATE LUMEN_VERSION="${PROJECT_VERSION}")
 target_link_libraries(lumen-cli PRIVATE lumencli)
 if(LUMEN_CLI_BATCH)

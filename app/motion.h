@@ -17,6 +17,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include "frames.h"
 #include "graph.h"
 #include "media.h"
 
@@ -59,7 +60,7 @@ public:
     ~Transport() override;
 
     // The grade at media time t (keyframes evaluated, stock resolved), called on the decode threads.
-    // Unset: frames show ungraded.
+    // Unset: frames show ungraded. Set it before the first load.
     std::function<Settings(double)> gradeAt;
 
     bool loaded() const { return info_.has_value(); }
@@ -80,6 +81,10 @@ public:
     QVariantList keyTimes() const { return keyTimes_; }
     void setKeyTimes(const QVariantList& t);
     QImage image() const;  // the frame on screen (any thread)
+    Image source() const;  // the same frame ungraded, as decoded (1100 px after a seek, 720 in playback)
+    int span() const { return info_ ? std::max(info_->width, info_->height) : 0; }
+    // The grade changed: re-render the frame on screen when its grade differs (main.Desk.paint).
+    void regrade();
     const std::vector<double>& pts() const { return pts_; }
 
     Q_INVOKABLE void load(const QString& path);
@@ -111,8 +116,10 @@ signals:
 
 private:
     void setPosition(double t);
-    void show(const QImage& q, double t);
-    QImage render(const Graph& g, Image img, double t, const MediaInfo& m) const;
+    struct Shown { QImage image; Image source; Settings grade; };
+    void show(Shown s, double t);
+    // preview.Preview.process: the graph, or with `tube` (playback) Renderer 2 carrying charge.
+    Shown render(const Graph& g, Image img, double t, const MediaInfo& m, Tube* tube = nullptr) const;
     void seekWorker();
     void playWorker(std::string path, double from, double to, uint64_t gen);
     void feedAudio();
@@ -128,6 +135,8 @@ private:
     uint64_t shown_ = 0;
     mutable std::mutex imageLock_;
     QImage image_;
+    Image source_;
+    Settings shownGrade_;  // what the frame on screen was rendered with (UI thread)
     Graph graph_;
 
     // Seek: preview.Latest, one decode in flight and only the newest target pending.

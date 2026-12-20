@@ -1,4 +1,6 @@
 #include "graph.h"
+#include <algorithm>
+#include <iterator>
 #include "colour.h"
 #include "tone.h"
 #include "optics.h"
@@ -11,7 +13,7 @@
 // a lane replaces its line with list.push_back(...) in place, keeping the order.
 Graph::Graph(Backend backend) {
     // filmlab.effective and the identity for a default grade: run() below
-    // todo rawdev.apply
+    // rawdev.apply: run() below, from Image::redevelop
     // colour.to_working. 1.0 calls it inside tube.Target.read too, so it sits ahead of the tube.
     list.push_back(std::make_unique<InputSpaceStage>());
     list.push_back(std::make_unique<TubeStage>());  // tube (Renderer 2): run() returns its output
@@ -36,6 +38,9 @@ Image Graph::run(const Image& in, const Settings& grade, const FrameInfo& f) con
     const Settings s = grade.effective();
     if (s.isDefault()) return in;  // 1.0: if p==defaults: return im.copy()
     Image x = in;
+    static const char* const raw[] = {"RAW exposure", "RAW temp", "RAW tint"};  // rawdev.KEYS
+    if (in.redevelop && std::any_of(std::begin(raw), std::end(raw), [&](const char* k) { return s.number(k) != 0; }))
+        x = in.redevelop(in.width, in.height, s);
     for (const auto& stage : list) {
         x = stage->apply(x, s, f);
         if (stage->name() == "tube" && s.integer("Renderer") == 2) break;  // 1.0 returns the tube read

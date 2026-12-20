@@ -382,7 +382,9 @@ MediaInfo probe(const fs::path& path) {
 Image decodeStill(const fs::path& path) {
     if (isRaw(path)) {
         auto d = developFile(path);
-        return encode(*d, d->width, d->height, Settings{});
+        Image x = encode(*d, d->width, d->height, Settings{});
+        x.redevelop = [d](int w, int h, const Settings& s) { return encode(*d, w, h, s); };
+        return x;
     }
     if (!openStill(path)) fail("Cannot open image: " + path.string());
     return readStill(path);
@@ -403,6 +405,11 @@ struct VideoDecoder::State {
     int64_t lastPts = AV_NOPTS_VALUE, lastDuration = 0;
     string rate;
     bool demuxed = false, closed = false;
+    // The ffmpeg CLI's output sync (fftools video_sync_process): CFR when the file has more than one
+    // stream (one stream: VSCFR, which never fills the start). `emitted` counts frames returned.
+    bool cfr = false, repeat = false;
+    int64_t emitted = 0;
+    Image last;
     ~State() {
         graph.reset();
         avcodec_free_context(&dec);
@@ -482,7 +489,9 @@ VideoDecoder::~VideoDecoder() { delete state_; }
 void VideoDecoder::open(double start, double end, Rational rate) {
     State& s = *state_;
     s.graph.reset();
-    s.closed = s.demuxed = false;
+    s.closed = s.demuxed = s.repeat = false;
+    s.emitted = 0;
+    s.cfr = s.file->ctx->nb_streams > 1;
     s.lastPts = AV_NOPTS_VALUE;
     avcodec_flush_buffers(s.dec);
     Rational r = rate.num ? rate : info_.fps;
@@ -506,14 +515,33 @@ bool VideoDecoder::next(Image& out) {
     if (s.duration <= 0) return false;
     for (;;) {
         int r = s.graph ? av_buffersink_get_frame(s.graph->sink, s.out) : AVERROR(EAGAIN);
+        if (s.repeat) {  // CFR filled output slot 0 with the first frame; now the frame itself
+            s.repeat = false;
+            ++s.emitted;
+            out = s.last;
+            return true;
+        }
         if (r == AVERROR_EOF) return false;
         if (r >= 0) {
+            // The CLI's -t also ends the output at its absolute time (a frame at or after the
+            // duration is not written), on top of the trim filter, which counts from the first frame.
+            const AVRational tb = av_buffersink_get_time_base(s.graph->sink);
+            const int64_t pts = s.out->pts;
+            if (pts != AV_NOPTS_VALUE && av_compare_ts(pts, tb, s.duration, AV_TIME_BASE_Q) >= 0) {
+                av_frame_unref(s.out);
+                s.duration = 0;  // done: next() returns false from here on
+                return false;
+            }
             out = Image(s.out->width, s.out->height);
             for (int y = 0; y < out.height; ++y) {
                 const uint8_t* row = s.out->data[0] + size_t(y) * s.out->linesize[0];
                 for (int i = 0; i < out.width * 3; ++i) out.data[size_t(y) * out.width * 3 + i] = row[i] / 255.f;
             }
             av_frame_unref(s.out);
+            // CFR starts the output at 0: a first frame landing on slot 1 (start between source frames)
+            // is written twice. fps output never starts later than slot 1.
+            if (s.cfr && s.emitted == 0 && pts != AV_NOPTS_VALUE && pts >= 1) s.repeat = true, s.last = out;
+            ++s.emitted;
             return true;
         }
         if (r != AVERROR(EAGAIN)) fail("Video decoding failed");
@@ -638,5 +666,7 @@ Image proxy(const Image& full, int maxWidth, int maxHeight) {
         p = reduce(p, fx, fy);
         box = {0, 0, double(W) / fx, double(H) / fy};
     }
-    return pil::toImage(pil::resize(p, x, y, pil::Bicubic, box));
+    Image out = pil::toImage(pil::resize(p, x, y, pil::Bicubic, box));
+    out.redevelop = full.redevelop;  // PIL's resize keeps im.info, so the RAW proof stays redevelopable
+    return out;
 }

@@ -289,6 +289,7 @@ void Viewer::setFrame(const Image& proxy, int frame, int span) {
 }
 
 void Viewer::setGrade(const Settings& grade) {
+    if (proxy_.width && grade.numbers() == grade_.numbers() && grade.texts() == grade_.texts()) return;
     grade_ = grade;
     render();
 }

@@ -41,7 +41,8 @@ Rectangle {
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
-                    source: backend.source ? "file://" + backend.source : ""
+                    source: backend.frameUrl
+                    cache: false
                 }
                 Rectangle {
                     objectName: "locator"
@@ -132,6 +133,8 @@ Rectangle {
                 text: backend.sampleKind
                 color: backend.threeD ? Theme.accent : Theme.text
                 font.pixelSize: 12
+                width: Math.min(implicitWidth, parent.width - 24)  // stays inside the view
+                wrapMode: Text.Wrap
                 background: Rectangle { color: "#b0000000"; radius: 3 }
                 padding: 4
             }

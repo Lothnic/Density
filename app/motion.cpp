@@ -7,6 +7,7 @@
 #include <deque>
 #include "app.h"
 #include "frames.h"
+#include "colour.h"
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -57,6 +58,9 @@ struct AudioStream::State {
                                                                           : frame->best_effort_timestamp * tb - t0;
         int64_t offset = std::llround((at - start) * rate) - queued;
         if (queued && std::abs(offset) < rate / 50) offset = 0;
+        // A timestamp jump (TS discontinuity, concatenated capture) pads at most 10 s per block;
+        // the next block pads again once that has played, so memory stays bounded.
+        offset = std::min<int64_t>(offset, int64_t(rate) * 10);
         if (offset > 0) out.insert(out.end(), size_t(offset) * channels, 0);
         const int skip = int(std::min<int64_t>(n, std::max<int64_t>(0, -offset)));
         out.insert(out.end(), buf.begin() + ptrdiff_t(skip) * channels, buf.begin() + ptrdiff_t(n) * channels);
@@ -161,6 +165,18 @@ QImage Transport::image() const {
     return image_;
 }
 
+Image Transport::source() const {
+    std::lock_guard g(imageLock_);
+    return source_;
+}
+
+void Transport::regrade() {
+    if (!info_ || playing_ || seeking_ || !gradeAt || image().isNull()) return;
+    const Settings s = gradeAt(rawTime_);
+    if (s.numbers() == shownGrade_.numbers() && s.texts() == shownGrade_.texts()) return;
+    seek(rawTime_);
+}
+
 void Transport::load(const QString& path) {
     stop();
     std::optional<MediaInfo> m;
@@ -184,6 +200,7 @@ void Transport::load(const QString& path) {
     {
         std::lock_guard g(imageLock_);
         image_ = {};
+        source_ = {};
     }
     if (m->still) {  // 1.0 hides the transport for photos
         setPosition(0);
@@ -254,10 +271,12 @@ void Transport::stop() {  // main.Desk.stop
     }
 }
 
-void Transport::show(const QImage& q, double t) {
+void Transport::show(Shown s, double t) {
+    shownGrade_ = std::move(s.grade);
     {
         std::lock_guard g(imageLock_);
-        image_ = q;
+        image_ = std::move(s.image);
+        source_ = std::move(s.source);
     }
     rawTime_ = t;
     frame_ = int(std::lround(t * fps()));
@@ -266,17 +285,20 @@ void Transport::show(const QImage& q, double t) {
     emit frameChanged();
 }
 
-QImage Transport::render(const Graph& g, Image img, double t, const MediaInfo& m) const {
-    if (gradeAt) {
-        const Settings s = gradeAt(t);
-        if (!s.isDefault()) {
-            FrameInfo f;
-            f.frame = int(temporal::exposure(std::lround(t * m.fps.value()), m.fps.num, m.fps.den, s));
-            f.span = std::max(m.width, m.height);
-            img = g.run(img, s, f);
-        }
+Transport::Shown Transport::render(const Graph& g, Image img, double t, const MediaInfo& m, Tube* tube) const {
+    Shown out{{}, img, gradeAt ? gradeAt(t) : Settings()};
+    const Settings& s = out.grade;
+    if (tube && s.effective().integer("Renderer") == 2) {
+        const Settings e = s.effective();
+        img = tube->read(InputSpaceStage().apply(img, e, {}), e, 1. / playRate);
+    } else if (!s.isDefault()) {
+        FrameInfo f;
+        f.frame = int(temporal::exposure(std::lround(t * m.fps.value()), m.fps.num, m.fps.den, s));
+        f.span = std::max(m.width, m.height);
+        img = g.run(img, s, f);
     }
-    return toQImage(img);
+    out.image = toQImage(img);
+    return out;
 }
 
 void Transport::seekWorker() {  // preview.Seek on preview.Latest
@@ -291,7 +313,7 @@ void Transport::seekWorker() {  // preview.Seek on preview.Latest
         pending_.reset();
         g.unlock();
         ++seekDecodes;
-        QImage q;
+        Shown q;
         std::string error;
         try {
             if (!dec || dec->info().path != path) dec = std::make_unique<VideoDecoder>(path, seekWidth);
@@ -307,7 +329,7 @@ void Transport::seekWorker() {  // preview.Seek on preview.Latest
                 emit failed(QString::fromStdString(error));
                 return;
             }
-            show(q, t);
+            show(std::move(q), t);
         }, Qt::QueuedConnection);
     }
 }
@@ -367,6 +389,7 @@ void Transport::feedAudio() {
 
 void Transport::playWorker(std::string path, double from, double to, uint64_t gen) {  // main.Desk.tick, clocked
     const Graph graph;
+    Tube tube;  // preview.Preview: Renderer 2 keeps the target's charge across playback frames
     try {
         VideoDecoder dec(path, playWidth);
         dec.open(from, to, {playRate, 1});
@@ -377,11 +400,11 @@ void Transport::playWorker(std::string path, double from, double to, uint64_t ge
                 ++droppedFrames;
                 continue;
             }
-            const QImage q = render(graph, img, t, dec.info());
+            Shown q = render(graph, img, t, dec.info(), &tube);
             while (!playStop_ && clock_ < t) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             if (playStop_) return;
-            QMetaObject::invokeMethod(this, [this, gen, q, t] {
-                if (gen == playGen_ && playing_) show(q, t);
+            QMetaObject::invokeMethod(this, [this, gen, q = std::move(q), t]() mutable {
+                if (gen == playGen_ && playing_) show(std::move(q), t);
             }, Qt::QueuedConnection);
         }
         if (playStop_) return;

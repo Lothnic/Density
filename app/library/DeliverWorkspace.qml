@@ -14,6 +14,9 @@ Rectangle {
     readonly property alias model: deliver
     property alias source: deliver.source
     property alias grade: deliver.grade
+    property alias edit: deliver.edit    // a GradeModel: its settings and keyframes at enqueue
+    property alias start: deliver.start  // in and out points of a clip
+    property alias end: deliver.end
 
     DeliverModel { id: deliver }
     FileDialog {
