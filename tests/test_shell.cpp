@@ -87,9 +87,9 @@ int main(int argc, char** argv) {
     CHECK(desk->workspace() == 5 && find("workspaces")->property("currentIndex").toInt() == 5);
     find("workspaces")->setProperty("currentIndex", 4);
     CHECK(desk->workspace() == 4 && find("workspaceStack")->property("currentIndex").toInt() == 4);
-    CHECK(find("bottomPanel")->property("label").toString() == "Filmstrip");
+    CHECK(!window->findChild<QObject*>("bottomPanel"));  // no empty filmstrip band: 1.0 has none
     desk->setWorkspace(3);
-    CHECK(find("workspaces")->property("currentIndex").toInt() == 3 && find("bottomPanel")->property("label").toString() == "Timeline");
+    CHECK(find("workspaces")->property("currentIndex").toInt() == 3);
 
     // Ctrl+S and Ctrl+E without media: 1.0's warning, no dialog.
     key(Qt::Key_S, Qt::ControlModifier);

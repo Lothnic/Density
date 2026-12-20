@@ -17,7 +17,10 @@ Rectangle {
     // Covers the viewer underneath: its controls and pan/zoom take no clicks or wheel through this.
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
 
-    function start() { if (visible && backend.imageUrl === "" && !backend.busy) backend.pick(.5, .5) }
+    function start() {
+        backend.active = visible  // hidden: grade edits do not start renders
+        if (visible && backend.imageUrl === "" && !backend.busy) backend.pick(.5, .5)
+    }
     onVisibleChanged: start()
     Component.onCompleted: start()
 
@@ -210,6 +213,7 @@ Rectangle {
             }
             Switch {
                 objectName: "positive"
+                palette.dark: Theme.fill
                 text: "Positive"
                 visible: backend.mode === "Negative"
                 checked: backend.positive
@@ -217,6 +221,7 @@ Rectangle {
             }
             Switch {
                 objectName: "developed"
+                palette.dark: Theme.fill
                 text: checked ? "After development" : "Before development"
                 visible: backend.threeD
                 checked: backend.developed

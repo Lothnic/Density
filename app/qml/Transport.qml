@@ -75,6 +75,7 @@ FocusScope {
                 Slider {
                     id: scrubber
                     objectName: "scrubber"
+                    palette.dark: Theme.fill
                     Layout.fillWidth: true
                     focusPolicy: Qt.NoFocus
                     from: 0

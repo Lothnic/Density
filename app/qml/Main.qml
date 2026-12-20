@@ -34,6 +34,7 @@ ApplicationWindow {
     palette.highlightedText: Theme.accentText
     palette.mid: Theme.border
     palette.dark: Theme.border
+    palette.midlight: Theme.groove
     palette.light: Theme.raised
     palette.placeholderText: Theme.muted
     palette.toolTipBase: Theme.raised
@@ -55,12 +56,6 @@ ApplicationWindow {
     }
     readonly property var transportBackend: transport  // Motion: context property from setupEngine
     readonly property var gradeModel: grade  // context property, unshadowed inside workspaces with a `grade`
-
-    component Placeholder: Rectangle {
-        property string label
-        color: Theme.panel
-        Label { anchors.centerIn: parent; text: parent.label; color: Theme.muted }
-    }
 
     component ShellButton: Button {
         id: control
@@ -351,13 +346,6 @@ ApplicationWindow {
                             model.end = window.transportBackend.outPoint
                         }
                     }
-                }
-                Placeholder {
-                    objectName: "bottomPanel"
-                    label: desk.workspace === 3 ? "Timeline" : "Filmstrip"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 96
-                    visible: desk.workspace !== 3
                 }
                 // main.Desk: the transport row sits under the canvas whenever a clip is open, so the
                 // playhead moves while keying in Develop and Film Lab too (Motion shows it always).

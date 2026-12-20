@@ -41,6 +41,8 @@ class MicroscopeBackend : public QObject {
     Q_PROPERTY(int instanceCount READ instanceCount NOTIFY instancesChanged)
     Q_PROPERTY(qulonglong crystalTotal READ crystalTotal NOTIFY rendered)
     Q_PROPERTY(int crystalLimit READ crystalLimit CONSTANT)
+    // False while the Microscope is hidden: edits mark the view stale and it renders when shown again.
+    Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
 
 public:
     static constexpr int limit = 20000;  // instanced crystals at most; the box total is still reported
@@ -91,6 +93,8 @@ public:
     int instanceCount() const { return int(visible().size()); }
     qulonglong crystalTotal() const { return result.inspect.total; }
     int crystalLimit() const { return limit; }
+    bool active() const { return active_; }
+    void setActive(bool a);
 
     void setGrade(const Settings& g);
     // Picks the region centred at (u, v), fractions of the full frame, and renders it.
@@ -106,6 +110,7 @@ signals:
     void rendered();
     void busyChanged();
     void instancesChanged();
+    void activeChanged();
 
 private:
     void render();
@@ -121,6 +126,7 @@ private:
     int scale = 16, layer_ = -1;
     double cx = -1, cy = -1;  // region centre, image pixels; negative until picked
     bool positive_ = false, developed_ = true;
+    bool active_ = true, stale = false;
     MicroscopeResult result;
     QImage shown;
     mutable QMutex lock;  // shown, read by the image provider

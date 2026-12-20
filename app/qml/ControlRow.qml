@@ -36,6 +36,7 @@ RowLayout {
     }
     Slider {
         objectName: "slider"
+        palette.dark: Theme.fill
         visible: !row.menu
         from: row.spec.min
         to: row.spec.max

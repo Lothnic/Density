@@ -53,6 +53,10 @@ Rectangle {
             cellHeight: 172
             currentIndex: count > 0 ? 0 : -1
             model: recipes
+            // Keyboard: Tab focuses the grid, arrows select, Return applies.
+            activeFocusOnTab: true
+            Keys.onReturnPressed: if (currentIndex >= 0) recipes.apply(currentIndex)
+            Keys.onEnterPressed: if (currentIndex >= 0) recipes.apply(currentIndex)
             delegate: Item {
                 id: cell
                 required property int index
@@ -83,7 +87,7 @@ Rectangle {
                     id: area
                     anchors.fill: parent
                     hoverEnabled: true
-                    onClicked: grid.currentIndex = cell.index
+                    onClicked: { grid.currentIndex = cell.index; grid.forceActiveFocus() }
                     onDoubleClicked: recipes.apply(cell.index)
                 }
             }

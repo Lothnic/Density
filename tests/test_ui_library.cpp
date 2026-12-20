@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QImageReader>
+#include <QKeyEvent>
 #include <QProcess>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -66,6 +67,11 @@ struct Workspace {
         CHECK(!frame.isNull() && frame.size() == window.size() * window.devicePixelRatio());
         if (qEnvironmentVariableIsSet("LUMEN_GRAB")) frame.save(qEnvironmentVariable("LUMEN_GRAB") + name + ".png");
     }  // models wait for their workers before the engine goes
+    void key(int k) {  // to the focused item
+        QKeyEvent press(QEvent::KeyPress, k, Qt::NoModifier), release(QEvent::KeyRelease, k, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &press);
+        QCoreApplication::sendEvent(&window, &release);
+    }
     template <class T> T* model() { return qvariant_cast<T*>(item->property("model")); }
     QObject* child(const char* name) { return item->findChild<QObject*>(name); }
 };
@@ -121,6 +127,17 @@ static void library(const QString& tmp) {
     CHECK(opened == role(lib, 1, "path"));
     lib->open(0);
     CHECK(relinkName == "gone.png");
+    // Keyboard: Down from the search field focuses the grid, arrows select, Return opens.
+    relinkName.clear();
+    opened.clear();
+    qobject_cast<QQuickItem*>(w.child("search"))->forceActiveFocus();
+    w.key(Qt::Key_Down);
+    CHECK(grid->property("activeFocus").toBool() && grid->property("currentIndex").toInt() == 0);
+    w.key(Qt::Key_Return);
+    CHECK(relinkName == "gone.png");
+    w.key(Qt::Key_Right);
+    w.key(Qt::Key_Return);
+    CHECK(grid->property("currentIndex").toInt() == 1 && opened == role(lib, 1, "path"));
 
     // Relink needs a selected missing item (1.0 note), then rewrites the project.
     grid->setProperty("currentIndex", 1);
@@ -192,6 +209,12 @@ static void recipes(const QString& tmp) {
     QString warned;
     QObject::connect(rec, &RecipeModel::warning, [&](const QString& m) { warned = m; });
     CHECK(!rec->apply(ghost) && warned.contains("Missing film stock NO_SUCH_FILM") && applied == 2);
+    // Keyboard: the focused grid applies the selected recipe on Return.
+    auto* recipeGrid = qobject_cast<QQuickItem*>(w.child("recipes"));
+    recipeGrid->setProperty("currentIndex", bright);
+    recipeGrid->forceActiveFocus();
+    w.key(Qt::Key_Return);
+    CHECK(recipeGrid->hasActiveFocus() && applied == 3);
 
     // Save current: the checked modules of the grade; a second save asks before replacing.
     w.child("recipeName")->setProperty("text", "Mine");
@@ -302,9 +325,19 @@ static void deliver(const QString& tmp) {
     if (!codecs.isEmpty()) {
         CHECK(codecs.contains(d->codec()));
         CHECK(d->summary().toStdString() == describeExport(d->codec().toStdString(), info.width, info.height, info.fps, info.audio, info.audio));
+        // The Codec box shows the codec that will be used after each container switch.
+        auto* box = w.child("codec");
+        auto shown = [&] {
+            const QVariantList cs = d->codecs();
+            const int i = box->property("currentIndex").toInt();
+            return cs.isEmpty() || (i >= 0 && cs[i].toMap()["key"] == d->codec());
+        };
+        CHECK(shown());
         d->setFormat(1);  // MOV: only .mov codecs
         for (const QVariant& c : d->codecs()) CHECK(c.toMap()["container"] == "mov");
+        CHECK(shown());
         d->setFormat(0);
+        CHECK(shown() && codecs.contains(d->codec()));
         d->setStart(0.8);
         d->setEnd(0.4);
         CHECK(d->enqueue(tmp + "/movie") == "Out must follow In");

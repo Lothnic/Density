@@ -47,7 +47,7 @@ static void same(const char* label, const CrystalStock& stock, const CrystalSett
     CHECK(c.counts == g.counts && c.counts[0] > 0);
     CHECK(c.developed == g.developed);
     CHECK(c.total == g.total && c.crystals.size() == g.crystals.size());
-    CHECK(std::memcmp(c.crystals.data(), g.crystals.data(), c.crystals.size() * sizeof(Crystal)) == 0);
+    CHECK(c.crystals.empty() || std::memcmp(c.crystals.data(), g.crystals.data(), c.crystals.size() * sizeof(Crystal)) == 0);
     double worst = 0;
     for (size_t i = 0; i < c.density.size(); ++i) worst = std::max(worst, double(std::fabs(c.density[i] - g.density[i])));
     std::printf("  density max abs %.3g\n", worst);

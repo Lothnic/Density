@@ -13,6 +13,8 @@ QtObject {
     readonly property color muted: "#a3a19c"
     readonly property color accent: "#d9a45f"
     readonly property color accentText: "#161514"
+    readonly property color groove: "#424245"  // 1.0 QSlider groove; Basic paints it with palette.midlight
+    readonly property color fill: "#b88a50"    // 1.0 QSlider sub-page; Basic paints it with palette.dark
     readonly property int sidebar: 260
     readonly property int adjustments: 410
     readonly property string mono: "DejaVu Sans Mono"

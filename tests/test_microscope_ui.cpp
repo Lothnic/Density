@@ -39,10 +39,10 @@ int main(int argc, char** argv) {
     // LUMEN_GRAB=<prefix>: shows the workspace in a window and saves <prefix>-<mode>.png per mode.
     const QString grab = qEnvironmentVariable("LUMEN_GRAB");
     QQuickWindow window;
+    auto* item = qobject_cast<QQuickItem*>(root.get());
+    item->setParentItem(window.contentItem());  // a parentless item cannot be shown again once hidden
     if (!grab.isEmpty()) {
         window.resize(1280, 720);
-        auto* item = qobject_cast<QQuickItem*>(root.get());
-        item->setParentItem(window.contentItem());
         item->setSize(window.size());
         window.show();
     }
@@ -185,6 +185,16 @@ int main(int argc, char** argv) {
     b->setMode("Statistical");
     b->setMode("Density");
     waitIdle(b);
+    // Hidden: a grade edit does not start a render; showing the Microscope again renders it.
+    const QString before = b->imageUrl();
+    root->setProperty("visible", false);
+    CHECK(!b->active());
+    b->setGrade(Settings({{"profile.is_bw", 0}}));
+    CHECK(!b->busy() && b->imageUrl() == before);
+    root->setProperty("visible", true);
+    CHECK(b->active() && b->busy());
+    waitIdle(b);
+    CHECK(b->imageUrl() != before);
     root.reset();
     std::puts("PASS microscope_ui");
 }

@@ -245,7 +245,16 @@ QImage MicroscopeBackend::compose(const MicroscopeResult& r) const {
     return toQImage(r.image);
 }
 
+void MicroscopeBackend::setActive(bool a) {
+    if (a == active_) return;
+    active_ = a;
+    emit activeChanged();
+    if (active_ && stale) render();
+}
+
 void MicroscopeBackend::render() {
+    stale = !active_;
+    if (stale) return;
     MicroscopeRequest q;
     q.linear = linear;  // ponytail: copies the frame per request; share it when frames get large
     q.fullWidth = linear.width;

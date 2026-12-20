@@ -79,6 +79,7 @@ Rectangle {
                     placeholderTextColor: Theme.muted
                     background: Rectangle { color: Theme.raised; radius: 5; border.color: search.activeFocus ? Theme.accent : Theme.border }
                     onTextChanged: library.query = text
+                    Keys.onDownPressed: grid.forceActiveFocus()
                 }
             }
             GridView {
@@ -91,6 +92,11 @@ Rectangle {
                 cellHeight: 176
                 currentIndex: -1
                 model: library
+                // Keyboard: Tab focuses the grid, arrows select, Return opens (1.0 QListWidget).
+                activeFocusOnTab: true
+                onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) currentIndex = 0
+                Keys.onReturnPressed: if (currentIndex >= 0) library.open(currentIndex)
+                Keys.onEnterPressed: if (currentIndex >= 0) library.open(currentIndex)
                 delegate: Item {
                     id: cell
                     required property int index
@@ -139,7 +145,7 @@ Rectangle {
                         id: area
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: grid.currentIndex = cell.index
+                        onClicked: { grid.currentIndex = cell.index; grid.forceActiveFocus() }
                         onDoubleClicked: library.open(cell.index)
                     }
                 }

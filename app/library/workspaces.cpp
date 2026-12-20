@@ -525,10 +525,12 @@ QVariantList DeliverModel::formats() const {
 
 void DeliverModel::setFormat(int f) {
     format_ = f;
+    // Pick the codec before notifying so the Codec box binds to the key that will be used.
+    const QVariantList list = codecs();
+    if (!list.isEmpty() && !std::ranges::any_of(list, [&](const QVariant& c) { return c.toMap()["key"] == codec_; }))
+        codec_ = list[0].toMap()["key"].toString();
     emit formatChanged();
     emit codecsChanged();
-    if (!codecs().isEmpty() && !std::ranges::any_of(codecs(), [&](const QVariant& c) { return c.toMap()["key"] == codec_; }))
-        codec_ = codecs()[0].toMap()["key"].toString();
     emit summaryChanged();
 }
 
