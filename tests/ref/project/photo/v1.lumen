@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "media": "@DIR@/in.png",
+  "settings": {
+    "Exposure": 12,
+    "Stock": 3,
+    "Grain": 20
+  }
+}

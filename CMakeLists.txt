@@ -34,6 +34,8 @@ add_subdirectory(core)
 add_library(lumenapi INTERFACE)
 target_include_directories(lumenapi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/api)
 target_link_libraries(lumenapi INTERFACE lumencore2 nlohmann_json::nlohmann_json SQLite::SQLite3)
+add_subdirectory(project)
+target_link_libraries(lumenapi INTERFACE lumenproject)
 
 add_subdirectory(cli)
 add_subdirectory(tests)
