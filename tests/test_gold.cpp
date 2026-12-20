@@ -94,6 +94,17 @@ int main() {
     bool threw = false;
     try { gold::pushPull(4); } catch (const std::invalid_argument&) { threw = true; }
     CHECK(threw);
+    // Flicker moves ev from exposure to exposure, as 1.0 passes Exposure/10 + flicker to gold_physics.render.
+    {
+        auto numbers = loadReference(dir + "nograin").settings.numbers();
+        numbers["Flicker"] = 100;
+        const Settings flicker(numbers, {});
+        FrameInfo f0, f1;
+        f1.frame = 1;
+        CHECK(stage.apply(input, flicker, f0).data != stage.apply(input, flicker, f1).data);
+        numbers["Flicker"] = 0;
+        CHECK(stage.apply(input, Settings(numbers, {}), f0).data == stage.apply(input, Settings(numbers, {}), f1).data);
+    }
     // Renderer 0 leaves the stage disabled.
     CHECK(stage.apply(input, Settings(), FrameInfo()).data == input.data);
     std::puts("PASS gold");

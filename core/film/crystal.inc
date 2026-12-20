@@ -110,7 +110,10 @@ float erf1(float x) {
 // Inversion below 30, normal approximation above. Stops at `cap` (HIT_CAP is the host's cap for hits:
 // the GPU only needs to know whether there are four).
 int poisson(double lambda, uint64_t k, uint64_t counter, int cap) {
-    if (lambda >= D(30.)) return min(cap, max(0, int(floor(lambda + sqrt(lambda) * gauss(k, counter + uint64_t(1)) + D(.5)))));
+    if (lambda >= D(30.)) {  // clamp in double: an int conversion out of range is undefined (+inf input too)
+        double l = min(lambda, D(1e15));
+        return int(clamp(floor(l + sqrt(l) * gauss(k, counter + uint64_t(1)) + D(.5)), D(0.), double(cap)));
+    }
     double u = uni(k, counter), p = dexp(-lambda), c = p;
     int n = 0;
     while (u > c && n < cap) {
@@ -189,13 +192,15 @@ void crystal(int L, int cx, int cy, int cz, uint64_t ck0, int k) {
           c.thickness, lambda, hits, c.tabular, latent, developed);
     if (!developed) return;
     // Gaussian dye cloud; its integral through depth is a 2D Gaussian of the same mass, integrated
-    // exactly over each pixel with erf. Truncated at 3 sigma.
-    double m = param(b + L_YIELD) * double(c.volume) * param(C_DEV) * ipx * ipx;
+    // exactly over each pixel with erf. Truncated to the pixels within 3 sigma and renormalised over
+    // them, so all of the mass lands (as calibrate() and the statistical splat assume).
     double sigma = param(C_SIGMA) * double(c.diameter), inv = D(1.) / (sigma * D(1.4142135623730950488));
-    int ax = max(int(floor((double(c.x) - D(3.) * sigma) * ipx)), gx);
-    int bx = min(int(floor((double(c.x) + D(3.) * sigma) * ipx)), gx + ow - 1);
-    int ay = max(int(floor((double(c.y) - D(3.) * sigma) * ipx)), gy);
-    int by = min(int(floor((double(c.y) + D(3.) * sigma) * ipx)), gy + oh - 1);
+    int ux0 = int(floor((double(c.x) - D(3.) * sigma) * ipx)), ux1 = int(floor((double(c.x) + D(3.) * sigma) * ipx));
+    int uy0 = int(floor((double(c.y) - D(3.) * sigma) * ipx)), uy1 = int(floor((double(c.y) + D(3.) * sigma) * ipx));
+    double kept = double(.5f * (erf1(float((double(ux1 + 1) * px - double(c.x)) * inv)) - erf1(float((double(ux0) * px - double(c.x)) * inv)))) *
+                  double(.5f * (erf1(float((double(uy1 + 1) * px - double(c.y)) * inv)) - erf1(float((double(uy0) * px - double(c.y)) * inv))));
+    double m = param(b + L_YIELD) * double(c.volume) * param(C_DEV) * ipx * ipx / kept;
+    int ax = max(ux0, gx), bx = min(ux1, gx + ow - 1), ay = max(uy0, gy), by = min(uy1, gy + oh - 1);
     // Pixel weights are differences of erf at pixel edges. ponytail: x weights in chunks of 16,
     // y weights recomputed per chunk; spans are a few pixels.
     float wx[16];

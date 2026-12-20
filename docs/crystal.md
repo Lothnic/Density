@@ -23,17 +23,19 @@ Code: `core/film/crystal.{h,cpp}` (region render, measurements, full-frame stati
    mass for the layer, with relative sensitivity (class rate / middle rate)^exponent. Nothing is stored: cell (stock, seed, frame, layer, x, y, z) is hashed
    (splitmix64) and every crystal attribute is a counter on that key, so any region regenerates the
    same crystals. The cell population is drawn by crystal.inc's own Poisson sampler (no cap; the
-   fitted colour stock averages about 23 crystals per cell).
+   fitted colour stock averages 25-27 crystals per cell).
 4. **Latent image.** Expected absorbed photons = `h x photons x qe x projected area x relative sensitivity`;
-   the count is Poisson-sampled (inversion below 30, normal above); four or more hits make a latent
+   the count is Poisson-sampled (inversion below 30, normal above, clamped in double precision before
+   the integer conversion so extreme or infinite exposure stays latent); four or more hits make a latent
    image (the gold model's threshold).
 5. **Development.** `dev = gold::development(time, temp) x push density gain`. A latent crystal
    develops with probability `1 - exp(-3 dev)`, an unexposed one with `fog x dev`. Push also adds
    the gold speed gain to `ev` and the gold grain factor to the dye cloud size.
 6. **Dye.** A developed crystal forms dye mass `yield x volume x dev` as a 3D Gaussian cloud with
    sigma `(cloud + growth x dev) x diameter` (um). Its integral through depth is a 2D Gaussian of the
-   same mass, integrated exactly over each output pixel (erf), truncated at 3 sigma. Per-dye density is
-   the sum (Beer-Lambert is linear in dye amount).
+   same mass, integrated exactly over each output pixel (erf), truncated to the pixels within 3 sigma
+   and renormalised over them so the whole mass lands. A pixel's density is its mean dye amount (the sum
+   of the clouds' shares); see "Density convention" below.
 7. **Scan.** Dye densities go through the gold scanner (spectral dye absorption, orange mask, scanner
    bands, cross-talk inversion at grey, shoulder) to sRGB. Mono silver is neutral: its density is carried
    as the dye mix that the gold scanner renders grey at the grey exposure, then reduced to luma.
@@ -78,7 +80,8 @@ curve, so no target constrains it: it stays at 0.4 + 0.7 x development per um of
 | green/magenta | 0.285 | 0.165 | 0.346 | 0.996 | 0.0059 | 5.02 / 5.10 |
 | blue/yellow | 0.285 | 0.145 | 0.365 | 0.992 | 0.0050 | 4.99 / 5.09 |
 
-Simulated granularity is the mean of seeds 11-14. About 70 crystals per um^2 per layer.
+Simulated granularity is the mean of seeds 11-14. About 75-82 crystals per um^2 per layer (measured
+through `CrystalInspect::counts`: 81 / 75 / 82 for red / green / blue at 18% grey).
 
 ## Full-frame statistical model (`renderStatistical`)
 
@@ -112,13 +115,14 @@ correlation over 64 bins) at 0.5 um pixels. Limits: mean 1/255, RMS 10%, correla
 
 | Field | mean diff R / G / B (/255) | RMS ratio stat/crystal R / G / B | NPS correlation R / G / B |
 |---|---|---|---|
-| 18% grey | -0.48 / +0.01 / -0.31 | 1.006 / 1.011 / 1.009 | 0.973 / 0.987 / 0.976 |
-| -2 stops | -0.25 / -0.06 / -0.26 | 1.002 / 1.016 / 1.002 | 0.960 / 0.980 / 0.985 |
-| +2 stops | -0.32 / +0.02 / -0.71 | 1.007 / 1.011 / 1.002 | 0.979 / 0.987 / 0.986 |
+| 18% grey | -0.49 / +0.00 / -0.32 | 1.005 / 1.010 / 1.008 | 0.972 / 0.987 / 0.976 |
+| -2 stops | -0.25 / -0.07 / -0.26 | 1.001 / 1.015 / 1.001 | 0.960 / 0.980 / 0.985 |
+| +2 stops | -0.35 / -0.01 / -0.74 | 1.006 / 1.010 / 1.001 | 0.979 / 0.987 / 0.986 |
 
 The statistical noise is Gaussian, while crystal density at sub-micron pixels is positively skewed (a few
-clouds per pixel). Through the nonlinear scan the mean then differs by up to +1.44/255 at 0.5 um pixels
-(+2 stops), which is why the mean is checked at full-frame pixels. Not checked: development other than
+clouds per pixel). Through the nonlinear scan the mean then differs by up to +1.16/255 at 0.5 um pixels
+(+2 stops), which is why the mean is checked at full-frame pixels. Part of that shift is the density
+convention below, not only skew. Not checked: development other than
 nominal, halation, mono stock.
 
 ## Parameters and units
@@ -147,9 +151,10 @@ plus dye cloud reach), regions of any size agree exactly with each other on over
 in one global order). Inspection: crystals centred in a box (position, size, thickness, expected
 photons, hits, latent, developed), per-layer dye density, and a per-pixel developed bit mask.
 
-Cost is proportional to film area: about 0.75 crystals per um^2 per layer. A 36 mm frame has ~2e9
-crystals, so the CPU path is for microscope regions and measurement patches, not full frames; the
-GPU path renders about 0.1 billion crystals per second on an RTX 4060 Laptop.
+Cost is proportional to film area: about 80 crystals per um^2 per layer, ~240 per um^2 for the colour
+stock. A 36 x 24 mm frame has ~2e11 crystals, so the CPU path is for microscope regions and measurement
+patches, not full frames; the GPU path renders about 0.14 billion crystals per second on an RTX 4060
+Laptop, ~25 minutes for one full frame.
 
 ## GPU (Vulkan compute)
 
@@ -169,8 +174,9 @@ when it cannot run.
   Pass 1: the gold scanner per output pixel, in float.
 - The GPU stops counting hits at four (it only needs latent or not). Crystals in the inspection box
   are listed on the CPU in both modes, revisiting only the cells inside the box, so listings carry the
-  real hit counts.
-- `CrystalInspect::counts`: per layer, crystals / latent / developed centred in the output.
+  sampled hit counts (capped at 65535, the `uint16` field).
+- `CrystalInspect::counts`: per layer, crystals / latent / developed centred in the output. 64-bit on
+  both paths (int64 atomics on the GPU), so regions past 2^32 crystals per layer count correctly.
 
 Parity (`test_crystal_vk`, four regions: halation, microscope scale 8, push 2, mono at the frame
 corner): crystal counts, developed masks and box listings identical; dye density within 1.2e-6,
@@ -192,7 +198,8 @@ run it at 1/64 rate); a float decision path would need the same guarantees witho
 ## Measurements
 
 - `expectedDensity`: expected dye density at exposure `h` (from the calibration sample, no sampling).
-- `densityCurve`: simulated mean diffuse density (base + dye) of a 192 um patch per log exposure.
+- `densityCurve`: simulated mean density (base + mean dye amount, not mean transmittance) of a 192 um
+  patch per log exposure.
 - `granularity`: datasheet-style RMS granularity x 1000: exposure for net density 1.0 above base + fog,
   768 um patch at 1 um sampling, 16 x 16 non-overlapping 48 um circular apertures that average
   transmittance, standard deviation of their densities.
@@ -209,6 +216,13 @@ diameter x2 (seed 11).
 - The 4-hit threshold, sensitivity classes and development probability are idealisations. The
   classes are gold's fitted blend standing in for real fast/medium/slow emulsions; their share is by dye
   mass and independent of crystal size.
+- Density convention: a pixel's density is its mean dye amount. A densitometer or scanner pixel
+  averages transmittance (10^-d), which reads lower wherever density varies inside the pixel:
+  -log10(mean transmittance) at 0.125 um sampling is 0.012-0.016 lower at log h -2, 0.03-0.036 at grey
+  and 0.05-0.06 at log h 0. `granularity()` averages transmittance; `densityCurve`, the calibration and
+  the render use mean dye amount, so they read 0.03-0.06 D denser than a microdensitometer would read
+  the same simulated emulsion. Not changed: a transmittance render needs sub-pixel dye maps and a refit
+  of the stock to gold.
 - Dye mass is proportional to crystal volume; dye clouds are isotropic Gaussians clipped by nothing
   (they may leave their layer); density is linear in dye mass even where it is locally very high.
 - Granularity is fitted to a placeholder target (5), not to a measured stock; cloud size is unconstrained.

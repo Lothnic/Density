@@ -39,10 +39,10 @@ void tally(int L, int i, int j, float x, float y, float z, float diameter, float
            bool tabular, bool latent, bool developed) {
     int ow = int(dbuf[C_OW]), oh = int(dbuf[C_OH]);
     if (i < 0 || j < 0 || i >= ow || j >= oh) return;
-    atomicAdd(ubuf[pc.counts + L * 3], 1u);
-    if (latent) atomicAdd(ubuf[pc.counts + L * 3 + 1], 1u);
+    atomicAdd(lbuf[pc.counts + L * 3], int64_t(1));  // 64-bit: large regions pass 2^32 crystals
+    if (latent) atomicAdd(lbuf[pc.counts + L * 3 + 1], int64_t(1));
     if (developed) {
-        atomicAdd(ubuf[pc.counts + L * 3 + 2], 1u);
+        atomicAdd(lbuf[pc.counts + L * 3 + 2], int64_t(1));
         atomicOr(ubuf[pc.mask + j * ow + i], 1u << L);
     }
 }

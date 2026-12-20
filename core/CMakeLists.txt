@@ -15,7 +15,7 @@ if(OpenMP_CXX_FOUND)
   target_link_libraries(lumencore2 PRIVATE OpenMP::OpenMP_CXX)
 endif()
 # Crystal engine C API for the 1.x bridge (core/crystal_c.h).
-add_library(lumencrystal SHARED crystal_c.cpp film/crystal.cpp film/gold.cpp settings.cpp image.cpp)
+add_library(lumencrystal SHARED crystal_c.cpp film/crystal.cpp film/gold.cpp tone.cpp settings.cpp image.cpp)
 target_include_directories(lumencrystal PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(LUMEN_VULKAN)
   find_package(Vulkan REQUIRED)

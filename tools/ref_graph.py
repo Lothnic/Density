@@ -1,5 +1,6 @@
 """Graph-level references: the whole 1.0 engine.render(precise=True) on the chart crop, CPU film
-core. Only modules ported to 2.0 are active (colour.to_working, tonal path, film stage, saturation).
+core. Only modules ported to 2.0 are active (colour.to_working, tube, tonal path, optics, gold, film
+stage, saturation).
 Run ./build.sh first, then from the repo root:  .venv/bin/python tools/ref_graph.py
 Writes tests/ref/graph/{input,<set>}.raw/.json, read by tests/test_graph.cpp."""
 import os
@@ -9,6 +10,7 @@ import refcommon
 import filmcore
 import stocks
 from engine import defaults, render
+import numpy as np
 from PIL import Image
 
 OUT = refcommon.ROOT / 'tests/ref/graph'
@@ -26,6 +28,11 @@ SETS = {
     # Non-default input space and a monochrome stock without grain.
     'space': (0, {'Input space': 1, 'Contrast': 30, 'Midtones': 20, 'Stock': stock('Silverpoint 100'),
                   'Halation': 20, 'Saturation': -20}),
+    # Renderer 1: exposure, bloom and halation into the gold film model (grain off: deterministic).
+    'gold': (2, {'Renderer': 1, 'Stock': stock('Harvest 200'), 'Size': 4, 'Grain': 0, 'Exposure': -5,
+                 'Bloom': 30, 'Halation': 30, 'Saturation': 10}),
+    # Renderer 2: tube read of a non-sRGB input space (1.0 converts inside tube.Target.read).
+    'tube': (0, {'Renderer': 2, 'Input space': 1}),
 }
 
 if __name__ == '__main__':
@@ -36,5 +43,7 @@ if __name__ == '__main__':
     for name, (frame, change) in SETS.items():
         p = defaults | change
         y = render(im, p, frame=frame, precise=True)
+        if p['Renderer'] == 2:  # the tube returns an 8-bit image
+            y = np.asarray(y, dtype='f') / 255
         refcommon.write(OUT / name, y, 'graph', refcommon.grade(p), frame=frame)
         print(name, 'mean change', float(abs(y - x).mean()))

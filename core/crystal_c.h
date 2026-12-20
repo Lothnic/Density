@@ -10,7 +10,8 @@ extern "C" {
 
 typedef struct {
     int stock;      /* 0 colour (three layers), 1 mono (one layer) */
-    double size;    /* crystal diameter scale, 1 = the stock's own */
+    double size;    /* crystal diameter scale, 1 = the stock's own; scaled medians must stay within 0.2-2 um
+                       within 0.1-4: colour stock 0.71-4, mono 0.29-2.85 */
     double ev, kelvin, time, temp, push, halo;
     double gate;    /* long side of the image on film, mm */
 } lumen_crystal_settings;

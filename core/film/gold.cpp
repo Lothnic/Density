@@ -3,6 +3,7 @@
 #include <cmath>
 #include <stdexcept>
 #include "film.h"
+#include "tone.h"
 
 namespace gold {
 
@@ -354,8 +355,7 @@ Image render(const Image& x, const RenderOptions& o) {
 Image GoldStage::apply(const Image& in, const Settings& s, const FrameInfo& f) const {
     if (s.integer("Renderer") != 1) return in;
     gold::RenderOptions o;
-    // ponytail: 1.0 adds a random flicker term to ev; 2.0 leaves flicker to the temporal lane.
-    o.ev = s.number("Exposure") / 10;
+    o.ev = exposureEv(s, f);  // Exposure / 10 plus flicker, as 1.0 passes ev
     o.mix = s.number("Mix", 100) / 100;
     o.grain = s.number("Grain") / 100;
     o.halo = s.number("Halation") / 100 * (1 - s.number("AH backing") / 100);

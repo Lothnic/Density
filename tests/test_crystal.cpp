@@ -85,6 +85,12 @@ int main() {
     id.box[3] = 1e9, id.box[4] = 1e9, id.box[5] = 100;
     renderRegion(colour, CrystalSettings{}, 1, 0, fullW, fullH, dark, input(dark, 0), &id);
     for (const Crystal& c : id.crystals) CHECK(c.hits == 0 && !c.latent);
+    // Bright light: listings carry the sampled hits, not a count stopped at a small cap.
+    renderRegion(colour, CrystalSettings{}, 1, 0, fullW, fullH, dark, input(dark, 50), &id);
+    uint16_t most = 0;
+    for (const Crystal& c : id.crystals) most = std::max(most, c.hits);
+    std::printf("  most hits at linear 50: %d\n", most);
+    CHECK(most > 1000);
 
     std::puts("mean density rises with exposure");
     for (const CrystalStock* st : {&colour, &mono})
@@ -175,5 +181,14 @@ int main() {
     for (auto& [f, p] : grain) CHECK(p >= 0);
     // Dye clouds are about a micrometre wide: power falls from low to high frequency.
     CHECK(grain[2].second > grain.back().second);
+    // Highlights far past the shoulder (and +inf) stay at full density: the Poisson draw is clamped
+    // before its int conversion instead of wrapping to zero hits.
+    for (double h : {1e8, double(INFINITY)}) {
+        auto hot = densityPatch(colour, 1, h, 4, 32, 1);
+        double m = 0;
+        for (float v : hot) m += v / double(hot.size());
+        std::printf("  h %g density %.3f expected %.3f\n", h, m, expectedDensity(colour, 1, 1e8));
+        CHECK(std::fabs(m / expectedDensity(colour, 1, 1e8) - 1) < .03);
+    }
     std::puts("PASS crystal");
 }

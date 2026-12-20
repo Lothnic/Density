@@ -34,7 +34,9 @@ Image classicGrain(const Image& in, const Settings& s, const FrameInfo& f, const
     if (s.number("Renderer") || !s.number("Grain") || s.number("Physical")) return in;
     const int W = f.fullWidth ? f.fullWidth : in.width, H = f.fullHeight ? f.fullHeight : in.height;
     const double longSide = std::max(W, H), ref = f.span ? f.span : longSide;
-    const double gate = gates[s.integer("Gauge")];
+    const int gauge = s.integer("Gauge");
+    if (gauge < 0 || gauge >= int(std::size(gates))) throw std::invalid_argument("Gauge out of range");
+    const double gate = gates[gauge];
     const double iso = s.number("Grain ISO") ? 50 * s.number("Grain ISO") : s.number("profile.iso", 200);
     const double diffusion = s.number("Dye diffusion") / 100;
     const double control = (1 + diffusion) / (1 + s.number("Crispness") / 100);  // grainctl.step

@@ -29,7 +29,7 @@ const float luma[3] = {.2126f, .7152f, .0722f};
 // The per-cell simulation shared with crystal.comp. `param` reads the layout in crystal.inc.
 #define D(x) x
 #define FREXP(x, e) std::frexp(x, &e)
-#define HIT_CAP 200
+#define HIT_CAP 65535  // listings store hits as uint16
 #define BITS(u) std::bit_cast<double>(uint64_t(u))
 struct Kernel {
     const double* params = nullptr;
@@ -435,7 +435,7 @@ Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t
     if (device != CrystalDevice::Cpu) {
 #ifdef WITH_VULKAN
         // Buffer of crystal.comp: params (double), planes (float), density (int64, 2^-32 units),
-        // developed masks and per-layer counts (uint), sRGB (float), scan tables (float).
+        // developed masks (uint), per-layer counts (int64), sRGB (float), scan tables (float).
         const gold::Vec3 grey = monoDye(stock);
         std::vector<float> tables{float(stock.mono), grey[0], grey[1], grey[2]};
         std::vector<float> scan = gold::scanTables();
@@ -452,7 +452,7 @@ Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t
         push.planes = place(planes.size() * 4, 4);
         push.density = place(layers * n * 8, 8);
         push.mask = place(n * 4, 4);
-        push.counts = place(size_t(layers) * 3 * 4, 4);
+        push.counts = place(size_t(layers) * 3 * 8, 8);
         push.rgb = place(n * 12, 4);
         push.tables = place(tables.size() * 4, 4);
         std::vector<uint64_t> buffer((at + 7) / 8);
@@ -471,7 +471,8 @@ Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t
                 for (size_t i = 0; i < layers * n; ++i) inspect->density[i] = float(double(acc[i]) * 0x1p-32);
                 const uint32_t* words = reinterpret_cast<const uint32_t*>(bytes);
                 for (size_t i = 0; i < n; ++i) inspect->developed[i] = uint8_t(words[push.mask + i]);
-                for (int i = 0; i < layers * 3; ++i) inspect->counts[i] = words[push.counts + i];
+                const int64_t* counts = reinterpret_cast<const int64_t*>(bytes) + push.counts;
+                for (int i = 0; i < layers * 3; ++i) inspect->counts[i] = uint64_t(counts[i]);
                 list(prm, planes.data(), push.seedKey, inspect);
             }
             return out;

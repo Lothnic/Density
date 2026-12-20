@@ -21,6 +21,7 @@ inline Error compare(const Image& a, const Image& b, const char* label) {
     Error e;
     for (size_t i = 0; i < a.data.size(); ++i) {
         double d = std::fabs(double(a.data[i]) - b.data[i]);
+        if (std::isnan(d)) d = INFINITY;  // std::max would drop a NaN pixel
         e.max = std::max(e.max, d);
         e.mean += d;
     }

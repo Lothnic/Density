@@ -154,5 +154,12 @@ int main() {
         threw = true;
     }
     CHECK(threw);
+    threw = false;
+    try {
+        stage.apply(input, Settings({{"Grain", 50}, {"Gauge", 9}}, {}), FrameInfo{});
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    CHECK(threw);  // gauge index from the grade is checked, not read past gates[]
     std::puts("PASS grain");
 }

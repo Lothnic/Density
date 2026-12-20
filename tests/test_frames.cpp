@@ -209,6 +209,23 @@ int main() {
         std::printf("  damage_stat change %.4f (1.0 %.4f), difference mean %.4f\n", c, p, meanAbs(out, ref.image));
         // Mottle and edge-fog weights are drawn; the effect size stays within a factor of two.
         CHECK(c > .5 * p && c < 2 * p);
+        // The tone stage's luma (1.0 `y`) passes through to the grain stage.
+        Image lit = small;
+        lit.luma.assign(size_t(lit.width) * lit.height, .5f);
+        CHECK(DamageStage().apply(lit, ref.settings, info(ref)).luma == lit.luma);
+        // Out-of-range choices from a grade throw instead of reading past the tables.
+        for (const char* key : {"Storage", "Character"}) {
+            auto numbers = ref.settings.numbers();
+            numbers[key] = 7;
+            bool threw = false;
+            try { DamageStage().apply(small, Settings(numbers, ref.settings.texts()), info(ref)); } catch (const std::exception&) { threw = true; }
+            CHECK(threw);
+        }
+    }
+    {
+        Image a(2, 1), b(2, 1);
+        a.data[4] = NAN;
+        CHECK(!(compare(a, b, "NaN pixel").max <= 1));  // a NaN pixel fails every tolerance
     }
     std::puts("PASS frames");
 }

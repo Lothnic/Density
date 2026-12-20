@@ -1,6 +1,7 @@
 // 1.0 lab.damage: aged-emulsion texture, colour mottle and edge fog, scaled by lab.age_params.
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include "frames.h"
 
 namespace {
@@ -61,11 +62,13 @@ std::vector<float> blur(const std::vector<float>& x, int w, int h, double sigma)
 Image DamageStage::apply(const Image& in, const Settings& p, const FrameInfo&) const {
     if (!p.number("Years")) return in;
     int w = in.width, h = in.height;
+    const int storage = p.integer("Storage", 1), hue = p.flag("profile.is_bw") ? 3 : p.integer("Character");
+    if (storage < 0 || storage >= 3) throw std::invalid_argument("Storage out of range");
+    if (hue < 0 || hue >= 4) throw std::invalid_argument("Character out of range");
     // engine.render passes the stock profile with the Grain ISO override already applied.
     double iso = p.number("Grain ISO") ? 50 * p.number("Grain ISO") : p.number("profile.iso", 200);
-    double age = p.number("Years") * std::pow(2.0, (STORAGE_C[p.integer("Storage", 1)] - 20) / 10.0);
+    double age = p.number("Years") * std::pow(2.0, (STORAGE_C[storage] - 20) / 10.0);
     double a = 1 - std::exp(-age / 40 * std::pow(std::max(50.0, iso) / 200, .4));
-    int hue = p.flag("profile.is_bw") ? 3 : p.integer("Character");
     double fog[3], fmax = 0;
     for (int c = 0; c < 3; ++c) fmax = std::max(fmax, fog[c] = .1 * a * FOG[hue][c]);
     double fw[3];
@@ -104,6 +107,7 @@ Image DamageStage::apply(const Image& in, const Settings& p, const FrameInfo&) c
             }
     }
     Image out(w, h);
+    out.luma = in.luma;  // 1.0 `y` for the grain stage
     for (size_t i = 0; i < x.size(); ++i) out.data[i] = float(std::clamp(x[i], 0.0, 1.0));
     return out;
 }

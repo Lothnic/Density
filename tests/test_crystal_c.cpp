@@ -27,6 +27,10 @@ int main() {
     double sum = 0;
     for (float v : density) sum += v;
     CHECK(sum > 0);
+    s.stock = 0;
+    s.size = .5;  // colour median 0.285 um x 0.5 is below the 0.2 um clamp: rejected, not silently clamped
+    CHECK(lumen_crystal_layers(&s) == -1 && lumen_crystal_error()[0] != 0);
+    s.size = 1;
     s.stock = 5;
     CHECK(lumen_crystal_layers(&s) == -1 && lumen_crystal_error()[0] != 0);
     std::puts("PASS crystal_c");
