@@ -1,6 +1,7 @@
 // 1.0 library.py: library.json + SQLite cache, scan, search, thumbnails, missing items, relink.
 #include "library.h"
 #include "lut.h"
+#include "media.h"
 #include "project.h"
 #include <algorithm>
 #include <chrono>
@@ -15,13 +16,8 @@
 #include <variant>
 #include <nlohmann/json.hpp>
 #include <OpenImageIO/imagebuf.h>
-#include <OpenImageIO/imagebufalgo.h>
 #include <openssl/evp.h>
 #include <sqlite3.h>
-extern "C" {
-#include <libavformat/avformat.h>
-#include <libavutil/display.h>
-}
 
 namespace fs = std::filesystem;
 using std::string;
@@ -162,68 +158,23 @@ std::optional<string> locateJson(const OJson& d, const fs::path& project) {
     return std::nullopt;
 }
 
-// ---- media (ponytail: probe/decode via OpenImageIO + libavformat; switch to api/media.h probe/decode once merged) ----
-struct Probe {
-    int width = 0, height = 0;
-    double duration = 0;
-    int turn = 0;  // video: clockwise degrees ffmpeg's autorotate applies to frames
-};
-
-Probe probeVideo(const fs::path& path) {
-    AVFormatContext* fmt = nullptr;
-    if (avformat_open_input(&fmt, path.string().c_str(), nullptr, nullptr) < 0) throw std::runtime_error("Unreadable video");
-    struct Close { AVFormatContext*& f; ~Close() { avformat_close_input(&f); } } close{fmt};
-    if (avformat_find_stream_info(fmt, nullptr) < 0) throw std::runtime_error("Unreadable video");
-    for (unsigned i = 0; i < fmt->nb_streams; ++i) {
-        const AVStream* v = fmt->streams[i];
-        if (v->codecpar->codec_type != AVMEDIA_TYPE_VIDEO || (v->disposition & AV_DISPOSITION_ATTACHED_PIC)) continue;
-        Probe p;
-        p.duration = v->duration != AV_NOPTS_VALUE && v->duration > 0 ? double(v->duration) * av_q2d(v->time_base)
-                     : fmt->duration != AV_NOPTS_VALUE ? double(fmt->duration) / AV_TIME_BASE
-                                                       : 0;
-        const double fps = av_q2d(v->avg_frame_rate.num ? v->avg_frame_rate : v->r_frame_rate);
-        if (!(fps > 0 && fps <= 240) || !(p.duration > 0)) throw std::runtime_error("Invalid clip timing");
-        p.width = v->codecpar->width;
-        p.height = v->codecpar->height;
-        if (const AVPacketSideData* sd = av_packet_side_data_get(v->codecpar->coded_side_data, v->codecpar->nb_coded_side_data,
-                                                                 AV_PKT_DATA_DISPLAYMATRIX)) {
-            const double ccw = av_display_rotation_get(reinterpret_cast<const int32_t*>(sd->data));
-            p.turn = (((int(std::lround(-ccw)) % 360) + 360) % 360) / 90 * 90;
-            if (p.turn % 180) std::swap(p.width, p.height);
-        }
-        return p;
-    }
-    throw std::runtime_error("No video stream");
-}
-
-// The photo, or the video's first frame, as 8-bit RGB as displayed.
-OIIO::ImageBuf decodeFirst(const fs::path& path, const string& kind, int turn) {
-    OIIO::ImageBuf in(path.string());
-    if (!in.read(0, 0, true, OIIO::TypeDesc::UINT8)) throw std::runtime_error(in.geterror());
-    OIIO::ImageBuf buf;
-    if (kind == "photo") buf = OIIO::ImageBufAlgo::reorient(in);  // exif_transpose
-    else if (turn == 90) buf = OIIO::ImageBufAlgo::rotate90(in);
-    else if (turn == 180) buf = OIIO::ImageBufAlgo::rotate180(in);
-    else if (turn == 270) buf = OIIO::ImageBufAlgo::rotate270(in);
-    else buf = in;
-    const int n = buf.nchannels();
-    const int order[3] = {0, n >= 3 ? 1 : 0, n >= 3 ? 2 : 0};  // convert('RGB'): grey repeats, alpha drops
-    return OIIO::ImageBufAlgo::channels(buf, 3, order);
-}
-
-// library._thumb: 256 px JPEG at thumbs/<fingerprint>.jpg, written once.
-string thumbnail(const fs::path& home, const fs::path& src, const string& kind, int turn, const string& fp) {
+// library._thumb: 256 px JPEG at thumbs/<fingerprint>.jpg, written once (still, or the video's first 256-wide frame).
+string thumbnail(const fs::path& home, const MediaInfo& src, const string& fp) {
     const fs::path out = home / "thumbs" / (fp + ".jpg");
     if (!fs::exists(out)) {
         fs::create_directories(out.parent_path());
-        OIIO::ImageBuf im = decodeFirst(src, kind, turn);
-        const auto& spec = im.spec();
-        const double f = std::min(1.0, 256.0 / std::max(spec.width, spec.height));
-        const int w = std::max(1, int(std::lround(spec.width * f))), h = std::max(1, int(std::lround(spec.height * f)));
-        if (w != spec.width || h != spec.height) im = OIIO::ImageBufAlgo::resize(im, "", 0, OIIO::ROI(0, w, 0, h, 0, 1, 0, 3));
-        im.specmod().attribute("CompressionQuality", 85);
+        Image im;
+        if (src.still) im = decodeStill(src.path);
+        else {
+            VideoDecoder dec(src.path, 256);
+            dec.open(0, src.duration);
+            if (!dec.next(im)) throw std::runtime_error("Video decoding failed");
+        }
+        im = proxy(im, 256, 256);
+        OIIO::ImageBuf buf(OIIO::ImageSpec(im.width, im.height, 3, OIIO::TypeDesc::FLOAT), im.data.data());
+        buf.specmod().attribute("CompressionQuality", 85);
         const fs::path tmp = out.parent_path() / (fp + ".tmp.jpg");
-        if (!im.write(tmp.string(), OIIO::TypeDesc::UINT8, "jpeg")) throw std::runtime_error(im.geterror());
+        if (!buf.write(tmp.string(), OIIO::TypeDesc::UINT8, "jpeg")) throw std::runtime_error(buf.geterror());
         fs::rename(tmp, out);
     }
     return out.string();
@@ -243,21 +194,13 @@ void index(const Db& db, const fs::path& home, const string& path, const std::op
         if (auto m = locateJson(d, path)) row[10] = *m;
         else if (auto a = member(d["media"], "absolute")) row[10] = *a;
     } else {
-        Probe p;
-        if (k == "video") p = probeVideo(path);
-        else {
-            auto in = OIIO::ImageInput::open(path);
-            if (!in) throw std::runtime_error(OIIO::geterror());
-            p.width = in->spec().width;
-            p.height = in->spec().height;
-            if (in->spec().get_int_attribute("Orientation", 1) >= 5) std::swap(p.width, p.height);
-        }
+        const MediaInfo p = probe(path);
         const string fp = libraryFingerprint(path);
         row[5] = fp;
         row[6] = (long long)p.width;
         row[7] = (long long)p.height;
         row[8] = p.duration;
-        row[9] = thumbnail(home, path, k, p.turn, fp);
+        row[9] = thumbnail(home, p, fp);
     }
     db.run(string("insert or replace into items(") + columns + ") values(?,?,?,?,?,?,?,?,?,?,?)", row);
 }

@@ -46,10 +46,9 @@ target_link_libraries(lumenapi INTERFACE lumenformats)
 
 # api/library.h (1.0 library.py).
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(LIBRARY_DEPS REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
 add_library(lumenlibrary STATIC api/library.cpp)
 target_include_directories(lumenlibrary PUBLIC api)
-target_link_libraries(lumenlibrary PUBLIC lumencore2 PRIVATE lumenproject nlohmann_json::nlohmann_json SQLite::SQLite3 OpenSSL::Crypto PkgConfig::LIBRARY_DEPS)
+target_link_libraries(lumenlibrary PUBLIC lumencore2 PRIVATE lumenproject nlohmann_json::nlohmann_json SQLite::SQLite3 OpenSSL::Crypto lumenmedia)
 target_link_libraries(lumenapi INTERFACE lumenlibrary)
 
 add_subdirectory(cli)
