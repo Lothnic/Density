@@ -18,14 +18,17 @@ Rectangle {
         id: tb
         focusPolicy: Qt.NoFocus  // Space and the arrows stay with the transport
         implicitHeight: 26
+        leftPadding: 8
+        rightPadding: 8
         contentItem: Label {
             text: tb.text
-            color: tb.checked ? Theme.accent : tb.hovered ? Theme.text : Theme.muted
-            font.pixelSize: 12
+            color: tb.checked ? Theme.accentInk : tb.hovered ? Theme.text : Theme.muted
+            font.family: Theme.pixel; font.features: Theme.plainLetters
+            font.pixelSize: 13
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
-        background: Rectangle { implicitWidth: 40; radius: 4; color: tb.hovered ? Theme.hover : "transparent" }
+        background: PixelBox { implicitWidth: 40; visible: tb.hovered || tb.checked; color: tb.checked ? Theme.accentSoft : Theme.hover; border: tb.checked ? Theme.accent : Theme.hover }
     }
 
     Binding { target: viewer; property: "dpr"; value: Screen.devicePixelRatio }
@@ -92,19 +95,23 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: viewer.error !== "" || viewer.generation === 0
                 text: viewer.error !== "" ? "Preview failed. Try another setting." : "Developing preview…"
-                color: Theme.muted
+                color: Theme.canvasText
+                font.family: Theme.pixel; font.features: Theme.plainLetters
+                font.pixelSize: 14
             }
             // Zoom chip (Fit, 100 %, the zoom) and the grain inspector, bottom left.
-            Rectangle {
+            PixelBox {
                 id: chip
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
                 anchors.margins: 12
-                implicitWidth: chipRow.implicitWidth + 8
-                implicitHeight: 32
-                radius: Theme.radius
-                color: Qt.alpha(Theme.window, 0.88)
-                border.color: Theme.border
+                implicitWidth: chipRow.implicitWidth + 12
+                implicitHeight: 34
+                width: implicitWidth
+                height: implicitHeight
+                color: Theme.window
+                border: Theme.line
+                shadow: 1
                 MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
                 RowLayout {
                     id: chipRow
@@ -115,37 +122,39 @@ Rectangle {
                     Label {
                         objectName: "zoomLabel"
                         text: Math.round(viewer.zoom * viewer.dpr * 100) + "%"
-                        color: Theme.faint; font.pixelSize: 12
+                        color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 13
                         Layout.preferredWidth: 44
                         horizontalAlignment: Text.AlignHCenter
                     }
-                    Rectangle { implicitWidth: 1; implicitHeight: 16; color: Theme.line }
+                    Rectangle { implicitWidth: Theme.px; implicitHeight: 16; color: Theme.line }
                     CanvasButton { objectName: "inspect"; text: "Inspect grain"; onClicked: { viewer.inspectGrain(); inspector.open() } }
                 }
             }
             // Nothing opened yet: the demo chart shows, with a way in.
-            Rectangle {
+            PixelBox {
                 objectName: "emptyState"
                 visible: typeof desk !== "undefined" && !desk.hasMedia && (desk.workspace === 1 || desk.workspace === 2)
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 56
-                implicitWidth: emptyColumn.implicitWidth + 40
-                implicitHeight: emptyColumn.implicitHeight + 32
-                radius: 10
-                color: Qt.alpha(Theme.window, 0.94)
-                border.color: Theme.border
+                anchors.centerIn: parent
+                width: emptyColumn.implicitWidth + 56
+                height: emptyColumn.implicitHeight + 72
+                color: Theme.panel
+                border: Theme.line
+                shadow: 3
                 MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
+                // A dithered title band across the top of the card.
+                PixelDither { x: 2 * Theme.px; y: 2 * Theme.px; width: parent.width - 4 * Theme.px; height: 20; color: Theme.dither }
                 ColumnLayout {
                     id: emptyColumn
-                    anchors.centerIn: parent
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 24
                     spacing: 12
-                    Label { text: "Open a photo or drop one here"; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
+                    Label { text: "Open a photo or drop one here"; color: Theme.heading; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 20; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
                     Label { text: "Photos, camera RAW files and video clips. Your originals are never changed."; color: Theme.muted; font.pixelSize: 12; Layout.alignment: Qt.AlignHCenter }
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
                         spacing: 8
-                        PanelButton { objectName: "emptyOpen"; text: "Open…"; primary: true; implicitWidth: 96; onClicked: root.openRequested() }
+                        PanelButton { objectName: "emptyOpen"; text: "Open…"; glyph: "folder"; primary: true; onClicked: root.openRequested() }
                         PanelButton { objectName: "emptyDemo"; text: "Edit the test chart"; onClicked: root.demoRequested() }
                     }
                 }

@@ -29,7 +29,7 @@ Rectangle {
 
     color: Theme.panel
 
-    component Heading: Label { color: Theme.faint; font.pixelSize: 10; font.letterSpacing: 1; font.capitalization: Font.AllUppercase; Layout.topMargin: 6 }
+    component Heading: Label { color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 12; font.letterSpacing: 1; font.capitalization: Font.AllUppercase; Layout.topMargin: 8 }
     component Info: Label { color: Theme.faint; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
     component Rows: Repeater {
         ControlRow { required property string modelData; name: modelData }
@@ -40,13 +40,10 @@ Rectangle {
         spacing: 6
         Layout.fillWidth: true
     }
-    component FlatButton: Button {
-        id: fb
-        flat: true
+    component FlatButton: PanelButton {
         focusPolicy: Qt.TabFocus
         implicitHeight: 30
-        contentItem: Label { text: fb.text; color: fb.hovered ? Theme.text : Theme.muted; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-        background: Rectangle { radius: 4; color: fb.hovered || fb.down ? Theme.hover : Theme.raised; border.color: fb.visualFocus ? Theme.accent : "transparent" }
+        font.pixelSize: 12
     }
 
     ScrollView {
@@ -62,9 +59,9 @@ Rectangle {
                 Layout.row: 0
                 Layout.fillWidth: true
                 Layout.topMargin: 12
-                Layout.bottomMargin: 6
+                Layout.bottomMargin: 8
                 Layout.leftMargin: 8
-                Label { text: root.title; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.fillWidth: true }
+                Label { objectName: "panelTitle"; text: root.title; color: Theme.text; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 20; font.weight: Font.DemiBold; Layout.fillWidth: true }
                 FlatButton {
                     objectName: "resetAll"
                     text: "Reset all"
@@ -91,14 +88,13 @@ Rectangle {
                 }
                 Group {
                     group: "filmcontrols"
-                    ComboBox {
+                    PixelCombo {
                         id: stockMenu
                         objectName: "stockMenu"
                         Accessible.name: "Film stock"
                         model: grade.presets
                         textRole: "name"
                         displayText: grade.presetName
-                        implicitHeight: 34
                         Layout.fillWidth: true
                         onActivated: (index) => grade.preset(model[index].name)
                         delegate: ItemDelegate {
@@ -161,25 +157,23 @@ Rectangle {
                 visible: root.modules.includes(name)
                 Layout.row: root.row(name)
                 Label { text: { grade.revision; return grade.info("age") } color: Theme.muted; font.pixelSize: 12 }
-                Rectangle {  // 1.0 AgePad: left to right ages the roll, upward raises all three damage controls
+                PixelBox {  // 1.0 AgePad: left to right ages the roll, upward raises all three damage controls
                     id: agePad
                     objectName: "agePad"
                     implicitHeight: 56
                     Layout.fillWidth: true
-                    radius: Theme.radius
+                    color: Theme.raised
+                    border: Theme.line
                     Accessible.name: "Age and damage"
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: Theme.raised }
-                        GradientStop { position: 1; color: Theme.accentSoft }
-                    }
-                    readonly property real px: { grade.revision; return width * grade.value("Years") / 50 }
-                    readonly property real py: { grade.revision; return height - height * (grade.value("Texture") + grade.value("Mottle") + grade.value("Edge Fog")) / 60 }
-                    Label { text: "Damage ↑"; color: Theme.faint; font.pixelSize: 10; x: 6; y: 4 }
-                    Label { text: "Years →"; color: Theme.faint; font.pixelSize: 10; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 4 }
-                    Rectangle { x: agePad.px; width: 1; height: parent.height; color: Theme.line }
-                    Rectangle { y: agePad.py; height: 1; width: parent.width; color: Theme.line }
-                    Rectangle { x: agePad.px - 6; y: agePad.py - 6; width: 12; height: 12; radius: 6; color: Theme.accent; border.color: Theme.panel; border.width: 2 }
+                    // Aged half dithered: the roll fades toward the right.
+                    PixelDither { x: parent.width / 2; y: Theme.px; width: parent.width / 2 - Theme.px; height: parent.height - 2 * Theme.px; color: Theme.hover }
+                    readonly property real ax: { grade.revision; return width * grade.value("Years") / 50 }
+                    readonly property real ay: { grade.revision; return height - height * (grade.value("Texture") + grade.value("Mottle") + grade.value("Edge Fog")) / 60 }
+                    Label { text: "Damage ↑"; color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 11; x: 8; y: 5 }
+                    Label { text: "Years →"; color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 11; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 6 }
+                    Rectangle { x: Math.round(agePad.ax); width: Theme.px / 2; height: parent.height; color: Theme.line }
+                    Rectangle { y: Math.round(agePad.ay); height: Theme.px / 2; width: parent.width; color: Theme.line }
+                    PixelBox { x: Math.round(agePad.ax) - 6; y: Math.round(agePad.ay) - 6; width: 12; height: 12; color: Theme.accent; border: Theme.text; shadow: 1 }
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.CrossCursor

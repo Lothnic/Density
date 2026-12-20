@@ -52,7 +52,7 @@ Rectangle {
             Layout.rightMargin: 8
             Layout.topMargin: 10
             Layout.bottomMargin: 6
-            Label { text: "Looks"; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.fillWidth: true }
+            Label { objectName: "looksTitle"; text: "Looks"; color: Theme.text; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 20; font.weight: Font.DemiBold; Layout.fillWidth: true }
             ToolButton {
                 id: optionsButton
                 text: "…"
@@ -61,8 +61,8 @@ Rectangle {
                 focusPolicy: Qt.TabFocus
                 Accessible.name: "Look options"
                 onClicked: options.open()
-                contentItem: Label { text: "…"; color: optionsButton.hovered ? Theme.text : Theme.faint; font.pixelSize: 15; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                background: Rectangle { radius: 4; color: optionsButton.hovered || options.visible ? Theme.hover : "transparent" }
+                contentItem: Item { PixelIcon { anchors.centerIn: parent; name: "more"; color: optionsButton.hovered ? Theme.text : Theme.faint } }
+                background: PixelBox { visible: optionsButton.hovered || options.visible || optionsButton.visualFocus; color: Theme.hover; border: optionsButton.visualFocus ? Theme.accent : Theme.hover }
                 Menu {
                     id: options
                     y: optionsButton.height
@@ -103,33 +103,35 @@ Rectangle {
                 width: grid.cellWidth
                 height: grid.cellHeight
                 readonly property bool current: grid.currentIndex === cell.index
-                Rectangle {
+                Item {
                     anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 8
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
                     anchors.bottomMargin: 6
-                    radius: 8
-                    color: area.containsMouse || (cell.current && grid.activeFocus) ? Theme.raised : "transparent"
+                    // A stepped frame with a hard shadow; copper and thicker for the applied look.
+                    PixelBox {
+                        objectName: "lookFrame"
+                        x: 0; y: 0
+                        width: parent.width - 2 * Theme.px
+                        height: picture.height + 4 * Theme.px
+                        color: Theme.canvas
+                        border: cell.current ? Theme.copper : area.containsMouse || (cell.current && grid.activeFocus) ? Theme.text : Theme.line
+                        shadow: area.containsMouse ? 2 : 1
+                        shadowColor: cell.current ? Theme.copper : Theme.softShadow
+                    }
                     ThumbItem {
                         id: picture
-                        x: 4; y: 4
-                        width: parent.width - 8
+                        x: 2 * Theme.px; y: 2 * Theme.px
+                        width: parent.width - 6 * Theme.px
                         height: width * 3 / 4
                         image: cell.thumb
                     }
-                    Rectangle {  // the applied look: an amber frame
-                        x: picture.x - 2; y: picture.y - 2
-                        width: picture.width + 4; height: picture.height + 4
-                        radius: 6
-                        color: "transparent"
-                        border.width: 2
-                        border.color: cell.current ? Theme.accent : "transparent"
-                    }
                     Label {
-                        anchors.top: picture.bottom; anchors.topMargin: 6; x: picture.x; width: picture.width
+                        anchors.top: picture.bottom; anchors.topMargin: 10; x: 0; width: picture.width
                         text: cell.label; elide: Text.ElideRight
-                        font.pixelSize: 13
-                        color: cell.problems.length ? Theme.warning : cell.current ? Theme.text : Theme.muted
+                        font.family: Theme.pixel; font.features: Theme.plainLetters
+                        font.pixelSize: 14
+                        color: cell.problems.length ? Theme.warning : cell.current ? Theme.heading : Theme.text
                     }
                 }
                 ToolTip.visible: area.containsMouse
@@ -146,7 +148,7 @@ Rectangle {
                 }
             }
         }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+        Rectangle { Layout.fillWidth: true; implicitHeight: Theme.px; color: Theme.line }
         PanelButton {
             objectName: "saveLook"
             text: "Save look…"
@@ -166,8 +168,8 @@ Rectangle {
         title: "Save look"
         width: 360
         padding: 16
-        background: Rectangle { color: Theme.panel; radius: 10; border.color: Theme.line }
-        header: Label { text: saveDialog.title; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; padding: 16; bottomPadding: 0 }
+        background: PixelBox { color: Theme.panel; border: Theme.line; shadow: 3 }
+        header: Label { text: saveDialog.title; color: Theme.heading; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 18; font.weight: Font.DemiBold; padding: 16; bottomPadding: 0 }
         onOpened: name.forceActiveFocus()
         ColumnLayout {
             anchors.fill: parent
@@ -180,10 +182,10 @@ Rectangle {
                 color: Theme.text
                 placeholderTextColor: Theme.faint
                 implicitHeight: 34
-                background: Rectangle { color: Theme.raised; radius: Theme.radius; border.color: name.activeFocus ? Theme.accent : Theme.line }
+                background: PixelBox { color: Theme.raised; border: name.activeFocus ? Theme.accent : Theme.line }
                 onAccepted: root.save(false)
             }
-            Label { text: "Include"; color: Theme.faint; font.pixelSize: 11; Layout.topMargin: 4 }
+            Label { text: "Include"; color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 12; font.capitalization: Font.AllUppercase; Layout.topMargin: 4 }
             GridLayout {
                 columns: 3
                 columnSpacing: 12

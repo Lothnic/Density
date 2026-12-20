@@ -22,7 +22,7 @@ Rectangle {
         implicitHeight: 22
         focusPolicy: Qt.TabFocus
         contentItem: Label { text: t.text; color: t.checked ? Theme.text : t.hovered ? Theme.muted : Theme.faint; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-        background: Rectangle { implicitWidth: 30; radius: 4; color: t.checked ? Theme.hover : "transparent"; border.color: t.visualFocus ? Theme.accent : "transparent" }
+        background: PixelBox { implicitWidth: 30; visible: t.checked || t.visualFocus; color: Theme.hover; border: t.visualFocus ? Theme.accent : Theme.hover }
     }
 
     ColumnLayout {
@@ -37,12 +37,16 @@ Rectangle {
             spacing: 2
             Toggle {
                 objectName: "fold"
-                text: (root.shown ? "⌄" : "›") + "   Histogram"
+                text: "Histogram"
                 checked: root.shown
                 onClicked: root.shown = checked
                 Accessible.name: (root.shown ? "Hide" : "Show") + " histogram"
                 Layout.preferredWidth: 110
-                contentItem: Label { text: parent.text; color: parent.hovered ? Theme.text : Theme.muted; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+                contentItem: Row {
+                    spacing: 8
+                    PixelIcon { name: root.shown ? "down" : "right"; px: 1; anchors.verticalCenter: parent.verticalCenter; color: Theme.heading }
+                    Label { text: parent.parent.text; color: parent.parent.hovered ? Theme.text : Theme.heading; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 14; verticalAlignment: Text.AlignVCenter; height: parent.height }
+                }
                 background: null
             }
             Item { Layout.fillWidth: true }
@@ -69,6 +73,8 @@ Rectangle {
             readonly property rect chart: Qt.rect(5, 4, width - 10, height - 8)
             property var values: viewer.scope
             onValuesChanged: requestPaint()
+            readonly property bool dark: Theme.dark
+            onDarkChanged: requestPaint()
             Connections { target: viewer; function onScopeChanged() { plot.requestPaint() } }
             onPaint: {
                 const p = getContext("2d"), a = chart
@@ -98,7 +104,7 @@ Rectangle {
                 }
                 if (viewer.level >= 0) {
                     p.globalCompositeOperation = "source-over"
-                    p.strokeStyle = Theme.text
+                    p.strokeStyle = Theme.canvasText
                     p.beginPath(); p.moveTo(a.x + dx * viewer.level, a.y); p.lineTo(a.x + dx * viewer.level, bottom); p.stroke()
                 }
             }

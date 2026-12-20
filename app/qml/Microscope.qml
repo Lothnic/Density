@@ -10,7 +10,7 @@ import Lumen
 // show the listed crystals of a small sub-volume as idealised shapes (illustrative geometry).
 Rectangle {
     id: root
-    color: Theme.canvas
+    color: Theme.window
     property string view: "Orbit"  // 3D camera: Orbit, Top, Side
     readonly property var backend: MicroscopeBackend
 

@@ -22,7 +22,7 @@ ApplicationWindow {
     visible: true
     title: "Lumen Desk"
     color: Theme.window
-    // Graphite palette for every Basic control and popup (Basic's light defaults otherwise).
+    // The theme's colours for every Basic control and popup (menus, tooltips, dialogs).
     palette.window: Theme.raised
     palette.windowText: Theme.text
     palette.base: Theme.raised
@@ -36,7 +36,7 @@ ApplicationWindow {
     palette.dark: Theme.line
     palette.midlight: Theme.line
     palette.light: Theme.hover
-    palette.shadow: Theme.canvas
+    palette.shadow: Theme.shadow
     palette.placeholderText: Theme.faint
     palette.toolTipBase: Theme.hover
     palette.toolTipText: Theme.text
@@ -63,27 +63,39 @@ ApplicationWindow {
         id: control
         focusPolicy: Qt.NoFocus
         property string tip
-        font.pixelSize: 13
+        property string glyph       // a PixelIcon instead of (or before) the text
+        property bool iconOnly: false
+        font.pixelSize: 14
+        font.family: Theme.pixel; font.features: Theme.plainLetters
         ToolTip.visible: hovered && tip !== ""
         ToolTip.delay: 500
         ToolTip.text: tip
-        contentItem: Label {
-            text: control.text
-            font: control.font
-            color: !control.enabled ? Theme.faint : control.checked ? Theme.accent : control.hovered ? Theme.text : Theme.muted
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+        leftPadding: 10
+        rightPadding: 10
+        readonly property color ink: !control.enabled ? Theme.faint : control.checked ? Theme.accentInk : control.hovered ? Theme.text : Theme.muted
+        contentItem: Row {
+            spacing: 6
+            PixelIcon { visible: control.glyph !== ""; name: control.glyph; color: control.ink; anchors.verticalCenter: parent.verticalCenter }
+            Label {
+                visible: !control.iconOnly
+                text: control.text
+                font: control.font
+                height: parent.height
+                color: control.ink
+                verticalAlignment: Text.AlignVCenter
+            }
         }
-        background: Rectangle {
+        background: PixelBox {
             implicitWidth: 36
             implicitHeight: 32
-            radius: Theme.radius
-            color: control.down ? Theme.hover : control.checked ? Theme.accentSoft : control.hovered ? Theme.raised : "transparent"
+            visible: control.down || control.checked || control.hovered
+            color: control.checked ? Theme.accentSoft : Theme.hover
+            border: control.checked ? Theme.accent : Theme.hover
         }
     }
 
     // Status texts keep their width; the status message takes what is left and elides.
-    component StatusLabel: Label { color: Theme.faint; font.pixelSize: 12; Layout.minimumWidth: implicitWidth }
+    component StatusLabel: Label { color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 12; Layout.minimumWidth: implicitWidth }
 
     component Prompt: Dialog {
         property alias text: message.text
@@ -192,16 +204,27 @@ ApplicationWindow {
     }
 
     header: Rectangle {
+        objectName: "topBarBackground"
         height: 52
         color: Theme.window
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.px; color: Theme.line }
         RowLayout {
             id: topBar
             anchors.fill: parent
             anchors.leftMargin: 16
             anchors.rightMargin: 12
             spacing: 6
-            Label { text: "Lumen Desk"; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.rightMargin: 14 }
+            // Wordmark: the palette as three pixels, then the name in a bitmap face.
+            Grid {
+                columns: 2
+                spacing: 0
+                Layout.rightMargin: 2
+                Rectangle { width: 6; height: 6; color: Theme.accent }
+                Rectangle { width: 6; height: 6; color: Theme.secondary }
+                Rectangle { width: 6; height: 6; color: Theme.copper }
+                Rectangle { width: 6; height: 6; color: Theme.hover }
+            }
+            Label { objectName: "wordmark"; text: "LUMEN DESK"; color: Theme.heading; font.family: Theme.bitmap; font.pixelSize: 16; Layout.rightMargin: 14 }
             TabBar {
                 id: tabs
                 objectName: "workspaces"
@@ -220,22 +243,25 @@ ApplicationWindow {
                         leftPadding: 10
                         rightPadding: 10
                         focusPolicy: Qt.NoFocus
-                        font.pixelSize: 13
+                        font.pixelSize: 14
+                        font.family: Theme.pixel; font.features: Theme.plainLetters
                         contentItem: Label {
                             text: tab.text
                             font: tab.font
-                            color: tab.checked || tab.hovered ? Theme.text : Theme.muted
+                            color: tab.checked ? Theme.text : tab.hovered ? Theme.text : Theme.muted
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                         }
                         background: Item {
-                            Rectangle {
+                            // The open workspace: a stepped sage bar on the bar's bottom rule.
+                            PixelBox {
+                                visible: tab.checked || tab.hovered
                                 anchors.bottom: parent.bottom
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                width: parent.width - 16
-                                height: 2
-                                radius: 1
-                                color: tab.checked ? Theme.accent : "transparent"
+                                width: parent.width - 12
+                                height: 3 * Theme.px
+                                color: tab.checked ? Theme.accent : Theme.hover
+                                borderVisible: false
                             }
                         }
                     }
@@ -252,7 +278,7 @@ ApplicationWindow {
             }
             ShellButton {
                 text: "File"
-                implicitWidth: 52
+                glyph: "folder"
                 onClicked: fileMenu.open()
                 Menu {
                     id: fileMenu
@@ -263,16 +289,33 @@ ApplicationWindow {
                     MenuItem { text: "Test chart"; onTriggered: desk.demo() }
                     MenuItem { text: "Save edit…    Ctrl+S"; onTriggered: window.saveEdit() }
                     MenuItem { text: "Export…    Ctrl+E"; onTriggered: desk.requestExport() }
+                    MenuSeparator {}
+                    // Appearance: follow the desktop, or pin light or dark (saved between runs).
+                    Menu {
+                        objectName: "appearanceMenu"
+                        title: "Appearance"
+                        Repeater {
+                            model: [["system", "Match system"], ["light", "Light"], ["dark", "Dark"]]
+                            MenuItem {
+                                required property var modelData
+                                objectName: "appearance:" + modelData[0]
+                                text: modelData[1]
+                                checkable: true
+                                checked: Theme.mode === modelData[0]
+                                onTriggered: Theme.setMode(modelData[0])
+                            }
+                        }
+                    }
                 }
             }
-            ShellButton { objectName: "undo"; text: "↶"; font.pixelSize: 18; tip: "Undo  (Ctrl+Z)"; Accessible.name: "Undo"; enabled: desk.canUndo; onClicked: desk.undo() }
-            ShellButton { objectName: "redo"; text: "↷"; font.pixelSize: 18; tip: "Redo  (Ctrl+Shift+Z)"; Accessible.name: "Redo"; enabled: desk.canRedo; onClicked: desk.redo() }
+            ShellButton { objectName: "undo"; text: "↶"; glyph: "undo"; iconOnly: true; tip: "Undo  (Ctrl+Z)"; Accessible.name: "Undo"; enabled: desk.canUndo; onClicked: desk.undo() }
+            ShellButton { objectName: "redo"; text: "↷"; glyph: "redo"; iconOnly: true; tip: "Redo  (Ctrl+Shift+Z)"; Accessible.name: "Redo"; enabled: desk.canRedo; onClicked: desk.redo() }
             // One compare control: click toggles the split view, press and hold shows the original
             // while held; B toggles the original from the keyboard.
             ShellButton {
                 objectName: "compare"
                 text: "Before / After"
-                implicitWidth: 112
+                glyph: "eye"
                 checked: desk.compare !== 0
                 tip: "Click for a split view, hold to see the original, or press B"
                 property bool held: false
@@ -284,6 +327,7 @@ ApplicationWindow {
             PanelButton {
                 objectName: "export"
                 text: "Export"
+                glyph: "export"
                 primary: true
                 focusPolicy: Qt.NoFocus
                 Layout.leftMargin: 6
@@ -316,7 +360,7 @@ ApplicationWindow {
                 Layout.preferredWidth: Theme.sidebar
                 Layout.fillHeight: true
             }
-            Rectangle { visible: !window.collapsed; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
+            Rectangle { visible: !window.collapsed; Layout.preferredWidth: Theme.px; Layout.fillHeight: true; color: Theme.line }
             ColumnLayout {
                 id: centre
                 Layout.fillWidth: true
@@ -389,7 +433,7 @@ ApplicationWindow {
                     visible: desk.workspace === 3 || (transport.loaded && (desk.workspace === 1 || desk.workspace === 2))
                 }
             }
-            Rectangle { visible: rightColumn.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
+            Rectangle { visible: rightColumn.visible; Layout.preferredWidth: Theme.px; Layout.fillHeight: true; color: Theme.line }
             // shell.PAGES: Library and Microscope bring their own controls and take the width;
             // Deliver keeps the film page (Prints) beside the export settings.
             ColumnLayout {
@@ -405,7 +449,7 @@ ApplicationWindow {
                     onShownChanged: window.histogram = shown
                     Layout.fillWidth: true
                 }
-                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+                PixelDither { Layout.fillWidth: true; implicitHeight: Theme.px; color: Theme.line; opacity: 0.6 }
             StackLayout {
                 id: stack
                 objectName: "workspaceStack"
@@ -426,7 +470,7 @@ ApplicationWindow {
     footer: Rectangle {
         height: 28
         color: Theme.window
-        Rectangle { width: parent.width; height: 1; color: Theme.border }
+        Rectangle { width: parent.width; height: Theme.px; color: Theme.line }
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 16
@@ -444,7 +488,7 @@ ApplicationWindow {
             StatusLabel {
                 objectName: "renderer"
                 text: /vulkan/i.test(desk.renderer) ? "GPU" : "CPU"
-                color: rendererHover.hovered ? Theme.muted : Theme.faint
+                color: rendererHover.hovered ? Theme.text : Theme.accentInk
                 HoverHandler { id: rendererHover }
                 ToolTip.visible: rendererHover.hovered
                 ToolTip.text: desk.renderer + "\n" + desk.colourSpace

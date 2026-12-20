@@ -1,4 +1,4 @@
-// Screenshots of the shell for UI review (docs/2.1-shots). Not a test.
+// Screenshots of the shell for UI review (docs/2.1-shots), light and dark. Not a test.
 //   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software build/rel/app/shots docs/2.1-shots
 #include <QDir>
 #include <QElapsedTimer>
@@ -43,12 +43,18 @@ int main(int argc, char** argv) {
         do settle(200); while ((viewer->busy() || viewer->generation() == 0) && t.elapsed() < 60000);
         settle(1500);  // look thumbnails
     };
+    // Every shot in both colour sets: pixel-light-<name>-<width>.png and pixel-dark-<name>-<width>.png.
+    QObject* theme = engine.singletonInstance<QObject*>("Lumen", "Theme");
+    if (!theme) return 1;
     const auto shoot = [&](const char* name) {
-        for (QSize s : {QSize(1920, 1080), QSize(1280, 720)}) {
-            window->setMinimumSize({0, 0});
-            window->resize(s);
-            ready();
-            window->grabWindow().save(QString("%1/%2-%3.png").arg(out, name).arg(s.width()));
+        for (bool dark : {false, true}) {
+            theme->setProperty("dark", dark);
+            for (QSize s : {QSize(1920, 1080), QSize(1280, 720)}) {
+                window->setMinimumSize({0, 0});
+                window->resize(s);
+                ready();
+                window->grabWindow().save(QString("%1/pixel-%2-%3-%4.png").arg(out, dark ? "dark" : "light", name).arg(s.width()));
+            }
         }
     };
     desk->setWorkspace(2);

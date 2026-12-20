@@ -9,9 +9,11 @@ set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(lumenapp URI Lumen VERSION 1.0 RESOURCE_PREFIX /qt/qml OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Lumen
   QML_FILES qml/Main.qml qml/Theme.qml qml/Adjustments.qml qml/Module.qml qml/ControlRow.qml qml/CurveEditor.qml
     qml/HslMixer.qml qml/ProfileDialog.qml qml/ViewerCanvas.qml qml/ScopePanel.qml qml/InspectorDialog.qml qml/Transport.qml qml/Microscope.qml
+    qml/PixelBox.qml qml/PixelIcon.qml qml/PixelDither.qml qml/PixelCombo.qml
     library/LibraryWorkspace.qml library/RecipesPanel.qml library/DeliverWorkspace.qml library/PanelButton.qml library/PanelCheck.qml
   SOURCES app.h app.cpp desk.h desk.cpp grade.h grade.cpp viewer.h viewer.cpp motion.h motion.cpp microscopemodel.h microscopemodel.cpp
     library/workspaces.h library/workspaces.cpp
+  RESOURCES fonts/PixelifySans.ttf fonts/Silkscreen-Regular.ttf
   IMPORTS QtQuick.Dialogs)
 target_include_directories(lumenapp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/library)
 target_link_libraries(lumenapp PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Multimedia Qt6::Quick3D lumenapi

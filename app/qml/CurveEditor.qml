@@ -51,6 +51,8 @@ ColumnLayout {
             anchors.fill: parent
             property int revision: grade.revision
             onRevisionChanged: requestPaint()
+            readonly property bool dark: Theme.dark
+            onDarkChanged: requestPaint()
             Connections {
                 target: editor
                 function onChannelChanged() { canvas.requestPaint() }

@@ -2,25 +2,44 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Lumen
 
-// Flat graphite button; `primary` takes the amber accent (one per view).
+// Pixel button: a stepped box with a hard shadow that the button sinks into when pressed. `primary`
+// takes the salmon accent (one per view); `glyph` puts a pixel icon before the text.
 Button {
     id: control
     property bool primary: false
+    property string glyph
     font.pixelSize: 13
-    contentItem: Label {
-        text: control.text
-        font: control.font
-        color: !control.enabled ? Theme.faint : control.primary ? Theme.accentText : Theme.text
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
+    font.family: Theme.pixel; font.features: Theme.plainLetters
+    leftPadding: 12
+    rightPadding: 12
+    readonly property int sink: control.down ? 2 : 0
+    contentItem: Row {
+        spacing: 6
+        leftPadding: control.sink
+        topPadding: control.sink
+        PixelIcon {
+            visible: control.glyph !== ""
+            name: control.glyph
+            anchors.verticalCenter: parent.verticalCenter
+            color: label.color
+        }
+        Label {
+            id: label
+            text: control.text
+            font: control.font
+            height: parent.height
+            color: !control.enabled ? Theme.faint : control.primary ? Theme.secondaryText : Theme.text
+            verticalAlignment: Text.AlignVCenter
+        }
     }
-    background: Rectangle {
+    background: PixelBox {
         implicitWidth: 72
         implicitHeight: 32
-        radius: Theme.radius
-        color: control.primary && control.enabled ? (control.down ? Qt.darker(Theme.accent, 1.12) : control.hovered ? Qt.lighter(Theme.accent, 1.06) : Theme.accent)
-                                                  : control.down || control.checked ? Theme.hover : control.hovered ? Theme.hover : Theme.raised
-        border.color: control.visualFocus ? (control.primary ? Theme.text : Theme.accent) : "transparent"
-        border.width: control.visualFocus ? 2 : 1
+        x: control.sink; y: control.sink
+        width: control.width - 2; height: control.height - 2
+        shadow: control.down || !control.enabled ? 0 : 1
+        color: control.primary && control.enabled ? (control.hovered ? Qt.lighter(Theme.secondary, 1.05) : Theme.secondary)
+                                                  : control.down || control.checked || control.hovered ? Theme.hover : Theme.raised
+        border: control.visualFocus ? Theme.accent : control.primary ? Theme.shadow : Theme.line
     }
 }

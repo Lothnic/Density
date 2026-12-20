@@ -1,35 +1,59 @@
 pragma Singleton
 import QtQuick
+import QtCore
 
-// 2.1 palette: warm graphite neutrals, one amber accent. Amber marks only what is active (selected
-// tab, slider fill, checked state, focus, the primary action). Contrast pairs are checked by
-// tools/contrast.py and listed in docs/2.1-ui.md.
+// 2.1 "pixel" theme from one five-colour palette (sage #6C9A8B, salmon #E8998D, blush #EED2CC,
+// cream #FBF7F4, copper #A1683A), in a light set (cream surfaces) and a dark set (deep brown surfaces,
+// the palette as accents and text). Each colour is `dark ? <dark> : <light>`, so a switch is live.
+// Sage marks what is active (tab, slider fill, toggles, focus); salmon is the second accent (changed
+// dots, the Export action); copper draws headings and selected outlines. The canvas around the photo
+// stays neutral grey in both sets: colour judgement needs it. Pairs are checked by tools/contrast.py
+// (WCAG AA, both sets) and listed in docs/2.1-ui.md.
 QtObject {
-    // Surfaces, darkest to lightest.
-    readonly property color canvas: "#0f0e0d"    // behind the photo
-    readonly property color window: "#161514"    // top bar, status bar
-    readonly property color panel: "#1d1c1a"     // sidebars
-    readonly property color raised: "#272523"    // fields, buttons, menus
-    readonly property color hover: "#312f2c"     // hovered or pressed surface
-    readonly property color border: "#2f2d2a"    // hairlines between areas
-    readonly property color line: "#55514b"      // control outlines, slider groove
+    id: theme
+    // "system" follows the desktop's colour scheme; "light" and "dark" pin one. Saved between runs.
+    property Settings store: Settings { category: "appearance"; property string mode: "system" }
+    readonly property string mode: store.mode
+    function setMode(m) { store.mode = m }
+    property bool dark: mode === "dark" || (mode === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
+
+    // Surfaces.
+    readonly property color canvas: dark ? "#161616" : "#2e2e2e"       // behind the photo (neutral)
+    readonly property color canvasText: dark ? "#e3e3e3" : "#e8e8e8"   // text drawn on the canvas
+    readonly property color window: dark ? "#1b1714" : "#f3e7e1"       // top bar, status bar
+    readonly property color panel: dark ? "#221c18" : "#fbf7f4"        // sidebars
+    readonly property color raised: dark ? "#2d2520" : "#f6ede9"       // fields, buttons, menus
+    readonly property color hover: dark ? "#3b2f29" : "#eed2cc"        // hovered or pressed (blush)
+    readonly property color border: dark ? "#3a2f29" : "#e2cdc4"       // separators between areas
+    readonly property color line: dark ? "#8a7466" : "#8b6f60"         // control outlines, slider groove
 
     // Text.
-    readonly property color text: "#ece8e1"      // primary
-    readonly property color muted: "#b6b0a6"     // secondary: labels, values, status
-    readonly property color faint: "#a19b91"     // tertiary: section titles, hints, disabled
+    readonly property color text: dark ? "#fbf7f4" : "#2e1f16"         // primary (cream / ink)
+    readonly property color muted: dark ? "#e2cbc4" : "#594538"        // labels, values, status
+    readonly property color faint: dark ? "#c0a89e" : "#6b5345"        // section titles, hints, disabled
 
-    // Accent.
-    readonly property color accent: "#e2aa5f"    // refined amber
-    readonly property color accentText: "#1a1309" // text on amber
-    readonly property color accentSoft: "#3a2e1f" // selected item background
+    // Accents.
+    readonly property color accent: dark ? "#6c9a8b" : "#5a8777"      // sage (deepened on cream for 3:1): active state, fills, focus
+    readonly property color accentText: dark ? "#13201b" : "#16241f"   // glyphs on sage (no body text there)
+    readonly property color accentSoft: dark ? "#263832" : "#dde9e4"  // selected background
+    readonly property color accentInk: dark ? "#9dc6b8" : "#395f51"    // sage as text
+    readonly property color secondary: "#e8998d"                       // salmon: changed dot, Export
+    readonly property color secondaryText: dark ? "#2a1712" : "#2e1f16"
+    readonly property color secondaryInk: dark ? "#e8998d" : "#b75a49" // salmon as a mark on the surface (changed dot)
+    readonly property color copper: dark ? "#c98a55" : "#a1683a"       // outlines of the selected item
+    readonly property color heading: dark ? "#dea374" : "#7a4a22"      // copper as text
 
     // States.
-    readonly property color success: "#7cc492"
-    readonly property color warning: "#e6bd57"
-    readonly property color error: "#ec7d73"
+    readonly property color success: dark ? "#9dc6b8" : "#395f51"
+    readonly property color warning: dark ? "#f0a497" : "#9b4334"
+    readonly property color error: dark ? "#f2877b" : "#a3302a"
 
-    // Data colours (curves, histogram, HSL bands): not UI chrome.
+    // Pixel style: hard offset shadows (no blur) and the dither texture's colour.
+    readonly property color shadow: dark ? "#0c0908" : "#3b2a20"       // under buttons and popups
+    readonly property color softShadow: dark ? "#120e0c" : "#e2cdc4"   // under panels and cards
+    readonly property color dither: dark ? "#3b2f29" : "#eed2cc"
+
+    // Data colours (curves, histogram, HSL bands), drawn on the dark canvas: not UI chrome.
     readonly property var channels: ["#ff8980", "#81d9aa", "#87baff"]
     readonly property color luma: "#ffd096"
     readonly property var bands: ["#ef5858", "#f69942", "#ead644", "#61cf78", "#58dbdb", "#498def", "#945add", "#df53ad"]
@@ -40,6 +64,11 @@ QtObject {
 
     readonly property int sidebar: 260
     readonly property int adjustments: 380
-    readonly property int radius: 6
+    readonly property int radius: 0            // pixel corners are stepped (PixelBox), never rounded
+    readonly property int px: 2                // one "pixel" of the pixel style, in logical pixels
     readonly property string mono: "DejaVu Sans Mono"
+    readonly property string pixel: "Pixelify Sans"   // headings, tabs, module titles, buttons
+    readonly property string bitmap: "Silkscreen"     // the wordmark
+    // Pixelify's "fi" ligature draws a different letter shape: set with ligatures off.
+    readonly property var plainLetters: ({ "liga": 0, "clig": 0 })
 }

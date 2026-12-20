@@ -40,7 +40,7 @@ RowLayout {
         ToolTip.text: row.title
         HoverHandler { id: labelHover }
     }
-    ComboBox {
+    PixelCombo {
         id: combo
         objectName: row.segmented ? "combo" : "menu"
         visible: row.menu && !row.segmented
@@ -49,10 +49,9 @@ RowLayout {
         onActivated: (index) => grade.choice(row.name, index)
         Accessible.name: row.title
         Layout.fillWidth: true
-        implicitHeight: 32
     }
     // Short choices as one row of buttons. Same interface as the combo box (currentIndex, activated).
-    Rectangle {
+    PixelBox {
         id: segments
         objectName: row.segmented ? "menu" : "segments"
         visible: row.segmented
@@ -61,14 +60,13 @@ RowLayout {
         onActivated: (index) => grade.choice(row.name, index)
         Layout.fillWidth: true
         implicitHeight: 30
-        radius: Theme.radius
         color: Theme.raised
         Accessible.role: Accessible.PageTabList
         Accessible.name: row.title
         RowLayout {
             anchors.fill: parent
-            anchors.margins: 2
-            spacing: 2
+            anchors.margins: Theme.px
+            spacing: 0
             Repeater {
                 model: row.segmented ? row.choices : []
                 AbstractButton {
@@ -87,14 +85,20 @@ RowLayout {
                         text: seg.text
                         color: seg.checked ? Theme.text : Theme.muted
                         font.pixelSize: 12
+                        font.weight: seg.checked ? Font.DemiBold : Font.Normal
                         elide: Text.ElideRight
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
-                    background: Rectangle {
-                        radius: Theme.radius - 2
-                        color: seg.checked ? Theme.hover : seg.hovered ? Qt.lighter(Theme.raised, 1.15) : "transparent"
-                        border.color: seg.visualFocus ? Theme.accent : seg.checked ? Theme.line : "transparent"
+                    background: Item {
+                        // pixel divider between unselected neighbours
+                        Rectangle { visible: seg.index > 0 && !seg.checked && segments.currentIndex !== seg.index - 1; x: 0; y: 6; width: Theme.px / 2; height: parent.height - 12; color: Theme.border }
+                        PixelBox {
+                            anchors.fill: parent
+                            visible: seg.checked || seg.hovered || seg.visualFocus
+                            color: seg.checked ? Theme.accentSoft : Theme.hover
+                            border: seg.visualFocus || seg.checked ? Theme.accent : Theme.hover
+                        }
                     }
                 }
             }
@@ -116,35 +120,32 @@ RowLayout {
         Layout.fillWidth: true
         // Double-click types the value.
         TapHandler { onDoubleTapped: { entry.forceActiveFocus(); entry.selectAll() } }
-        background: Rectangle {
+        background: Item {
             x: slider.leftPadding
             y: slider.topPadding + slider.availableHeight / 2 - height / 2
             implicitWidth: 160
-            implicitHeight: 4
+            implicitHeight: 3 * Theme.px
             width: slider.availableWidth
-            height: 4
-            radius: 2
-            color: Theme.line
-            Rectangle {  // fill from the origin (0 for bipolar controls, the minimum otherwise)
+            height: implicitHeight
+            // Groove: a stepped bar, filled with sage from the origin (0 for bipolar controls, the
+            // minimum otherwise) in whole pixels; the handle also moves in whole pixels.
+            PixelBox { anchors.fill: parent; color: Theme.raised; border: Theme.line; px: 1 }
+            Rectangle {
                 readonly property real origin: slider.from < 0 ? (0 - slider.from) / (slider.to - slider.from) : 0
-                x: Math.min(origin, slider.visualPosition) * parent.width
-                width: Math.abs(slider.visualPosition - origin) * parent.width
+                x: Math.round(Math.min(origin, slider.visualPosition) * parent.width / Theme.px) * Theme.px
+                width: Math.round(Math.abs(slider.visualPosition - origin) * parent.width / Theme.px) * Theme.px
                 height: parent.height
-                radius: 2
                 color: row.enabled ? Theme.accent : Theme.faint
             }
         }
-        handle: Rectangle {
-            x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
+        handle: PixelBox {
+            x: Math.round((slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)) / Theme.px) * Theme.px
             y: slider.topPadding + slider.availableHeight / 2 - height / 2
-            implicitWidth: 14
-            implicitHeight: 14
-            radius: 7
-            color: slider.pressed ? Theme.accent : Theme.text
-            border.color: slider.visualFocus ? Theme.accent : Theme.panel
-            border.width: 2
-            scale: slider.pressed || slider.hovered ? 1.15 : 1
-            Behavior on scale { NumberAnimation { duration: 90 } }
+            implicitWidth: 6 * Theme.px
+            implicitHeight: 8 * Theme.px
+            shadow: slider.pressed ? 0 : 1
+            color: slider.pressed ? Theme.accent : slider.hovered ? Theme.hover : Theme.panel
+            border: slider.visualFocus || slider.pressed ? Theme.accent : Theme.text
         }
     }
     TextField {
@@ -162,10 +163,10 @@ RowLayout {
         font.pixelSize: 12
         rightPadding: 6
         leftPadding: 4
-        background: Rectangle {
-            radius: 4
-            color: entry.activeFocus || hover.hovered ? Theme.raised : "transparent"
-            border.color: entry.activeFocus ? Theme.accent : hover.hovered ? Theme.line : "transparent"
+        background: PixelBox {
+            visible: entry.activeFocus || hover.hovered
+            color: Theme.raised
+            border: entry.activeFocus ? Theme.accent : Theme.line
         }
     }
     ToolButton {
@@ -181,11 +182,11 @@ RowLayout {
         implicitHeight: 28
         contentItem: Label {
             text: keyButton.text
-            color: row.keyState > 0 ? Theme.accent : Theme.faint
+            color: row.keyState > 0 ? Theme.accentInk : Theme.faint
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
-        background: Rectangle { radius: 4; color: keyButton.hovered ? Theme.hover : "transparent" }
+        background: PixelBox { visible: keyButton.hovered; color: Theme.hover; border: Theme.hover }
         Accessible.name: row.title + (row.keyState === 2 ? " keyframe at playhead" : row.keyState === 1 ? " has keyframes" : " no keyframes")
         ToolTip.visible: hovered
         ToolTip.text: row.keyState === 2 ? "Keyframe · " + grade.keyEasing(row.name) + ". Click to remove, right-click to change easing."

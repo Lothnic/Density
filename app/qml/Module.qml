@@ -26,20 +26,26 @@ ColumnLayout {
     spacing: 0
     Layout.fillWidth: true
 
-    Rectangle {
+    Item {
         id: header
         objectName: "header"
         Layout.fillWidth: true
         implicitHeight: 40
-        radius: Theme.radius
-        color: headerMouse.containsMouse || header.activeFocus ? Theme.raised : "transparent"
-        border.color: header.visualFocus ? Theme.accent : "transparent"
         property bool visualFocus: activeFocus
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: (module.open ? "Collapse " : "Expand ") + module.title
         Keys.onReturnPressed: e => module.toggled(e.modifiers & Qt.AltModifier)
         Keys.onEnterPressed: e => module.toggled(e.modifiers & Qt.AltModifier)
+        PixelBox {
+            anchors.fill: parent
+            anchors.topMargin: 2
+            anchors.bottomMargin: 2
+            visible: headerMouse.containsMouse || header.activeFocus
+            color: Theme.raised
+            borderVisible: header.visualFocus
+            border: Theme.accent
+        }
 
         MouseArea {
             id: headerMouse
@@ -56,42 +62,36 @@ ColumnLayout {
             anchors.leftMargin: 8
             anchors.rightMargin: 2
             spacing: 8
+            PixelIcon { name: module.open ? "down" : "right"; px: 1; color: Theme.heading; Layout.preferredWidth: 8 }
             Label {
-                text: "›"
-                color: Theme.faint
-                font.pixelSize: 16
-                rotation: module.open ? 90 : 0
-                Behavior on rotation { NumberAnimation { duration: 120 } }
-            }
-            Label {
+                objectName: "title"
                 text: module.title
-                color: module.off ? Theme.faint : Theme.text
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
+                color: module.off ? Theme.faint : Theme.heading
+                font.family: Theme.pixel; font.features: Theme.plainLetters
+                font.pixelSize: 15
+                font.weight: Font.Medium
             }
             Rectangle {
                 objectName: "changed"
                 visible: module.edited && !module.off
-                implicitWidth: 6; implicitHeight: 6; radius: 3
-                color: Theme.accent
+                implicitWidth: 6; implicitHeight: 6
+                color: Theme.secondaryInk
                 Accessible.name: module.title + " has changes"
             }
-            Label { visible: module.off; text: "Off"; color: Theme.faint; font.pixelSize: 11 }
+            Label { visible: module.off; text: "Off"; color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 12 }
             Item { Layout.fillWidth: true }
             ToolButton {
                 id: menuButton
                 objectName: "moduleMenu"
-                text: "…"
                 focusPolicy: Qt.TabFocus
                 implicitWidth: 32
-                implicitHeight: 32
+                implicitHeight: 28
                 Accessible.name: module.title + " options"
                 onClicked: actions.open()
-                contentItem: Label {
-                    text: menuButton.text; color: menuButton.hovered || actions.visible ? Theme.text : Theme.faint
-                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 15
+                contentItem: Item {
+                    PixelIcon { anchors.centerIn: parent; name: "more"; color: menuButton.hovered || actions.visible ? Theme.text : Theme.faint }
                 }
-                background: Rectangle { radius: 4; color: menuButton.hovered || actions.visible ? Theme.hover : "transparent" }
+                background: PixelBox { visible: menuButton.hovered || actions.visible || menuButton.visualFocus; color: Theme.hover; borderVisible: menuButton.visualFocus; border: Theme.accent }
                 Menu {
                     id: actions
                     y: menuButton.height
@@ -134,12 +134,12 @@ ColumnLayout {
         text: module.moreOpen ? "Less" : "More"
         Accessible.name: (module.moreOpen ? "Fewer " : "More ") + module.title + " settings"
         onClicked: module.moreOpen = !module.moreOpen
-        contentItem: Label {
-            text: moreToggle.text + (module.moreOpen ? "  ⌃" : "  ⌄")
-            color: moreToggle.hovered ? Theme.text : Theme.muted
-            font.pixelSize: 12
+        contentItem: Row {
+            spacing: 6
+            Label { text: moreToggle.text; color: moreToggle.hovered ? Theme.text : Theme.accentInk; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 13 }
+            PixelIcon { name: module.moreOpen ? "up" : "down"; px: 1; anchors.verticalCenter: parent.verticalCenter; color: moreToggle.hovered ? Theme.text : Theme.accentInk }
         }
-        background: Rectangle { radius: 4; color: moreToggle.visualFocus ? Theme.raised : "transparent"; border.color: moreToggle.visualFocus ? Theme.accent : "transparent" }
+        background: PixelBox { visible: moreToggle.visualFocus; color: Theme.raised; border: Theme.accent }
     }
     ColumnLayout {
         id: moreBody
@@ -151,5 +151,5 @@ ColumnLayout {
         Layout.topMargin: 4
         Layout.bottomMargin: 12
     }
-    Rectangle { color: Theme.border; implicitHeight: 1; Layout.fillWidth: true }
+    PixelDither { implicitHeight: Theme.px; Layout.fillWidth: true; color: Theme.line; opacity: 0.6 }  // dotted pixel rule
 }
