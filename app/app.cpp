@@ -24,7 +24,7 @@ QImage toQImage(const Image& x) {
 }
 
 Settings demoGrade() {
-    const auto stocks = loadStocks(LUMEN_SOURCE_DIR, profileDir());
+    const auto stocks = loadStocks(dataDir(), profileDir());
     int gold = 0;
     for (size_t i = 0; i < stocks.size(); ++i)
         if (stocks[i].key == "GOLD_200") gold = int(i) + 1;
@@ -35,7 +35,7 @@ Settings demoGrade() {
 }
 
 QImage GraphImageProvider::requestImage(const QString& id, QSize* size, const QSize& requestedSize) {
-    const QImage chart(LUMEN_SOURCE_DIR "/Test_chart.png");
+    const QImage chart(QString::fromStdString(dataDir() + "/Test_chart.png"));
     if (id != "chart" || chart.isNull()) return {};  // no exceptions across the image loader thread
     const QSize box = requestedSize.isValid() ? requestedSize : QSize(1100, 1100);
     const QImage proxy = chart.scaled(box.boundedTo(chart.size()), Qt::KeepAspectRatio, Qt::SmoothTransformation);

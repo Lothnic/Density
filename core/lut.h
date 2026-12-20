@@ -33,6 +33,10 @@ struct Stock {
 // userstocks.location: LUMEN_PROFILE_DIR, else <data dir>/LumenDesk/films.
 std::string profileDir();
 
+// Built-in stock tables, the demo chart and recipes/: LUMEN_DATA_DIR, else <exe dir>/../share/lumendesk
+// when installed, else the source tree.
+std::string dataDir();
+
 // stocks.ids without the leading '': built-ins (cube paths joined onto root), then valid user
 // profiles in userDir sorted by name. Damaged user profiles are skipped with a warning, as 1.0 scan.
 std::vector<Stock> loadStocks(const std::string& root, const std::string& userDir);

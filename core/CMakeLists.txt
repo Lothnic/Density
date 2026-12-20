@@ -2,6 +2,8 @@ add_library(lumencore2 STATIC image.cpp settings.cpp film.cpp graph.cpp lut.cpp 
   pil.cpp frames.cpp temporal.cpp tube.cpp damage.cpp
   film/gold.cpp film/crystal.cpp print.cpp)
 target_include_directories(lumencore2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# dataDir() falls back to the source tree when not installed.
+target_compile_definitions(lumencore2 PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 find_package(OpenMP)
 # lut.cpp: Hald images, ICC descriptions, user profile metadata and digests (OpenSSL, zlib).
 # colour.cpp: OpenColorIO transforms, LittleCMS profiles, OpenImageIO still embedding.

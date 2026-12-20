@@ -1,0 +1,19 @@
+{
+  "name": "lumendesk",
+  "description": "Lumen Desk 2.0 libraries for MSVC builds. Qt comes from the Qt installer ($env:QT). The version lives in CMakeLists.txt.",
+  "dependencies": [
+    { "name": "ffmpeg", "features": ["avcodec", "avformat", "swscale", "swresample"] },
+    { "name": "openimageio", "features": ["libraw", "ffmpeg"] },
+    "opencolorio",
+    "libraw",
+    "lcms",
+    "openssl",
+    "zlib",
+    "nlohmann-json",
+    "sqlite3",
+    "vulkan-headers",
+    "vulkan-loader",
+    { "name": "glslang", "features": ["tools"], "host": true },
+    { "name": "pkgconf", "host": true }
+  ]
+}
