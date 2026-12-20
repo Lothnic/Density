@@ -45,7 +45,7 @@ Rectangle {
                 contentItem: Row {
                     spacing: 8
                     PixelIcon { name: root.shown ? "down" : "right"; px: 1; anchors.verticalCenter: parent.verticalCenter; color: Theme.heading }
-                    Label { text: parent.parent.text; color: parent.parent.hovered ? Theme.text : Theme.heading; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 14; verticalAlignment: Text.AlignVCenter; height: parent.height }
+                    Label { text: parent.parent.text; color: parent.parent.hovered ? Theme.text : Theme.heading; font.pixelSize: 13; font.weight: Font.Medium; verticalAlignment: Text.AlignVCenter; height: parent.height }
                 }
                 background: null
             }

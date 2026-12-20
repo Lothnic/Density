@@ -23,7 +23,6 @@ Rectangle {
         contentItem: Label {
             text: tb.text
             color: tb.checked ? Theme.accentInk : tb.hovered ? Theme.text : Theme.muted
-            font.family: Theme.pixel; font.features: Theme.plainLetters
             font.pixelSize: 13
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -96,8 +95,7 @@ Rectangle {
                 visible: viewer.error !== "" || viewer.generation === 0
                 text: viewer.error !== "" ? "Preview failed. Try another setting." : "Developing preview…"
                 color: Theme.canvasText
-                font.family: Theme.pixel; font.features: Theme.plainLetters
-                font.pixelSize: 14
+                font.pixelSize: 13
             }
             // Zoom chip (Fit, 100 %, the zoom) and the grain inspector, bottom left.
             PixelBox {
@@ -122,7 +120,7 @@ Rectangle {
                     Label {
                         objectName: "zoomLabel"
                         text: Math.round(viewer.zoom * viewer.dpr * 100) + "%"
-                        color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 13
+                        color: Theme.faint; font.pixelSize: 13
                         Layout.preferredWidth: 44
                         horizontalAlignment: Text.AlignHCenter
                     }

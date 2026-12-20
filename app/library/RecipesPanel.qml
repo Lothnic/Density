@@ -129,8 +129,8 @@ Rectangle {
                     Label {
                         anchors.top: picture.bottom; anchors.topMargin: 10; x: 0; width: picture.width
                         text: cell.label; elide: Text.ElideRight
-                        font.family: Theme.pixel; font.features: Theme.plainLetters
-                        font.pixelSize: 14
+                        font.pixelSize: 13
+                        font.weight: Font.Medium
                         color: cell.problems.length ? Theme.warning : cell.current ? Theme.heading : Theme.text
                     }
                 }
@@ -169,7 +169,7 @@ Rectangle {
         width: 360
         padding: 16
         background: PixelBox { color: Theme.panel; border: Theme.line; shadow: 3 }
-        header: Label { text: saveDialog.title; color: Theme.heading; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 18; font.weight: Font.DemiBold; padding: 16; bottomPadding: 0 }
+        header: Label { text: saveDialog.title; color: Theme.heading; font.pixelSize: 15; font.weight: Font.DemiBold; padding: 16; bottomPadding: 0 }
         onOpened: name.forceActiveFocus()
         ColumnLayout {
             anchors.fill: parent
@@ -185,7 +185,7 @@ Rectangle {
                 background: PixelBox { color: Theme.raised; border: name.activeFocus ? Theme.accent : Theme.line }
                 onAccepted: root.save(false)
             }
-            Label { text: "Include"; color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 12; font.capitalization: Font.AllUppercase; Layout.topMargin: 4 }
+            Label { text: "Include"; color: Theme.faint; font.pixelSize: 11; font.letterSpacing: 1; font.capitalization: Font.AllUppercase; Layout.topMargin: 4 }
             GridLayout {
                 columns: 3
                 columnSpacing: 12

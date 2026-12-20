@@ -65,8 +65,7 @@ ApplicationWindow {
         property string tip
         property string glyph       // a PixelIcon instead of (or before) the text
         property bool iconOnly: false
-        font.pixelSize: 14
-        font.family: Theme.pixel; font.features: Theme.plainLetters
+        font.pixelSize: 13
         ToolTip.visible: hovered && tip !== ""
         ToolTip.delay: 500
         ToolTip.text: tip
@@ -95,7 +94,7 @@ ApplicationWindow {
     }
 
     // Status texts keep their width; the status message takes what is left and elides.
-    component StatusLabel: Label { color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 12; Layout.minimumWidth: implicitWidth }
+    component StatusLabel: Label { color: Theme.faint; font.pixelSize: 12; Layout.minimumWidth: implicitWidth }
 
     component Prompt: Dialog {
         property alias text: message.text
@@ -243,8 +242,8 @@ ApplicationWindow {
                         leftPadding: 10
                         rightPadding: 10
                         focusPolicy: Qt.NoFocus
-                        font.pixelSize: 14
-                        font.family: Theme.pixel; font.features: Theme.plainLetters
+                        font.pixelSize: 13
+                        font.weight: tab.checked ? Font.Medium : Font.Normal
                         contentItem: Label {
                             text: tab.text
                             font: tab.font

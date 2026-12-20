@@ -67,8 +67,7 @@ ColumnLayout {
                 objectName: "title"
                 text: module.title
                 color: module.off ? Theme.faint : Theme.heading
-                font.family: Theme.pixel; font.features: Theme.plainLetters
-                font.pixelSize: 15
+                font.pixelSize: 14
                 font.weight: Font.Medium
             }
             Rectangle {
@@ -78,7 +77,7 @@ ColumnLayout {
                 color: Theme.secondaryInk
                 Accessible.name: module.title + " has changes"
             }
-            Label { visible: module.off; text: "Off"; color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 12 }
+            Label { visible: module.off; text: "Off"; color: Theme.faint; font.pixelSize: 11 }
             Item { Layout.fillWidth: true }
             ToolButton {
                 id: menuButton
@@ -136,7 +135,7 @@ ColumnLayout {
         onClicked: module.moreOpen = !module.moreOpen
         contentItem: Row {
             spacing: 6
-            Label { text: moreToggle.text; color: moreToggle.hovered ? Theme.text : Theme.accentInk; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 13 }
+            Label { text: moreToggle.text; color: moreToggle.hovered ? Theme.text : Theme.accentInk; font.pixelSize: 12; font.weight: Font.Medium }
             PixelIcon { name: module.moreOpen ? "up" : "down"; px: 1; anchors.verticalCenter: parent.verticalCenter; color: moreToggle.hovered ? Theme.text : Theme.accentInk }
         }
         background: PixelBox { visible: moreToggle.visualFocus; color: Theme.raised; border: Theme.accent }

@@ -9,7 +9,6 @@ Button {
     property bool primary: false
     property string glyph
     font.pixelSize: 13
-    font.family: Theme.pixel; font.features: Theme.plainLetters
     leftPadding: 12
     rightPadding: 12
     readonly property int sink: control.down ? 2 : 0

@@ -29,7 +29,7 @@ Rectangle {
 
     color: Theme.panel
 
-    component Heading: Label { color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 12; font.letterSpacing: 1; font.capitalization: Font.AllUppercase; Layout.topMargin: 8 }
+    component Heading: Label { color: Theme.faint; font.pixelSize: 10; font.weight: Font.Medium; font.letterSpacing: 1; font.capitalization: Font.AllUppercase; Layout.topMargin: 8 }
     component Info: Label { color: Theme.faint; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
     component Rows: Repeater {
         ControlRow { required property string modelData; name: modelData }
@@ -169,8 +169,8 @@ Rectangle {
                     PixelDither { x: parent.width / 2; y: Theme.px; width: parent.width / 2 - Theme.px; height: parent.height - 2 * Theme.px; color: Theme.hover }
                     readonly property real ax: { grade.revision; return width * grade.value("Years") / 50 }
                     readonly property real ay: { grade.revision; return height - height * (grade.value("Texture") + grade.value("Mottle") + grade.value("Edge Fog")) / 60 }
-                    Label { text: "Damage ↑"; color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 11; x: 8; y: 5 }
-                    Label { text: "Years →"; color: Theme.faint; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 11; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 6 }
+                    Label { text: "Damage ↑"; color: Theme.faint; font.pixelSize: 10; x: 8; y: 5 }
+                    Label { text: "Years →"; color: Theme.faint; font.pixelSize: 10; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 6 }
                     Rectangle { x: Math.round(agePad.ax); width: Theme.px / 2; height: parent.height; color: Theme.line }
                     Rectangle { y: Math.round(agePad.ay); height: Theme.px / 2; width: parent.width; color: Theme.line }
                     PixelBox { x: Math.round(agePad.ax) - 6; y: Math.round(agePad.ay) - 6; width: 12; height: 12; color: Theme.accent; border: Theme.text; shadow: 1 }

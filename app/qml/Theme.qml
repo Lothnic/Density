@@ -67,7 +67,7 @@ QtObject {
     readonly property int radius: 0            // pixel corners are stepped (PixelBox), never rounded
     readonly property int px: 2                // one "pixel" of the pixel style, in logical pixels
     readonly property string mono: "DejaVu Sans Mono"
-    readonly property string pixel: "Pixelify Sans"   // headings, tabs, module titles, buttons
+    readonly property string pixel: "Pixelify Sans"   // the large panel titles and the empty-state heading only
     readonly property string bitmap: "Silkscreen"     // the wordmark
     // Pixelify's "fi" ligature draws a different letter shape: set with ligatures off.
     readonly property var plainLetters: ({ "liga": 0, "clig": 0 })
