@@ -1,0 +1,182 @@
+[
+ [
+  "Clean",
+  {}
+ ],
+ [
+  "Amber 200",
+  {
+   "Warmth": 26,
+   "Contrast": 14,
+   "Shadows": 12,
+   "Saturation": 12,
+   "Grain": 26,
+   "Size": 3,
+   "Chroma": 15,
+   "Halation": 24,
+   "Fade": 9
+  }
+ ],
+ [
+  "Blue hour 800",
+  {
+   "Warmth": -32,
+   "Contrast": 25,
+   "Shadows": 15,
+   "Highlights": -18,
+   "Grain": 45,
+   "Size": 5,
+   "Chroma": 32,
+   "Halation": 60,
+   "Bloom": 22,
+   "Vignette": 24
+  }
+ ],
+ [
+  "Soft portrait",
+  {
+   "Warmth": 13,
+   "Saturation": -17,
+   "Contrast": -8,
+   "Fade": 15,
+   "Bloom": 27,
+   "Grain": 17,
+   "Size": 2
+  }
+ ],
+ [
+  "Ink 400",
+  {
+   "Saturation": -100,
+   "Contrast": 42,
+   "Grain": 39,
+   "Size": 4,
+   "Shadows": -9,
+   "Vignette": 22
+  }
+ ],
+ [
+  "Coastal slide",
+  {
+   "Saturation": 40,
+   "Contrast": 32,
+   "Warmth": -8,
+   "Grain": 12,
+   "Highlights": -15
+  }
+ ],
+ [
+  "Home movie",
+  {
+   "Warmth": 32,
+   "Fade": 28,
+   "Grain": 50,
+   "Size": 6,
+   "Chroma": 27,
+   "Weave": 37,
+   "Flicker": 44,
+   "Dust": 40,
+   "Bloom": 27,
+   "Vignette": 48
+  }
+ ],
+ [
+  "Harvest 200",
+  {
+   "Stock": 1,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 18,
+   "Bloom": 10
+  }
+ ],
+ [
+  "Sitter 160",
+  {
+   "Stock": 2,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 13,
+   "Bloom": 12
+  }
+ ],
+ [
+  "Lamplight 500T",
+  {
+   "Stock": 3,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 45,
+   "Bloom": 22
+  }
+ ],
+ [
+  "Clearwater 100",
+  {
+   "Stock": 4,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 7,
+   "Bloom": 5
+  }
+ ],
+ [
+  "Silverpoint 100",
+  {
+   "Stock": 5,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 6,
+   "Bloom": 6
+  }
+ ],
+ [
+  "Monolith 250",
+  {
+   "Stock": 6,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 15,
+   "Bloom": 10
+  }
+ ],
+ [
+  "Attic 400",
+  {
+   "Stock": 7,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 24,
+   "Bloom": 18
+  }
+ ],
+ [
+  "Homereel 50",
+  {
+   "Stock": 8,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 21,
+   "Bloom": 20
+  }
+ ],
+ [
+  "Kodak Gold 200",
+  {
+   "Stock": 1,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 18,
+   "Bloom": 10
+  }
+ ]
+]

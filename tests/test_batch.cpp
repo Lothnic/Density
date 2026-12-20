@@ -1,0 +1,136 @@
+// 1.0 test_batch.py against lumen-cli: photos and a trimmed clip with audio, grade validation,
+// overrides, progress and output protection. Renders compare with 1.0 batch.py's outputs for the
+// same photo (tests/ref/cli, tools/ref_cli.py). Needs ffmpeg/ffprobe on PATH, as 1.0's test.
+#include <sys/wait.h>
+#include <unistd.h>
+#include <OpenImageIO/imageio.h>
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+#include "check.h"
+
+namespace fs = std::filesystem;
+using std::string;
+
+static fs::path root;
+
+static string quote(const string& s) {
+    string out = "'";
+    for (char c : s) out += c == '\'' ? string("'\\''") : string(1, c);
+    return out + "'";
+}
+
+static string slurp(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+struct Run {
+    std::vector<string> paths;
+    string log;
+};
+
+// batch.main(args) with stdout lines and stderr; checks the exit status.
+static Run invoke(const std::vector<string>& args, int status = 0) {
+    string command = quote(LUMEN_CLI);
+    for (const auto& a : args) command += " " + quote(a);
+    command += " >" + quote((root / "stdout").string()) + " 2>" + quote((root / "stderr").string());
+    const int raw = std::system(command.c_str());
+    Run r{{}, slurp(root / "stderr")};
+    std::istringstream out(slurp(root / "stdout"));
+    for (string line; std::getline(out, line);) r.paths.push_back(line);
+    if (WEXITSTATUS(raw) != status) std::fprintf(stderr, "status %d, expected %d\n%s", WEXITSTATUS(raw), status, r.log.c_str());
+    CHECK(WEXITSTATUS(raw) == status);
+    return r;
+}
+
+static std::vector<unsigned char> pixels(const fs::path& p) {
+    auto in = OIIO::ImageInput::open(p.string());
+    CHECK(in);
+    const auto& spec = in->spec();
+    std::vector<unsigned char> px(size_t(spec.width) * spec.height * spec.nchannels);
+    CHECK(in->read_image(0, 0, 0, spec.nchannels, OIIO::TypeDesc::UINT8, px.data()));
+    return px;
+}
+
+// 1.0 compares bytes with engine.render; 2.0's graph matches it to 3.2e-5, which can flip an
+// 8-bit rounding, so allow one level.
+static void same(const fs::path& a, const fs::path& b) {
+    const auto x = pixels(a), y = pixels(b);
+    CHECK(x.size() == y.size());
+    int worst = 0;
+    for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::abs(int(x[i]) - int(y[i])));
+    std::printf("  %-24s max %d levels\n", a.filename().c_str(), worst);
+    CHECK(worst <= 1);
+}
+
+static bool samePath(const fs::path& a, const fs::path& b) { return fs::equivalent(a, b); }
+
+int main() {
+    const fs::path ref = fs::absolute("tests/ref/cli");
+    root = fs::temp_directory_path() / ("lumen-batch-" + std::to_string(::getpid()));
+    fs::remove_all(root);
+    fs::create_directories(root);
+
+    const auto presets = invoke({"--list-presets"}).paths;
+    CHECK(std::find(presets.begin(), presets.end(), "Kodak Gold 200") != presets.end());
+
+    const fs::path photo = root / "test image.png", clip = root / "test clip.mp4";
+    fs::copy_file(ref / "input.png", photo);
+    CHECK(std::system(("ffmpeg -v error -f lavfi -i testsrc2=size=160x96:rate=12 -f lavfi -i sine=frequency=330 -t 1 "
+                       "-c:v libx264 -c:a aac " + quote(clip.string())).c_str()) == 0);
+    const fs::path out = root / "rendered", png = out / "test image_lumen.png", mp4 = out / "test clip_lumen.mp4";
+    auto [paths, log] = invoke({"-o", out, "--preset", "Kodak Gold 200", "--physical", "--seed", "59", "--grain", "37",
+                                "--start", ".25", "--end", ".75", photo, clip});
+    CHECK(paths.size() == 2 && samePath(paths[0], png) && samePath(paths[1], mp4));
+    size_t done = 0;
+    for (size_t at = log.find("100%"); at != string::npos; at = log.find("100%", at + 1)) ++done;
+    CHECK(done == 2);
+    same(png, ref / "gold.png");
+    const fs::path probe = root / "probe";
+    CHECK(std::system(("ffprobe -v error -show_entries stream=codec_name,nb_frames -of csv=p=0 " + quote(mp4.string()) +
+                       " >" + quote(probe.string())).c_str()) == 0);
+    const string streams = slurp(probe);
+    std::printf("  streams: %s", streams.c_str());
+    CHECK(streams.starts_with("h264,6\naac"));
+
+    // Output protection: an existing output is never replaced.
+    const string saved = slurp(png);
+    invoke({"-o", out, photo}, 1);
+    CHECK(saved == slurp(png));
+    const fs::path other = root / "other.png";
+    fs::copy_file(ref / "input.png", other);
+    auto [jpgs, log2] = invoke({"-o", out, "--format", "jpg", root / "missing.jpg", other}, 1);
+    CHECK(jpgs.size() == 1 && samePath(jpgs[0], out / "other_lumen.jpg") && log2.find("1 rendered, 1 failed") != string::npos);
+    CHECK(slurp(jpgs[0]).starts_with("\xff\xd8\xff"));  // JPEG
+
+    // A 1.0 project: only its grade is read (missing media, out-of-range trim ignored).
+    const fs::path project = root / "grade.lumen";
+    const string grade = R"("Stock": 1, "Size": 4, "Chroma": 0, "Halation": 18, "Bloom": 10, "Physical": 1, "Seed": 59, "Grain": 37)";
+    std::ofstream(project) << R"({"version": 4, "settings": {)" << grade << R"(}, "media": "missing", "range": [99, 100]})";
+    paths = invoke({"-o", root / "project", "--project", project, "--classic", "--seed", "0", "--grain", "0", photo}).paths;
+    CHECK(paths.size() == 1);
+    same(paths[0], ref / "project.png");
+
+    for (const char* bad : {R"({"Grain": 101})", R"({"Physical": true})", R"({"Seed": -1})", R"({"Unknown": 1})", "[]"}) {
+        std::ofstream(project) << R"({"version": 4, "settings": )" << bad << "}";
+        invoke({"-o", root / "invalid", "--project", project, photo}, 2);
+    }
+    for (const auto& [flag, value] : std::vector<std::pair<string, string>>{
+             {"--seed", "10000"}, {"--grain", "-1"}, {"--preset", "Missing"}, {"--start", "nan"}})
+        invoke({"-o", root / "invalid", flag, value, photo}, 2);
+    CHECK(!fs::exists(root / "invalid"));
+
+    CHECK(invoke({"-o", root / "badtrim", "--end", "2", clip}, 1).log.find("Trim exceeds") != string::npos);
+    const fs::path dangling = out / "other_lumen.png";
+    fs::create_symlink(root / "outside.png", dangling);
+    invoke({"-o", out, other}, 1);
+    CHECK(!fs::exists(root / "outside.png"));
+
+    fs::remove_all(root);
+    std::puts("PASS batch photos, trimmed clip with audio, grade validation, overrides, progress and output protection");
+}
