@@ -14,6 +14,8 @@ target_link_libraries(lumenapp PUBLIC Qt6::Quick Qt6::QuickControls2 lumenapi)
 
 qt_add_executable(lumendesk main.cpp)
 target_link_libraries(lumendesk PRIVATE lumenapp lumenappplugin)
+# Link the QML modules Main.qml imports, not every module under app/ (app/library needs the api/ lanes).
+set_target_properties(lumendesk PROPERTIES QT_QML_ROOT_PATH ${CMAKE_CURRENT_SOURCE_DIR}/qml)
 
 add_executable(test_app ${PROJECT_SOURCE_DIR}/tests/test_app.cpp)
 target_link_libraries(test_app PRIVATE lumenapp lumenappplugin)
@@ -21,3 +23,5 @@ target_include_directories(test_app PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 target_compile_definitions(test_app PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME app COMMAND test_app WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+add_subdirectory(library)  # Lumen.Library workspaces (ui-library lane)
