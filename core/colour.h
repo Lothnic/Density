@@ -29,4 +29,5 @@ class InputSpaceStage : public Stage {
 public:
     std::string name() const override { return "colour.to_working"; }
     Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
+    bool gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const override;  // idle grades only (docs/gpu.md)
 };

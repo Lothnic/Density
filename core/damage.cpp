@@ -59,6 +59,9 @@ std::vector<float> blur(const std::vector<float>& x, int w, int h, double sigma)
 }
 }  // namespace
 
+// ponytail: no GPU path yet; an idle grade leaves the device-resident frame alone.
+bool DamageStage::gpu(GpuFrame&, const Settings& p, const FrameInfo&) const { return !p.number("Years"); }
+
 Image DamageStage::apply(Image in, const Settings& p, const FrameInfo&) const {
     if (!p.number("Years")) return in;
     int w = in.width, h = in.height;

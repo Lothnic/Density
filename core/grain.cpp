@@ -84,6 +84,11 @@ Image classicGrain(Image in, const Settings& s, const FrameInfo& f, const GrainC
     return out;
 }
 
+// ponytail: no GPU path yet; when classicGrain would return its input the device frame is left alone.
+bool GrainStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const {
+    return s.number("Renderer") || !s.number("Grain") || s.number("Physical");
+}
+
 Image GrainStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     // 1.0: NumPy generator seeded 3481 + frame + Seed.
     const uint32_t seed = f.seed + uint32_t(f.frame) + uint32_t(s.integer("Seed"));

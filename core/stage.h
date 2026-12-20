@@ -14,6 +14,8 @@ struct FrameInfo {
     int span = 0;           // full-resolution long side when the input is a proxy; 0 = not a proxy
 };
 
+class GpuFrame;  // gpu.h
+
 // One pipeline step. Pure: the input and settings are never modified.
 // Region renders: the caller passes the region plus any context border; offsets only move
 // position-dependent effects (the grain hash) into place.
@@ -22,4 +24,8 @@ public:
     virtual ~Stage() = default;
     virtual std::string name() const = 0;
     virtual Image apply(Image in, const Settings& s, const FrameInfo& f) const = 0;
+    // Vulkan graphs (docs/gpu.md): queue this stage's work on the device-resident frame and return true,
+    // or return true with nothing queued when the grade leaves the frame unchanged. false: the graph
+    // downloads the frame and runs apply() on the CPU.
+    virtual bool gpu(GpuFrame&, const Settings&, const FrameInfo&) const { return false; }
 };

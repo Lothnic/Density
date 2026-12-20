@@ -1,4 +1,4 @@
-#include "film.h"
+#include "gpu.h"
 #include <vulkan/vulkan.h>
 #include "shader.h"
 #include "crystal_shader.h"
@@ -7,6 +7,7 @@
 #include <mutex>
 #include <memory>
 #include <stdexcept>
+#include <unordered_map>
 namespace {
 using namespace std;
 void check(VkResult r){
@@ -18,6 +19,11 @@ struct Buffer {
         vkDestroyBuffer(d,b,nullptr);vkFreeMemory(d,mem,nullptr);*this={};
     }
 };
+// A buffer grown on demand and kept between frames.
+struct Sized {
+    Buffer buf;
+    VkDeviceSize size{};
+};
 struct GPU {
     VkInstance instance{};
     VkPhysicalDevice physical{};
@@ -25,8 +31,6 @@ struct GPU {
     VkQueue queue{};
     VkDescriptorSetLayout setLayout{};
     VkPipelineLayout layout{};
-    VkShaderModule module{};
-    VkPipeline pipeline{};
     VkShaderModule crystalModule{};
     VkPipeline crystalPasses[2]{};  // crystal.comp cell and scan passes; null without 64-bit support
     VkDescriptorPool pool{};
@@ -37,19 +41,32 @@ struct GPU {
     void* mapped{};
     VkDeviceSize capacity{};
     uint limit{};
+    VkDeviceSize align{};
     string name;
     bool software=true;
+    // Device-resident frames (GpuFrame): one set layout of four storage buffers, 128 bytes of push
+    // constants, pipelines cached by SPIR-V pointer, descriptor sets from a pool reset every frame.
+    VkDescriptorSetLayout frameSetLayout{};
+    VkPipelineLayout frameLayout{};
+    VkDescriptorPool framePool{};
+    unordered_map<const uint32_t*,VkPipeline> pipelines;
+    Sized host,rgb[2],luma,aux,scratch;
+    void* hostMapped{};
     ~GPU(){
         if(d){
             vkDeviceWaitIdle(d);
             if(mapped)vkUnmapMemory(d,stage.mem);
             stage.release(d);data.release(d);
+            if(hostMapped)vkUnmapMemory(d,host.buf.mem);
+            for(Sized* b:{&host,&rgb[0],&rgb[1],&luma,&aux,&scratch})b->buf.release(d);
+            for(auto& [code,p]:pipelines)vkDestroyPipeline(d,p,nullptr);
+            vkDestroyPipelineLayout(d,frameLayout,nullptr);
+            vkDestroyDescriptorSetLayout(d,frameSetLayout,nullptr);
+            vkDestroyDescriptorPool(d,framePool,nullptr);
             vkDestroyCommandPool(d,commands,nullptr);
             vkDestroyDescriptorPool(d,pool,nullptr);
-            vkDestroyPipeline(d,pipeline,nullptr);
             for(auto p:crystalPasses)vkDestroyPipeline(d,p,nullptr);
             vkDestroyShaderModule(d,crystalModule,nullptr);
-            vkDestroyShaderModule(d,module,nullptr);
             vkDestroyPipelineLayout(d,layout,nullptr);
             vkDestroyDescriptorSetLayout(d,setLayout,nullptr);
             vkDestroyDevice(d,nullptr);
@@ -80,6 +97,7 @@ struct GPU {
                 if(score>best){
                     physical=pd;family=j;best=score;name=pr.deviceName;
                     limit=pr.limits.maxStorageBufferRange;software=cpu;
+                    align=pr.limits.minStorageBufferOffsetAlignment;
                 }
             }
         }
@@ -114,13 +132,10 @@ struct GPU {
         li.setLayoutCount=1;li.pSetLayouts=&setLayout;li.pushConstantRangeCount=1;li.pPushConstantRanges=&range;
         check(vkCreatePipelineLayout(d,&li,nullptr,&layout));
         VkShaderModuleCreateInfo sh{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-        sh.codeSize=sizeof(filmCode);sh.pCode=filmCode;
-        check(vkCreateShaderModule(d,&sh,nullptr,&module));
         VkComputePipelineCreateInfo pi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         pi.layout=layout;
         pi.stage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        pi.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;pi.stage.module=module;pi.stage.pName="main";
-        check(vkCreateComputePipelines(d,VK_NULL_HANDLE,1,&pi,nullptr,&pipeline));
+        pi.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;pi.stage.pName="main";
         if(crystal){
             sh.codeSize=sizeof(crystalCode);sh.pCode=crystalCode;
             check(vkCreateShaderModule(d,&sh,nullptr,&crystalModule));
@@ -145,6 +160,57 @@ struct GPU {
         VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         ca.commandPool=commands;ca.commandBufferCount=1;ca.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         check(vkAllocateCommandBuffers(d,&ca,&cb));
+        VkDescriptorSetLayoutBinding frame[4];
+        for(uint i=0;i<4;++i)frame[i]={i,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
+        si.bindingCount=4;si.pBindings=frame;
+        check(vkCreateDescriptorSetLayout(d,&si,nullptr,&frameSetLayout));
+        range.size=128;
+        li.pSetLayouts=&frameSetLayout;
+        check(vkCreatePipelineLayout(d,&li,nullptr,&frameLayout));
+        // ponytail: 256 sets per frame (one per pass); grow the pool when a graph queues more.
+        VkDescriptorPoolSize frameSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1024};
+        info.maxSets=256;info.pPoolSizes=&frameSize;
+        check(vkCreateDescriptorPool(d,&info,nullptr,&framePool));
+    }
+    VkPipeline pipeline(const uint32_t* code,size_t bytes){
+        VkPipeline& p=pipelines[code];
+        if(p)return p;
+        VkShaderModuleCreateInfo sh{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        sh.codeSize=bytes;sh.pCode=code;
+        VkShaderModule m{};
+        check(vkCreateShaderModule(d,&sh,nullptr,&m));
+        VkComputePipelineCreateInfo pi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        pi.layout=frameLayout;
+        pi.stage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        pi.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;pi.stage.module=m;pi.stage.pName="main";
+        VkResult r=vkCreateComputePipelines(d,VK_NULL_HANDLE,1,&pi,nullptr,&p);
+        vkDestroyShaderModule(d,m,nullptr);
+        check(r);
+        return p;
+    }
+    // ponytail: buffers only grow (a 24 MP export keeps ~1 GB of device memory until exit).
+    void grow(Sized& s,VkDeviceSize size,VkFlags usage,VkFlags flags){
+        if(size<=s.size)return;
+        if(&s==&host && hostMapped){vkUnmapMemory(d,host.buf.mem);hostMapped=nullptr;}
+        s.buf.release(d);s.size=0;
+        allocate(s.buf,size,usage,flags);s.size=size;
+        if(&s==&host)check(vkMapMemory(d,host.buf.mem,0,size,0,&hostMapped));
+    }
+    VkDescriptorSet bind(initializer_list<VkDescriptorBufferInfo> buffers){
+        for(auto& b:buffers)if(b.range>limit)throw runtime_error("Frame exceeds Vulkan storage range");
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        ai.descriptorPool=framePool;ai.descriptorSetCount=1;ai.pSetLayouts=&frameSetLayout;
+        VkDescriptorSet s{};
+        check(vkAllocateDescriptorSets(d,&ai,&s));
+        VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        wr.dstSet=s;wr.descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;wr.descriptorCount=uint(buffers.size());
+        wr.pBufferInfo=buffers.begin();
+        vkUpdateDescriptorSets(d,1,&wr,0,nullptr);
+        return s;
+    }
+    void full(){
+        barrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_ACCESS_MEMORY_WRITE_BIT,
+                VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT);
     }
     void allocate(Buffer& dst,VkDeviceSize size,VkFlags usage,VkFlags flags){
         VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -183,35 +249,6 @@ struct GPU {
         VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         mb.srcAccessMask=a;mb.dstAccessMask=b;
         vkCmdPipelineBarrier(cb,src,dst,0,1,&mb,0,nullptr,0,nullptr);
-    }
-    void run(float* host,int total,int start,int rgb,const vector<Params>& passes){
-        reserve(4ull*total);
-        VkBufferCopy blocks[2]={{0,0,4ull*rgb},{4ull*start,4ull*start,4ull*(total-start)}};
-        memcpy(mapped,host,blocks[0].size);
-        memcpy(static_cast<float*>(mapped)+start,host+start,blocks[1].size);
-        check(vkResetCommandBuffer(cb,0));
-        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        check(vkBeginCommandBuffer(cb,&begin));
-        vkCmdCopyBuffer(cb,stage.b,data.b,blocks[1].size?2:1,blocks);
-        constexpr auto compute=VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,transfer=VK_PIPELINE_STAGE_TRANSFER_BIT;
-        constexpr auto rw=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
-        barrier(transfer,compute,VK_ACCESS_TRANSFER_WRITE_BIT,rw);
-        vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline);
-        vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,1,&set,0,nullptr);
-        for(const auto& p:passes){
-            vkCmdPushConstants(cb,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(p),&p);
-            vkCmdDispatch(cb,(p.w*p.h+127)/128,1,1);
-            if(&p!=&passes.back())barrier(compute,compute,rw,rw);
-        }
-        barrier(compute,transfer,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_TRANSFER_READ_BIT);
-        vkCmdCopyBuffer(cb,data.b,stage.b,1,blocks);
-        barrier(transfer,VK_PIPELINE_STAGE_HOST_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT);
-        check(vkEndCommandBuffer(cb));
-        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        submit.commandBufferCount=1;submit.pCommandBuffers=&cb;
-        check(vkQueueSubmit(queue,1,&submit,VK_NULL_HANDLE));
-        check(vkQueueWaitIdle(queue));
-        memcpy(host,mapped,blocks[0].size);
     }
     void crystal(void* host,VkDeviceSize bytes,const CrystalPush& push,const uint32_t groups[2][3]){
         if(!crystalPasses[0])throw runtime_error("Vulkan device lacks 64-bit integers, doubles or int64 atomics");
@@ -268,14 +305,116 @@ std::string deviceName(bool hardware){
     if(hardware && g.software)return "CPU / C++20";
     return (g.software?"Vulkan software / ":"Vulkan / ")+g.name;
 }
-void dispatch(float* host,int total,int start,int rgb,const std::vector<Params>& passes){
-    std::lock_guard lock(renderLock);
-    gpu().run(host,total,start,rgb,passes);
-}
 void crystalDispatch(void* host,size_t bytes,const CrystalPush& push,uint32_t cellsX,uint32_t cellsY,uint32_t width,
                      uint32_t height){
     // crystal.comp pass 0: 8 x 8 invocations of BLOCK x BLOCK (4 x 4) cell columns each.
     const uint32_t groups[2][3]={{(cellsX+31)/32,(cellsY+31)/32,1},{(width+7)/8,(height+7)/8,1}};
     std::lock_guard lock(renderLock);
     gpu().crystal(host,bytes,push,groups);
+}
+
+GpuFrame::GpuFrame(Image& host):host(host){
+    std::lock_guard lock(renderLock);
+    gpu();
+}
+void GpuFrame::pass(Pass p){ops.push_back({std::move(p)});}
+void GpuFrame::film(std::vector<float> tables,int off,std::vector<Tile> tiles){
+    ops.push_back({{filmCode,sizeof(filmCode),{},{},std::move(tables)},std::move(tiles),off});
+}
+void GpuFrame::finish(){
+    using namespace std;
+    if(ops.empty())return;
+    lock_guard lock(renderLock);
+    GPU& g=gpu();
+    const VkDeviceSize px=VkDeviceSize(host.width)*host.height,rgb=12*px,lum=4*px;
+    const bool lumaIn=!host.luma.empty();
+    bool lumaOut=false;
+    // Staging holds the frame, its luma, then each op's tables; passes read theirs from aux, the film
+    // stage from its scratch buffer after the tile planes.
+    const VkDeviceSize align=max<VkDeviceSize>(16,g.align);
+    auto up=[&](VkDeviceSize v){return (v+align-1)/align*align;};
+    vector<VkDeviceSize> src,dst;
+    VkDeviceSize end=rgb+lum,auxEnd=0,scratchEnd=0;
+    for(const auto& op:ops){
+        const VkDeviceSize bytes=4*op.pass.tables.size();
+        end=up(end);src.push_back(end);end+=bytes;
+        if(op.tiles.empty()){auxEnd=up(auxEnd);dst.push_back(auxEnd);auxEnd+=max<VkDeviceSize>(bytes,4);}
+        else {dst.push_back(4ull*op.off);scratchEnd=max<VkDeviceSize>(scratchEnd,4ull*op.off+bytes);}
+    }
+    constexpr VkFlags copy=VK_BUFFER_USAGE_TRANSFER_SRC_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    constexpr VkFlags device=copy|VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    g.grow(g.host,end,copy,VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    for(Sized* b:{&g.rgb[0],&g.rgb[1]})g.grow(*b,rgb,device,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    g.grow(g.luma,lum,device,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    g.grow(g.aux,max<VkDeviceSize>(auxEnd,16),device,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if(scratchEnd)g.grow(g.scratch,scratchEnd,device,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    char* m=static_cast<char*>(g.hostMapped);
+    memcpy(m,host.data.data(),rgb);
+    if(lumaIn)memcpy(m+rgb,host.luma.data(),lum);
+    for(size_t i=0;i<ops.size();++i)memcpy(m+src[i],ops[i].pass.tables.data(),4*ops[i].pass.tables.size());
+
+    check(vkResetDescriptorPool(g.d,g.framePool,0));
+    check(vkResetCommandBuffer(g.cb,0));
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    check(vkBeginCommandBuffer(g.cb,&begin));
+    auto copyBuf=[&](VkBuffer a,VkBuffer b,VkDeviceSize from,VkDeviceSize to,VkDeviceSize n){
+        VkBufferCopy c{from,to,n};
+        if(n)vkCmdCopyBuffer(g.cb,a,b,1,&c);
+    };
+    copyBuf(g.host.buf.b,g.rgb[0].buf.b,0,0,rgb);
+    if(lumaIn)copyBuf(g.host.buf.b,g.luma.buf.b,rgb,0,lum);
+    for(size_t i=0;i<ops.size();++i)
+        copyBuf(g.host.buf.b,ops[i].tiles.empty()?g.aux.buf.b:g.scratch.buf.b,src[i],dst[i],4*ops[i].pass.tables.size());
+    g.full();
+    int cur=0;
+    for(size_t i=0;i<ops.size();++i){
+        const Op& op=ops[i];
+        const Pass& p=op.pass;
+        vkCmdBindPipeline(g.cb,VK_PIPELINE_BIND_POINT_COMPUTE,g.pipeline(p.code,p.bytes));
+        if(op.tiles.empty()){
+            VkDescriptorSet set=g.bind({{g.rgb[cur].buf.b,0,rgb},{g.rgb[1-cur].buf.b,0,rgb},{g.luma.buf.b,0,lum},
+                                        {g.aux.buf.b,dst[i],max<VkDeviceSize>(4*p.tables.size(),4)}});
+            vkCmdBindDescriptorSets(g.cb,VK_PIPELINE_BIND_POINT_COMPUTE,g.frameLayout,0,1,&set,0,nullptr);
+            if(!p.push.empty())
+                vkCmdPushConstants(g.cb,g.frameLayout,VK_SHADER_STAGE_COMPUTE_BIT,0,uint(p.push.size()),p.push.data());
+            vkCmdDispatch(g.cb,p.groups[0],p.groups[1],p.groups[2]);
+            g.full();
+            cur^=p.swap;
+            lumaOut|=p.luma;
+            continue;
+        }
+        VkDescriptorSet set=g.bind({{g.scratch.buf.b,0,scratchEnd}});
+        vkCmdBindDescriptorSets(g.cb,VK_PIPELINE_BIND_POINT_COMPUTE,g.frameLayout,0,1,&set,0,nullptr);
+        vector<VkBufferCopy> rows;
+        const int w=host.width;
+        for(const Tile& t:op.tiles){
+            rows.clear();
+            for(int j=0;j<t.H;++j)rows.push_back({12ull*(size_t(t.y0+j)*w+t.x0),12ull*j*t.W,12ull*t.W});
+            vkCmdCopyBuffer(g.cb,g.rgb[cur].buf.b,g.scratch.buf.b,uint(rows.size()),rows.data());
+            g.full();
+            for(const Params& q:t.passes){
+                vkCmdPushConstants(g.cb,g.frameLayout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(q),&q);
+                vkCmdDispatch(g.cb,(q.w*q.h+127)/128,1,1);
+                g.full();
+            }
+            rows.clear();
+            for(int j=0;j<t.th;++j)
+                rows.push_back({12ull*((t.y-t.y0+j)*t.W+t.x-t.x0),12ull*(size_t(t.y+j)*w+t.x),12ull*t.tw});
+            vkCmdCopyBuffer(g.cb,g.scratch.buf.b,g.rgb[1-cur].buf.b,uint(rows.size()),rows.data());
+            g.full();
+        }
+        cur^=1;
+    }
+    copyBuf(g.rgb[cur].buf.b,g.host.buf.b,0,0,rgb);
+    if(lumaOut)copyBuf(g.luma.buf.b,g.host.buf.b,0,rgb,lum);
+    g.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT);
+    check(vkEndCommandBuffer(g.cb));
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.commandBufferCount=1;submit.pCommandBuffers=&g.cb;
+    check(vkQueueSubmit(g.queue,1,&submit,VK_NULL_HANDLE));
+    check(vkQueueWaitIdle(g.queue));
+    ops.clear();
+    memcpy(host.data.data(),m,rgb);
+    if(lumaOut){host.luma.resize(px);memcpy(host.luma.data(),m+rgb,lum);}
 }

@@ -39,3 +39,12 @@ add_test(NAME scheduler COMMAND test_scheduler WORKING_DIRECTORY ${PROJECT_SOURC
 add_executable(test_microscope test_microscope.cpp)
 target_link_libraries(test_microscope PRIVATE lumenmicroscope)
 add_test(NAME microscope COMMAND test_microscope WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+# GPU-vs-CPU parity, one file per ported stage group (docs/gpu.md).
+file(GLOB gpu_tests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/test_gpu_*.cpp)
+foreach(src ${gpu_tests})
+  get_filename_component(name ${src} NAME_WE)
+  string(REPLACE "test_" "" name ${name})
+  add_executable(test_${name} ${src})
+  target_link_libraries(test_${name} PRIVATE lumencore2)
+  add_test(NAME ${name} COMMAND test_${name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+endforeach()

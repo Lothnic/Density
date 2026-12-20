@@ -13,4 +13,5 @@ public:
 
 private:
     std::vector<std::unique_ptr<Stage>> list;
+    Backend backend;
 };

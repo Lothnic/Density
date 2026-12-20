@@ -27,13 +27,25 @@ if(LUMEN_VULKAN)
   add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/crystal_shader.h
     COMMAND ${GLSLANG} -V --target-env vulkan1.2 --vn crystalCode -o ${CMAKE_CURRENT_BINARY_DIR}/crystal_shader.h film/crystal.comp
     DEPENDS film/crystal.comp film/crystal.inc WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+  # Stage shaders (docs/gpu.md): core/<name>.comp -> <name>_comp.h, SPIR-V array <name>_comp.
+  file(GLOB stage_shaders CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.comp)
+  list(REMOVE_ITEM stage_shaders ${CMAKE_CURRENT_SOURCE_DIR}/film.comp)
+  file(GLOB shader_includes CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.inc)
+  set(stage_headers)
+  foreach(comp ${stage_shaders})
+    get_filename_component(name ${comp} NAME_WE)
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${name}_comp.h
+      COMMAND ${GLSLANG} -V --target-env vulkan1.2 --vn ${name}_comp -o ${CMAKE_CURRENT_BINARY_DIR}/${name}_comp.h ${comp}
+      DEPENDS ${comp} ${shader_includes} WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    list(APPEND stage_headers ${CMAKE_CURRENT_BINARY_DIR}/${name}_comp.h)
+  endforeach()
   # One target owns the generated headers so the two libraries do not race to write them.
-  add_custom_target(shaders DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/shader.h ${CMAKE_CURRENT_BINARY_DIR}/crystal_shader.h)
+  add_custom_target(shaders DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/shader.h ${CMAKE_CURRENT_BINARY_DIR}/crystal_shader.h ${stage_headers})
   foreach(lib lumencore2 lumencrystal)
     add_dependencies(${lib} shaders)
     target_sources(${lib} PRIVATE vulkan.cpp)
     target_include_directories(${lib} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-    target_compile_definitions(${lib} PRIVATE WITH_VULKAN)
+    target_compile_definitions(${lib} PUBLIC WITH_VULKAN)
     target_link_libraries(${lib} PRIVATE Vulkan::Vulkan)
   endforeach()
 endif()

@@ -37,6 +37,7 @@ public:
     explicit FilmStage(Backend backend = Backend::Cpu, int tile = 512) : backend(backend), tile(tile) {}
     std::string name() const override { return "film"; }
     Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
+    bool gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const override;
 
 private:
     Backend backend;
@@ -45,7 +46,6 @@ private:
 
 #ifdef WITH_VULKAN
 std::string deviceName(bool hardware);
-void dispatch(float* host, int total, int start, int rgb, const std::vector<Params>& passes);
 // crystal.comp push constants: seed key and offsets into the buffer in elements of their type.
 struct CrystalPush {
     uint64_t seedKey;

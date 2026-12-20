@@ -22,6 +22,7 @@ class GrainStage : public Stage {
 public:
     std::string name() const override { return "grain"; }
     Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
+    bool gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const override;  // idle grades only (docs/gpu.md)
 };
 
 // grain_meter.measure on an RGB patch given in display units (0-1, scaled to 0-255 levels as 1.0).

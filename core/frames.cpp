@@ -3,6 +3,7 @@
 #include <cmath>
 #include <functional>
 #include "frames.h"
+#include "gpu.h"
 
 namespace {
 
@@ -175,6 +176,11 @@ Plane fit(const Plane& im, int w, int h) {
 }
 
 }  // namespace
+
+// ponytail: no GPU path yet; no frame style leaves the device-resident frame alone.
+bool FrameStage::gpu(GpuFrame& g, const Settings& p, const FrameInfo&) const {
+    return !p.integer("Frame style") || std::min(g.width(), g.height()) < 8;
+}
 
 Image FrameStage::apply(Image in, const Settings& p, const FrameInfo& f) const {
     int style = p.integer("Frame style"), w = in.width, h = in.height, s = std::min(w, h);

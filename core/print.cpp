@@ -141,6 +141,12 @@ Image darkroom(const Image& in, const Settings& s) {
 }
 }  // namespace
 
+// ponytail: no GPU paths yet; idle grades leave the device-resident frame alone.
+bool AgeStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const { return !s.number("Years"); }
+bool PrintStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const {
+    return s.integer("Output") <= 0 || s.integer("Output") > 6;
+}
+
 Image AgeStage::apply(Image in, const Settings& s, const FrameInfo&) const {
     if (!s.number("Years")) return in;
     Aged g = aged(s, s.number("profile.iso", 200));

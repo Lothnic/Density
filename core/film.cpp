@@ -1,6 +1,7 @@
 // Ported from 1.0 native/film.cpp. Kernel, Plan and tiling are unchanged; the ctypes entry
 // points are replaced by FilmStage, which builds Options from a Settings snapshot.
 #include "film.h"
+#include "gpu.h"
 #include "lut.h"
 #include <algorithm>
 #include <cmath>
@@ -173,37 +174,40 @@ void validate(const Options& o,int w,int h,int edge,const float* lut){
        (o.intensity && !edge) || (o.backend!=1 && o.backend!=2))
         throw invalid_argument("Invalid render settings");
 }
+// Tiles of `tile` px with the plan's border: f(x,y,tw,th,x0,y0,W,H), the window (x0,y0,W,H) around (x,y,tw,th).
+template<class F> void tiles(int w,int h,int tile,int border,F f){
+    for(int y=0;y<h;y+=tile)for(int x=0;x<w;x+=tile){
+        int tw=min(w-x,tile),th=min(h-y,tile);
+        int x0=max(0,x-border),y0=max(0,y-border);
+        f(x,y,tw,th,x0,y0,min(w,x+tw+border)-x0,min(h,y+th+border)-y0);
+    }
+}
+// The plan's passes for one window, with table offsets moved past `off` floats of planes.
+vector<Params> place(const Plan& plan,int W,int H,int x0,int y0,int off){
+    auto passes=plan.passes;
+    for(auto& p:passes){
+        p.w=W;p.h=H;p.x0=x0;p.y0=y0;
+        p.lut=off;p.weights+=off;p.curve+=off;p.normal+=off;
+    }
+    return passes;
+}
+int planes(const Plan& plan){return plan.passes.size()==1?1:5;}
 // 1.0 lumen_render. longSide is the full image's long side; (ox,oy) the region offset in it.
 void render(const float* src,float* dst,int w,int h,const float* lut,int edge,const Options& o,int longSide,int ox,int oy){
     validate(o,w,h,edge,lut);
     Plan plan(o,longSide,lut,edge);
     thread_local vector<float> buf;  // kept between renders: no page faults per frame
-    for(int y=0;y<h;y+=o.tile)for(int x=0;x<w;x+=o.tile){
-        int tw=min(w-x,o.tile),th=min(h-y,o.tile);
-        int x0=max(0,x-plan.border),y0=max(0,y-plan.border);
-        int W=min(w,x+tw+plan.border)-x0,H=min(h,y+th+plan.border)-y0;
-        int rgb=W*H*3,off=rgb*(plan.passes.size()==1?1:5);
+    tiles(w,h,o.tile,plan.border,[&](int x,int y,int tw,int th,int x0,int y0,int W,int H){
+        int off=W*H*3*planes(plan);
         buf.resize(off+plan.tables.size());
         copy(plan.tables.begin(),plan.tables.end(),buf.begin()+off);
         float* b=buf.data();
         for(int j=0;j<H;++j)
             copy_n(src+3*(size_t(y0+j)*w+x0),W*3,b+3*j*W);
-        auto passes=plan.passes;
-        for(auto& p:passes){
-            p.w=W;p.h=H;p.x0=ox+x0;p.y0=oy+y0;
-            p.lut=off;p.weights+=off;p.curve+=off;p.normal+=off;
-        }
-        if(o.backend==1)cpu(buf.data(),passes,W*H);
-        else {
-#ifdef WITH_VULKAN
-            dispatch(buf.data(),int(buf.size()),off,rgb,passes);
-#else
-            throw runtime_error("Vulkan disabled in this build");
-#endif
-        }
+        cpu(buf.data(),place(plan,W,H,ox+x0,oy+y0,off),W*H);
         for(int j=0;j<th;++j)
             copy_n(b+3*((y-y0+j)*W+x-x0),3*tw,dst+3*(size_t(y+j)*w+x));
-    }
+    });
     // ponytail: a buffer past 64 MB (export-size halation borders) is released, not kept per thread.
     if(buf.size()>(size_t(16)<<20))vector<float>().swap(buf);
 }
@@ -221,23 +225,23 @@ std::string vulkanDevice(){
 #endif
 }
 
-Image FilmStage::apply(Image in,const Settings& s,const FrameInfo& f) const {
+namespace {
+// Options for this grade (filmcore.process); false when the film stage leaves the frame unchanged.
+bool options(const Settings& s,const FrameInfo& f,int tile,Options& o,Lut& lut){
     // engine.render: Renderer 1 (physical sim) and 2 (tube) bypass the native core.
     const string cube=s.text("profile.cube");
     const bool stock=!cube.empty() && s.number("Mix");
     if(s.number("Renderer") || !(stock || s.number("Halation") || (s.number("Physical") && s.number("Grain"))))
-        return in;
+        return false;
     const int gauge=s.integer("Gauge");
     if(gauge<0 || gauge>=int(size(gates)))throw invalid_argument("Invalid Gauge");
     // Field by field as filmcore.process; doubles narrow to float exactly where ctypes did.
-    Options o{};
+    o={};
     o.seed=f.seed+uint(s.integer("Seed"));o.frame=uint(f.frame);o.tile=tile;
-    o.backend=backend==Backend::Vulkan?2:1;
     o.layers=s.flag("profile.is_bw")?1:3;
     const string category=s.text("profile.category");
     o.reversal=contains(category,"positive") || contains(category,"reversal");
-    // ponytail: read per apply, no cache; cache by path when video export profiles it.
-    const Lut lut=stock?stockTable(cube):Lut{};
+    lut=stock?stockTable(cube):Lut{};
     o.intensity=stock?float(s.number("Mix")/100):0.f;
     o.amount=s.number("Physical")?float(s.number("Grain")/32):0.f;
     o.chroma=float(s.number("Chroma")/100);
@@ -264,9 +268,57 @@ Image FilmStage::apply(Image in,const Settings& s,const FrameInfo& f) const {
     o.crisp=float(s.number("Crispness")/100);
     o.diffusion=float(s.number("Dye diffusion")/100);
     o.span=float(f.span);
+    return true;
+}
+int longSide(const FrameInfo& f,int w,int h){return max(f.fullWidth?f.fullWidth:w,f.fullHeight?f.fullHeight:h);}
+}  // namespace
+
+Image FilmStage::apply(Image in,const Settings& s,const FrameInfo& f) const {
+    Options o;
+    Lut lut;
+    if(!options(s,f,tile,o,lut))return in;
+    if(backend==Backend::Vulkan){
+#ifdef WITH_VULKAN
+        GpuFrame g(in);
+        gpu(g,s,f);
+        g.finish();
+        return in;
+#else
+        throw runtime_error("Vulkan disabled in this build");
+#endif
+    }
+    o.backend=1;
     Image out(in.width,in.height);
-    const int longSide=max(f.fullWidth?f.fullWidth:in.width,f.fullHeight?f.fullHeight:in.height);
-    render(in.data.data(),out.data.data(),in.width,in.height,lut.rgb.data(),lut.edge,o,longSide,f.x,f.y);
+    render(in.data.data(),out.data.data(),in.width,in.height,lut.rgb.data(),lut.edge,o,longSide(f,in.width,in.height),f.x,f.y);
     out.luma=std::move(in.luma);
     return out;
+}
+
+bool FilmStage::gpu(GpuFrame& g,const Settings& s,const FrameInfo& f) const {
+#ifdef WITH_VULKAN
+    if(backend!=Backend::Vulkan)return false;
+    Options o;
+    Lut lut;
+    if(!options(s,f,tile,o,lut))return true;
+    o.backend=2;
+    const int w=g.width(),h=g.height();
+    validate(o,w,h,lut.edge,lut.rgb.data());
+    Plan plan(o,longSide(f,w,h),lut.rgb.data(),lut.edge);
+    // ponytail: up to 4 MP the frame is one tile (one dispatch per pass, ~60 MB scratch per MP);
+    // larger frames keep the CPU's tiles. Same output either way: borders cover every kernel.
+    const int t=size_t(w)*h<=(size_t(1)<<22)?max(w,h):o.tile;
+    vector<GpuFrame::Tile> list;
+    int most=0;
+    tiles(w,h,t,plan.border,[&](int x,int y,int tw,int th,int x0,int y0,int W,int H){
+        most=max(most,W*H*3);
+        list.push_back({{},x0,y0,W,H,x,y,tw,th});
+    });
+    const int off=most*planes(plan);
+    for(auto& k:list)k.passes=place(plan,k.W,k.H,f.x+k.x0,f.y+k.y0,off);
+    g.film(std::move(plan.tables),off,std::move(list));
+    return true;
+#else
+    (void)g;(void)s;(void)f;
+    return false;
+#endif
 }

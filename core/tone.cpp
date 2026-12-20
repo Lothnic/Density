@@ -6,6 +6,10 @@
 #include <numbers>
 #include <string>
 #include <vector>
+#include "gpu.h"
+#ifdef WITH_VULKAN
+#include "tone_comp.h"
+#endif
 
 namespace {
 float clip01(float v) { return std::clamp(v, 0.f, 1.f); }
@@ -112,38 +116,27 @@ constexpr const char* bands[] = {"Red", "Orange", "Yellow", "Green", "Aqua", "Bl
 constexpr int centers[] = {0, 30, 60, 120, 180, 240, 270, 315, 360};
 constexpr const char* axes[] = {"Hue", "Saturation", "Lightness"};
 constexpr float limits[] = {60, 100, 100};
-}  // namespace
 
-double exposureEv(const Settings& s, const FrameInfo& f) {
-    double flicker = s.number("Film fps") ? smooth(uint32_t(s.integer("Seed")), 7101, f.frame, 3) : normal(f.seed + uint32_t(f.frame));
-    return s.number("Exposure") / 10 + flicker * s.number("Flicker") * .0012;
-}
-
-void curves(Image& x, const Settings& s) {
-    double v[4][3];
-    bool moved[4];
-    for (int c = 0; c < 4; ++c) {
-        moved[c] = false;
+// curves.apply's table for channel c (0..2): master, channel, or master then channel. Empty: unchanged.
+std::vector<float> curveTable(const Settings& s, int c) {
+    double v[2][3];
+    bool moved[2] = {false, false};
+    for (int k = 0; k < 2; ++k)
         for (int i = 0; i < 3; ++i) {
-            v[c][i] = s.number(std::string("Curve ") + channels[c] + " " + std::to_string(anchors[i]));
-            moved[c] |= v[c][i] != 0;
+            v[k][i] = s.number(std::string("Curve ") + channels[k ? c + 1 : 0] + " " + std::to_string(anchors[i]));
+            moved[k] |= v[k][i] != 0;
         }
+    if (!moved[0] && !moved[1]) return {};
+    std::vector<float> lut = table(v[moved[0] ? 0 : 1]);
+    if (moved[0] && moved[1]) {
+        std::vector<float> single = table(v[1]);
+        for (float& t : lut) t = lookup(t, single);
     }
-    for (int c = 0; c < 3; ++c) {
-        if (!moved[0] && !moved[c + 1]) continue;
-        std::vector<float> lut = table(v[moved[0] ? 0 : c + 1]);
-        if (moved[0] && moved[c + 1]) {
-            std::vector<float> single = table(v[c + 1]);
-            for (float& t : lut) t = lookup(t, single);
-        }
-        const int64_t n = int64_t(x.data.size());
-#pragma omp parallel for
-        for (int64_t i = c; i < n; i += 3)
-            if (x.data[i] > 0 && x.data[i] < 1) x.data[i] = lookup(x.data[i], lut);
-    }
+    return lut;
 }
 
-void hsl(Image& x, const Settings& s) {
+// hsl.apply's hue wheel: (shift, saturation, lift) every 0.1 degree, 3601 entries. Empty: unchanged.
+std::vector<float> hslWheel(const Settings& s) {
     float anchor[9][3];
     bool any = false;
     for (int b = 0; b < 8; ++b)
@@ -152,7 +145,7 @@ void hsl(Image& x, const Settings& s) {
             any |= v != 0;
             anchor[b][a] = v / limits[a];
         }
-    if (!any) return;
+    if (!any) return {};
     std::copy(anchor[0], anchor[0] + 3, anchor[8]);
     std::vector<float> wheel(3601 * 3);
     for (int i = 0; i < 8; ++i) {
@@ -163,6 +156,29 @@ void hsl(Image& x, const Settings& s) {
         }
     }
     std::copy(wheel.begin(), wheel.begin() + 3, wheel.end() - 3);
+    return wheel;
+}
+}  // namespace
+
+double exposureEv(const Settings& s, const FrameInfo& f) {
+    double flicker = s.number("Film fps") ? smooth(uint32_t(s.integer("Seed")), 7101, f.frame, 3) : normal(f.seed + uint32_t(f.frame));
+    return s.number("Exposure") / 10 + flicker * s.number("Flicker") * .0012;
+}
+
+void curves(Image& x, const Settings& s) {
+    for (int c = 0; c < 3; ++c) {
+        const std::vector<float> lut = curveTable(s, c);
+        if (lut.empty()) continue;
+        const int64_t n = int64_t(x.data.size());
+#pragma omp parallel for
+        for (int64_t i = c; i < n; i += 3)
+            if (x.data[i] > 0 && x.data[i] < 1) x.data[i] = lookup(x.data[i], lut);
+    }
+}
+
+void hsl(Image& x, const Settings& s) {
+    const std::vector<float> wheel = hslWheel(s);
+    if (wheel.empty()) return;
     const int64_t n = int64_t(x.data.size());
 #pragma omp parallel for
     for (int64_t p = 0; p < n; p += 3) {
@@ -264,4 +280,64 @@ Image SaturationStage::apply(Image in, const Settings& s, const FrameInfo&) cons
         for (int c = 0; c < 3; ++c) x.data[i + c] = grey + (x.data[i + c] - grey) * gain;
     }
     return x;
+}
+
+namespace {
+// tone.comp push constants.
+struct TonePush {
+    int mode, w, h, fw, fh, x0, y0, flags;
+    float gain, warmR, warmB, shadows, highlights, midtones, whites, blacks;
+    float tintRB, tintG, vibrance, push, flash, analogize, contrast, fade, saturation;
+};
+void tonePass(GpuFrame& g, TonePush q, int mode, std::vector<float> tables = {}, bool swap = false, bool luma = false) {
+#ifdef WITH_VULKAN
+    q.mode = mode, q.w = g.width(), q.h = g.height();
+    g.pass(tone_comp, sizeof tone_comp, q, uint32_t(q.w + 15) / 16, uint32_t(q.h + 15) / 16, std::move(tables), swap, luma);
+#endif
+}
+}  // namespace
+
+bool ToneStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const {
+    TonePush q{};
+    q.fw = f.fullWidth ? f.fullWidth : g.width(), q.fh = f.fullHeight ? f.fullHeight : g.height(), q.x0 = f.x, q.y0 = f.y;
+    const double ev = exposureEv(s, f);
+    if (ev && s.integer("Renderer") != 1) q.flags |= 1, q.gain = float(std::exp2(ev));
+    const float warmth = float(s.number("Warmth")), tint = float(s.number("Tint"));
+    q.warmR = 1 + warmth * .002f, q.warmB = 1 - warmth * .002f;
+    q.shadows = float(s.number("Shadows")), q.highlights = float(s.number("Highlights"));
+    q.midtones = float(s.number("Midtones")), q.whites = float(s.number("Whites")), q.blacks = float(s.number("Blacks"));
+    if (q.midtones || q.whites || q.blacks) q.flags |= 2;
+    if (tint) q.flags |= 4, q.tintRB = 1 + tint * .001f, q.tintG = 1 - tint * .0016f;
+    if ((q.vibrance = float(s.number("Vibrance")))) q.flags |= 8;
+    if ((q.push = float(s.number("Push")))) q.flags |= 16;
+    if ((q.flash = float(s.number("Flash")))) q.flags |= 32;
+    q.analogize = float(s.number("Analogize"));
+    q.contrast = 1 + float(s.number("Contrast")) * .007f, q.fade = float(s.number("Fade"));
+    if (q.contrast != 1 || q.fade) q.flags |= 64;
+    // Tables: analogize kernel (as gaussian(x, .95)), curve tables, HSL wheel; layout in tone.comp.
+    std::vector<float> t(16);
+    double sum = 0;
+    for (int i = -4; i <= 4; ++i) sum += std::exp(-.5 * i * i / (.95 * .95));
+    for (int i = -4; i <= 4; ++i) t[i + 4] = float(std::exp(-.5 * i * i / (.95 * .95)) / sum);
+    t.resize(16 + 3 * (steps + 1));
+    for (int c = 0; c < 3; ++c)
+        if (const std::vector<float> lut = curveTable(s, c); !lut.empty()) {
+            q.flags |= 256 << c;
+            std::copy(lut.begin(), lut.end(), t.begin() + 16 + c * (steps + 1));
+        }
+    if (const std::vector<float> wheel = hslWheel(s); !wheel.empty()) {
+        q.flags |= 128;
+        t.insert(t.end(), wheel.begin(), wheel.end());
+    }
+    tonePass(g, q, 0, {}, false, true);
+    if (q.analogize) tonePass(g, q, 1, {t.begin(), t.begin() + 9});
+    if (q.analogize || q.flags & (64 | 128 | 256 | 512 | 1024)) tonePass(g, q, 2, std::move(t));
+    return true;
+}
+
+bool SaturationStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo&) const {
+    TonePush q{};
+    q.saturation = 1 + float(s.number("Saturation")) / 100;
+    if (q.saturation != 1) tonePass(g, q, 3);
+    return true;
 }

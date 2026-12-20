@@ -1,0 +1,66 @@
+#pragma once
+// Device-resident frame for Graph::run on Vulkan (docs/gpu.md). Stages queue work with Stage::gpu;
+// finish() uploads the host image once, records the queue into one command buffer, submits once and
+// downloads once. Buffers, pipelines and the command buffer are kept between frames (core/vulkan.cpp).
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <vector>
+#include "film.h"
+#include "image.h"
+
+class GpuFrame {
+public:
+    // Throws when Vulkan is unavailable. `host` is read at finish() and overwritten with the result.
+    explicit GpuFrame(Image& host);
+    int width() const { return host.width; }
+    int height() const { return host.height; }
+    bool empty() const { return ops.empty(); }
+    // Runs the queue: host.data holds the result, host.luma too when a pass wrote it. Empty queue: no-op.
+    void finish();
+
+    // One compute dispatch over the frame. Bindings (set 0): 0 the frame's RGB (w*h*3 floats, in place),
+    // 1 the other RGB buffer, 2 luma (w*h; uploaded from host.luma when it is set), 3 `tables`.
+    // `swap`: the pass wrote binding 1, which becomes the frame. `luma`: the pass wrote binding 2.
+    struct Pass {
+        const uint32_t* code;  // SPIR-V from a generated <name>_comp.h; the pipeline is cached by this pointer
+        size_t bytes;
+        std::vector<uint8_t> push;  // push constants, at most 128 bytes
+        uint32_t groups[3] = {1, 1, 1};
+        std::vector<float> tables;
+        bool swap = false, luma = false;
+    };
+    void pass(Pass p);
+    template <class P>
+    void pass(const uint32_t* code, size_t bytes, const P& push, uint32_t gx, uint32_t gy, std::vector<float> tables = {},
+              bool swap = false, bool luma = false) {
+        static_assert(sizeof(P) <= 128);
+        const auto* b = reinterpret_cast<const uint8_t*>(&push);
+        pass(Pass{code, bytes, {b, b + sizeof(P)}, {gx, gy, 1}, std::move(tables), swap, luma});
+    }
+
+    // Film stage (core/film.cpp): `tables` go to scratch offset `off` (floats); each tile copies its
+    // W x H window at (x0, y0) into the scratch, runs film.comp's passes, and writes its tw x th
+    // interior at (x, y) to the other RGB buffer, which becomes the frame.
+    struct Tile {
+        std::vector<Params> passes;
+        int x0, y0, W, H, x, y, tw, th;
+    };
+    void film(std::vector<float> tables, int off, std::vector<Tile> tiles);
+
+private:
+    struct Op {
+        Pass pass;
+        std::vector<Tile> tiles;  // non-empty: a film op, pass.tables at scratch offset `off`
+        int off = 0;
+    };
+    Image& host;
+    std::vector<Op> ops;
+};
+
+#ifndef WITH_VULKAN
+inline GpuFrame::GpuFrame(Image& host) : host(host) { throw std::runtime_error("Vulkan disabled in this build"); }
+inline void GpuFrame::finish() {}
+inline void GpuFrame::pass(Pass) {}
+inline void GpuFrame::film(std::vector<float>, int, std::vector<Tile>) {}
+#endif

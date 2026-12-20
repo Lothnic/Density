@@ -11,9 +11,11 @@
 #include <cstdlib>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 #include "export.h"
+#include "gpu.h"
 #include "lut.h"
 #include "media.h"
 #include "microscope.h"
@@ -103,10 +105,11 @@ void preview() {
 // Where a frame's time goes: each graph stage on its own (profiling aid). 1080p, and a 720 px
 // playback proxy of a 4K source (span 3840).
 void stages() {
-    std::printf("Stage times (Vulkan, frame 1; stock only, then stock + grain + halation)\n");
+    std::printf("Stage times (frame 1; stock only, then stock + grain + halation)\n");
     const Image full = decodeStill(input("frame1080.png", "-f lavfi -i testsrc2=s=1920x1080 -frames:v 1"));
-    const Graph g(Backend::Vulkan);
+    for (Backend b : {Backend::Vulkan, Backend::Cpu})
     for (int span : {0, 3840}) {
+        const Graph g(b);
         const Image src = span ? proxy(full, 720, 720) : full;
         for (const Settings& s : {stockOnly().effective(), grainHalation().effective()}) {
             FrameInfo f;
@@ -114,13 +117,18 @@ void stages() {
             f.span = span;
             g.run(src, s, f);
             Image x = src;
-            std::printf(" %dx%d span %d\n", src.width, src.height, span);
+            std::printf(" %s %dx%d span %d\n", b == Backend::Cpu ? "CPU" : "Vulkan", src.width, src.height, span);
             for (const auto& st : g.stages()) {
-                Image in = x;
+                Image in = x, y;
                 const auto a = Clock::now();
-                Image y = st->apply(std::move(in), s, f);
+                // Vulkan: a stage with a GPU path runs alone on a resident frame (upload + run + download).
+                std::optional<GpuFrame> gf;
+                if (b == Backend::Vulkan) gf.emplace(in);
+                const bool onGpu = gf && st->gpu(*gf, s, f);
+                if (onGpu) gf->finish(), y = std::move(in);
+                else y = st->apply(std::move(in), s, f);
                 const double t = ms(a);
-                if (t > .5) std::printf("  %-12s %8.1f ms\n", st->name().c_str(), t);
+                if (t > .5) std::printf("  %-12s %8.1f ms%s\n", st->name().c_str(), t, onGpu ? "  (GPU, with transfers)" : "");
                 x = std::move(y);
             }
             const auto a = Clock::now();

@@ -352,6 +352,9 @@ Image render(const Image& x, const RenderOptions& o) {
 
 }  // namespace gold
 
+// ponytail: no GPU path yet; outside Renderer 1 the device-resident frame is left alone.
+bool GoldStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const { return s.integer("Renderer") != 1; }
+
 Image GoldStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     if (s.integer("Renderer") != 1) return in;
     gold::RenderOptions o;

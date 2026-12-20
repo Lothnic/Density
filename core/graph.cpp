@@ -1,7 +1,9 @@
 #include "graph.h"
 #include <algorithm>
 #include <iterator>
+#include <optional>
 #include "colour.h"
+#include "gpu.h"
 #include "tone.h"
 #include "optics.h"
 #include "grain.h"
@@ -11,7 +13,7 @@
 
 // One ordered list mirroring 1.0 engine.render. Lines marked "todo" are not ported yet:
 // a lane replaces its line with list.push_back(...) in place, keeping the order.
-Graph::Graph(Backend backend) {
+Graph::Graph(Backend backend) : backend(backend) {
     // filmlab.effective and the identity for a default grade: run() below
     // rawdev.apply: run() below, from Image::redevelop
     // colour.to_working. 1.0 calls it inside tube.Target.read too, so it sits ahead of the tube.
@@ -41,9 +43,19 @@ Image Graph::run(const Image& in, const Settings& grade, const FrameInfo& f) con
     static const char* const raw[] = {"RAW exposure", "RAW temp", "RAW tint"};  // rawdev.KEYS
     if (in.redevelop && std::any_of(std::begin(raw), std::end(raw), [&](const char* k) { return s.number(k) != 0; }))
         x = in.redevelop(in.width, in.height, s);
+    // Vulkan (docs/gpu.md): consecutive GPU stages queue on one device-resident frame; the frame is
+    // downloaded before the next CPU stage and at the end. No device: every stage runs apply().
+    std::optional<GpuFrame> gpu;
+    if (backend == Backend::Vulkan) try {
+        gpu.emplace(x);
+    } catch (const std::exception&) {
+    }
     for (const auto& stage : list) {
+        if (gpu && stage->gpu(*gpu, s, f)) continue;
+        if (gpu) gpu->finish();
         x = stage->apply(std::move(x), s, f);
         if (stage->name() == "tube" && s.integer("Renderer") == 2) break;  // 1.0 returns the tube read
     }
+    if (gpu) gpu->finish();
     return x;
 }

@@ -30,21 +30,25 @@ class DustStage : public Stage {
 public:
     std::string name() const override { return "dust"; }
     Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
+    bool gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const override;  // idle grades only (docs/gpu.md)
 };
 class ScratchStage : public Stage {
 public:
     std::string name() const override { return "scratches"; }
     Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
+    bool gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const override;  // idle grades only (docs/gpu.md)
 };
 class WeaveStage : public Stage {
 public:
     std::string name() const override { return "weave"; }
     Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
+    bool gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const override;  // idle grades only (docs/gpu.md)
 };
 class FrameStage : public Stage {  // frames.apply
 public:
     std::string name() const override { return "frames"; }
     Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
+    bool gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const override;  // idle grades only (docs/gpu.md)
 };
 
 // lab.damage: ageing texture, mottle and edge fog (Years > 0). Float in, float out.
@@ -52,6 +56,7 @@ class DamageStage : public Stage {
 public:
     std::string name() const override { return "damage"; }
     Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
+    bool gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const override;  // idle grades only (docs/gpu.md)
 };
 
 // tube.Target: three photoconductive targets with charge carried between reads.
@@ -67,4 +72,5 @@ class TubeStage : public Stage {
 public:
     std::string name() const override { return "tube"; }
     Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
+    bool gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const override;  // idle grades only (docs/gpu.md)
 };

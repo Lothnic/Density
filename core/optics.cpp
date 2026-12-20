@@ -204,11 +204,21 @@ void bloom(Image& x, const Settings& s, const vector<float>& y) {
 
 }  // namespace
 
+namespace {
+bool idle(const Settings& s) {
+    return !s.number("Vintage Lens") && !s.number("Filter") && !s.number("Leak") && !s.number("Burn") &&
+           !(s.number("Bloom") || (s.number("Renderer") == 1 && s.number("Halation"))) && !s.number("Vignette") &&
+           !s.number("Acutance");
+}
+}  // namespace
+
+// ponytail: no GPU path yet; an idle grade leaves the device-resident frame alone.
+bool OpticsStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const { return idle(s); }
+
 Image OpticsStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     const double lens = s.number("Vintage Lens"), vignette = s.number("Vignette"), acutance = s.number("Acutance");
     const bool glows = s.number("Bloom") || (s.number("Renderer") == 1 && s.number("Halation"));
-    if (!lens && !s.number("Filter") && !s.number("Leak") && !s.number("Burn") && !glows && !vignette && !acutance)
-        return in;
+    if (idle(s)) return in;
     vector<float> y;  // 1.0 `y` for the glows, from the input
     if (glows) {
         y = in.luma;

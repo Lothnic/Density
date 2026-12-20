@@ -147,6 +147,11 @@ Image convertColour(const Image& in, const std::string& src, const std::string& 
     return out;
 }
 
+// ponytail: no GPU path yet; sRGB input leaves the device-resident frame alone.
+bool InputSpaceStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const {
+    return pick(colourInputs(), s, "Input space") == "sRGB";
+}
+
 Image InputSpaceStage::apply(Image in, const Settings& s, const FrameInfo&) const {
     const std::string& src = pick(colourInputs(), s, "Input space");
     if (src == "sRGB") return in;

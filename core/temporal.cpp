@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include "frames.h"
+#include "gpu.h"
 
 namespace {
 uint64_t mix(uint64_t z) {  // splitmix64 finaliser
@@ -58,6 +59,13 @@ Plane weaveImage(const Plane& in, const Settings& s, int frame, double a, double
 }
 
 }  // namespace temporal
+
+// ponytail: no GPU paths yet; idle grades leave the device-resident frame alone.
+bool DustStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const { return !int(s.number("Dust") * .7); }
+bool ScratchStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const { return !s.number("Scratches"); }
+bool WeaveStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo&) const {
+    return !(s.number("Weave") || s.number("Jitter") || s.number("Breathing")) || std::min(g.width(), g.height()) <= 4;
+}
 
 Image DustStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     int n = int(s.number("Dust") * .7);
