@@ -1,7 +1,9 @@
 #include "app.h"
 #include <algorithm>
 #include <cmath>
+#include <QQmlContext>
 #include "lut.h"
+#include "motion.h"
 
 Image fromQImage(const QImage& q) {
     const QImage rgb = q.convertToFormat(QImage::Format_RGB888);
@@ -52,4 +54,9 @@ QImage GraphImageProvider::requestImage(const QString& id, QSize* size, const QS
     return out;
 }
 
-void setupEngine(QQmlEngine& engine) { engine.addImageProvider("graph", new GraphImageProvider); }
+void setupEngine(QQmlEngine& engine) {
+    engine.addImageProvider("graph", new GraphImageProvider);
+    auto* transport = new Transport(&engine);
+    engine.rootContext()->setContextProperty("transport", transport);
+    engine.addImageProvider("motion", new MotionImageProvider(transport));
+}

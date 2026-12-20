@@ -15,6 +15,7 @@ ApplicationWindow {
 
     readonly property var workspaces: ["Library", "Develop", "Film Lab", "Motion", "Microscope", "Deliver"]
     property string projectName: "Untitled"
+    readonly property var transportBackend: transport  // Motion: context property from setupEngine
 
     component Placeholder: Rectangle {
         property string label
@@ -106,10 +107,11 @@ ApplicationWindow {
                         anchors.margins: 8
                         asynchronous: true
                         fillMode: Image.PreserveAspectFit
-                        source: "image://graph/chart"
+                        source: tabs.currentIndex === 3 && transport.loaded ? transport.frameUrl : "image://graph/chart"
                     }
                 }
-                Placeholder { label: "Filmstrip · Timeline"; Layout.fillWidth: true; Layout.preferredHeight: 96 }
+                Placeholder { label: "Filmstrip · Timeline"; Layout.fillWidth: true; Layout.preferredHeight: 96; visible: tabs.currentIndex !== 3 }
+                Transport { objectName: "transport"; transport: window.transportBackend; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight; visible: tabs.currentIndex === 3; focus: visible }
             }
             Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
             StackLayout {
