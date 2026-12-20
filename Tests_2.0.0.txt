@@ -1,0 +1,84 @@
+Lumen Desk 2.0.0 — clean Release build (Qt 6.12.1, GCC), QT_QPA_PLATFORM=offscreen ctest -j6, 2026-12-20, b42e9e0
+Test project /home/lothnic/Documents/Codex/2026-12-18/new-chat/_worktrees/next/build/rel
+      Start  1: media
+      Start  2: cli
+      Start  3: batch
+      Start  4: core
+      Start  5: defaults
+      Start  6: native
+ 1/39 Test  #2: cli ..............................   Passed    0.20 sec
+      Start  7: luts
+ 2/39 Test  #4: core .............................   Passed    0.23 sec
+      Start  8: tone
+ 3/39 Test  #8: tone .............................   Passed    0.91 sec
+      Start  9: colour
+ 4/39 Test  #9: colour ...........................   Passed    0.16 sec
+      Start 10: optics
+ 5/39 Test  #7: luts .............................   Passed    1.12 sec
+      Start 11: grain
+ 6/39 Test  #5: defaults .........................   Passed    1.38 sec
+      Start 12: frames
+ 7/39 Test  #6: native ...........................   Passed    1.60 sec
+      Start 13: graph
+ 8/39 Test #11: grain ............................   Passed    0.51 sec
+      Start 14: gold
+ 9/39 Test #12: frames ...........................   Passed    0.64 sec
+      Start 15: crystal
+10/39 Test #14: gold .............................   Passed    0.47 sec
+      Start 16: crystal_vk
+11/39 Test #13: graph ............................   Passed    0.97 sec
+      Start 17: crystal_consistency
+12/39 Test #10: optics ...........................   Passed    1.59 sec
+      Start 18: print
+13/39 Test #18: print ............................   Passed    0.35 sec
+      Start 19: crystal_c
+14/39 Test  #1: media ............................   Passed    3.75 sec
+      Start 20: api
+15/39 Test #20: api ..............................   Passed    0.00 sec
+      Start 21: cli_version
+16/39 Test #21: cli_version ......................   Passed    0.15 sec
+      Start 22: install
+17/39 Test #19: crystal_c ........................   Passed    0.74 sec
+      Start 23: project
+18/39 Test #23: project ..........................   Passed    0.19 sec
+      Start 24: formats
+19/39 Test #24: formats ..........................   Passed    0.21 sec
+      Start 25: recipes
+20/39 Test #25: recipes ..........................   Passed    0.16 sec
+      Start 26: library
+21/39 Test #26: library ..........................   Passed    0.40 sec
+      Start 27: export
+22/39 Test #22: install ..........................   Passed    1.25 sec
+      Start 28: scheduler
+23/39 Test #17: crystal_consistency ..............   Passed    5.13 sec
+      Start 29: microscope
+24/39 Test  #3: batch ............................   Passed    9.86 sec
+      Start 30: app_version
+25/39 Test #30: app_version ......................   Passed    0.24 sec
+      Start 31: app
+26/39 Test #31: app ..............................   Passed    2.03 sec
+      Start 32: shell
+27/39 Test #27: export ...........................   Passed    8.03 sec
+      Start 33: panels
+28/39 Test #16: crystal_vk .......................   Passed   10.96 sec
+      Start 34: viewer
+29/39 Test #29: microscope .......................   Passed    5.62 sec
+      Start 35: motion
+30/39 Test #34: viewer ...........................   Passed    0.83 sec
+      Start 36: ui_library
+31/39 Test #36: ui_library .......................   Passed    0.38 sec
+      Start 37: ui_recipes
+32/39 Test #37: ui_recipes .......................   Passed    2.21 sec
+      Start 38: ui_deliver
+33/39 Test #38: ui_deliver .......................   Passed    2.30 sec
+      Start 39: microscope_ui
+34/39 Test #35: motion ...........................   Passed    7.05 sec
+35/39 Test #33: panels ...........................   Passed   12.07 sec
+36/39 Test #28: scheduler ........................   Passed   20.45 sec
+37/39 Test #39: microscope_ui ....................   Passed    7.35 sec
+38/39 Test #32: shell ............................   Passed   16.24 sec
+39/39 Test #15: crystal ..........................   Passed   41.87 sec
+
+100% tests passed, 0 tests failed out of 39
+
+Total Test time (real) =  43.89 sec

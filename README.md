@@ -1,4 +1,51 @@
-# Lumen Desk 1.0.0
+# Lumen Desk 2.0.0
+
+Lumen Desk 2.0 is a desktop photo and single-clip video editor for film emulation. It is a C++20 rewrite of 1.0 with a Qt 6 QML interface. Every 1.0 render stage is ported and checked against the 1.0 Python output (see docs/2.0.md, Status). It also adds a crystal-level grain engine (docs/crystal.md) and a Microscope workspace that shows it. The crystal engine is Experimental: until it is calibrated against real film scans, its only external target is datasheet RMS granularity.
+
+## Run
+
+Download LumenDesk-2.0.0-x86_64.AppImage, make it executable and run it. `LumenDesk-2.0.0-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
+
+Workspaces: Library (Ctrl+L), Develop, Film Lab, Motion, Microscope and Deliver (Ctrl+E). Projects are 1.0's v5 `.lumen` files, and recipes and user stocks use the 1.0 formats.
+
+## Build from source
+
+Needs CMake, Ninja, a C++20 compiler (built with GCC 15), Qt 6.12 with Quick, QuickControls2, Quick3D, ShaderTools and Multimedia, plus OpenImageIO, OpenColorIO, LibRaw, LittleCMS, FFmpeg and Vulkan headers with glslangValidator. If nlohmann-json and SQLite are not installed, CMake fetches them.
+
+    cmake -S . -B build/rel -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$HOME/Qt/6.12.1/gcc_64
+    cmake --build build/rel
+    (cd build/rel && QT_QPA_PLATFORM=offscreen ctest -j6)
+    build/rel/app/lumendesk
+    sh scripts/package_linux.sh     # AppImage + smoke test
+
+Tests_2.0.0.txt records the release run.
+
+## GPU
+
+Vulkan runs the film stage (halation, physical grain, stock table) and the crystal engine. A discrete GPU is chosen first, then an integrated one, and the CPU when no hardware device is found. Export takes `LUMEN_BACKEND=auto|cpu|vulkan`. All other stages run in C++ on the CPU, multi-threaded. Moving them to Vulkan compute is the next piece of work.
+
+Measured on an RTX 4060 Laptop GPU with a Ryzen 7 7840HS (docs/performance.md, `bench` target):
+
+| Measurement | Target | 2.0.0 |
+|---|---|---|
+| 1080p preview, Film Lab default | 30–60 fps | 25 ms, 40 fps |
+| 1080p preview, grain + halation | 30–60 fps | 63 ms, 16 fps (misses the target) |
+| 4K clip, 1280 px proxy playback | 24–30 fps | 30 fps |
+| Slider change to updated preview | < 100 ms | about 40 ms |
+| 24 MP still export, JPEG | — | 2.5 s |
+
+Only this GPU has been tested. The Windows build files (CMakePresets.json, vcpkg.json, scripts/package_windows.ps1) have never been run, and macOS has notes only (docs/2.0.md, Packaging).
+
+## Known gaps
+
+- Gold 200 does not yet refuse a non-Harvest stock, as 1.0 does.
+- The scheduler's cached preview path (`Renderer::submit`) is slower than a direct render for early settings, so the viewer does not use it yet.
+- H.264 export from a rotated source is not byte-identical to 1.0, though the YUV input, encoder options and headers match. The cause is unknown.
+- Review stopped after the planned three rounds (29, 19 and 17 findings). Every round-3 finding is fixed except the H.264 item above, but no round came back clean.
+
+The Python files in this tree are 1.0, kept as the reference renderer for the parity tests (tools/ref_*.py).
+
+# Lumen Desk 1.0 (Python reference)
 
 Desktop photo and single-clip video editor. The archive includes a Linux x86-64 native renderer, its C++20 and Vulkan sources, a physically modelled Gold 200 profile (shown as Harvest 200) and a numerical SDR test chart. Import your own .cube or Hald tables as additional film profiles.
 
