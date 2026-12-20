@@ -22,5 +22,6 @@ QImage toQImage(const Image& x);
 // 1.0 main.Desk.demo grade with the stock resolved against the registry.
 Settings demoGrade();
 
-// Adds the providers to an engine before Main.qml loads.
-void setupEngine(QQmlEngine& engine);
+class Desk;
+// Adds the providers and the Desk controller ("desk", owned by the engine) before Main.qml loads.
+Desk* setupEngine(QQmlEngine& engine);
