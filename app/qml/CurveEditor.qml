@@ -10,7 +10,7 @@ ColumnLayout {
     property int channel: 0
     property int point: 1
     property bool recorded: false  // one undo step per drag
-    readonly property var colours: ["#ffd096", "#ff8980", "#81d9aa", "#87baff"]
+    readonly property var colours: [Theme.luma].concat(Theme.channels)
     readonly property var levels: [64, 128, 192]  // curves.ANCHORS
 
     objectName: "curves"
@@ -59,9 +59,9 @@ ColumnLayout {
             onPaint: {
                 const g = getContext("2d")
                 g.reset()
-                g.fillStyle = "#101418"
+                g.fillStyle = Theme.canvas
                 g.fillRect(10, 10, width - 20, height - 20)
-                g.strokeStyle = "#30373c"
+                g.strokeStyle = Theme.border
                 g.lineWidth = 1
                 for (const a of editor.levels) {
                     let p = pad.at(a, 0), q = pad.at(a, 255)
@@ -80,7 +80,7 @@ ColumnLayout {
                 g.stroke()
                 for (let i = 0; i < 3; ++i) {
                     const c = pad.at(editor.levels[i], grade.curveLevel(editor.channel, i))
-                    g.fillStyle = i === editor.point ? editor.colours[editor.channel] : "#16191c"
+                    g.fillStyle = i === editor.point ? editor.colours[editor.channel] : Theme.panel
                     g.beginPath(); g.arc(c.x, c.y, 5, 0, 2 * Math.PI); g.fill(); g.stroke()
                 }
             }

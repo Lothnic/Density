@@ -22,8 +22,8 @@ ApplicationWindow {
     visible: true
     title: "Lumen Desk"
     color: Theme.window
-    // Charcoal palette for every control and popup (Basic's light defaults otherwise).
-    palette.window: Theme.panel
+    // Graphite palette for every Basic control and popup (Basic's light defaults otherwise).
+    palette.window: Theme.raised
     palette.windowText: Theme.text
     palette.base: Theme.raised
     palette.alternateBase: Theme.panel
@@ -32,17 +32,19 @@ ApplicationWindow {
     palette.buttonText: Theme.text
     palette.highlight: Theme.accent
     palette.highlightedText: Theme.accentText
-    palette.mid: Theme.border
-    palette.dark: Theme.border
-    palette.midlight: Theme.groove
-    palette.light: Theme.raised
-    palette.placeholderText: Theme.muted
-    palette.toolTipBase: Theme.raised
+    palette.mid: Theme.hover
+    palette.dark: Theme.line
+    palette.midlight: Theme.line
+    palette.light: Theme.hover
+    palette.shadow: Theme.canvas
+    palette.placeholderText: Theme.faint
+    palette.toolTipBase: Theme.hover
     palette.toolTipText: Theme.text
+    font.pixelSize: 13
 
     readonly property var workspaces: ["Library", "Develop", "Film Lab", "Motion", "Microscope", "Deliver"]
     property bool collapsed: false   // Tab hides both sidebars (shell.toggle)
-    property bool histogram: true    // status area toggle, read by the scopes
+    property bool histogram: false   // the histogram at the top of the right panel, folded by default
     readonly property string rawFilter: "Camera RAW (*.dng *.cr2 *.cr3 *.nef *.arw *.raf *.orf *.rw2)"
 
     function chooseMedia() { openDialog.open() }
@@ -60,23 +62,28 @@ ApplicationWindow {
     component ShellButton: Button {
         id: control
         focusPolicy: Qt.NoFocus
+        property string tip
+        font.pixelSize: 13
+        ToolTip.visible: hovered && tip !== ""
+        ToolTip.delay: 500
+        ToolTip.text: tip
         contentItem: Label {
             text: control.text
-            color: control.enabled ? Theme.text : Theme.muted
+            font: control.font
+            color: !control.enabled ? Theme.faint : control.checked ? Theme.accent : control.hovered ? Theme.text : Theme.muted
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
         background: Rectangle {
-            implicitWidth: 72
+            implicitWidth: 36
             implicitHeight: 32
-            radius: 5
-            color: control.checked || control.hovered ? Theme.border : Theme.raised
-            border.color: control.checked ? Theme.accent : Theme.border
+            radius: Theme.radius
+            color: control.down ? Theme.hover : control.checked ? Theme.accentSoft : control.hovered ? Theme.raised : "transparent"
         }
     }
 
     // Status texts keep their width; the status message takes what is left and elides.
-    component StatusLabel: Label { color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12; Layout.minimumWidth: implicitWidth }
+    component StatusLabel: Label { color: Theme.faint; font.pixelSize: 12; Layout.minimumWidth: implicitWidth }
 
     component Prompt: Dialog {
         property alias text: message.text
@@ -185,39 +192,50 @@ ApplicationWindow {
     }
 
     header: Rectangle {
-        height: 48
+        height: 52
         color: Theme.window
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
         RowLayout {
             id: topBar
             anchors.fill: parent
             anchors.leftMargin: 16
-            anchors.rightMargin: 16
-            spacing: 12
-            Label { text: "LUMEN  DESK"; color: Theme.accent; font.bold: true; font.pixelSize: 17 }
+            anchors.rightMargin: 12
+            spacing: 6
+            Label { text: "Lumen Desk"; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.rightMargin: 14 }
             TabBar {
                 id: tabs
                 objectName: "workspaces"
                 currentIndex: desk.workspace
                 onCurrentIndexChanged: desk.workspace = currentIndex
                 background: null
+                spacing: 2
                 Repeater {
                     model: window.workspaces
                     TabButton {
+                        id: tab
                         required property string modelData
                         text: modelData
                         width: implicitWidth
+                        implicitHeight: 52
+                        leftPadding: 10
+                        rightPadding: 10
                         focusPolicy: Qt.NoFocus
+                        font.pixelSize: 13
                         contentItem: Label {
-                            text: parent.text
-                            color: parent.checked ? Theme.text : Theme.muted
+                            text: tab.text
+                            font: tab.font
+                            color: tab.checked || tab.hovered ? Theme.text : Theme.muted
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
                         }
-                        background: Rectangle {
-                            color: "transparent"
+                        background: Item {
                             Rectangle {
                                 anchors.bottom: parent.bottom
-                                width: parent.width
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: parent.width - 16
                                 height: 2
-                                color: parent.parent.checked ? Theme.accent : "transparent"
+                                radius: 1
+                                color: tab.checked ? Theme.accent : "transparent"
                             }
                         }
                     }
@@ -226,7 +244,7 @@ ApplicationWindow {
             Label {
                 objectName: "projectName"
                 text: desk.projectName
-                color: Theme.muted
+                color: Theme.faint
                 elide: Text.ElideMiddle
                 Layout.fillWidth: true
                 Layout.preferredWidth: 160  // the window's minimum leaves it this much, whatever the name
@@ -234,6 +252,7 @@ ApplicationWindow {
             }
             ShellButton {
                 text: "File"
+                implicitWidth: 52
                 onClicked: fileMenu.open()
                 Menu {
                     id: fileMenu
@@ -246,21 +265,32 @@ ApplicationWindow {
                     MenuItem { text: "Export…    Ctrl+E"; onTriggered: desk.requestExport() }
                 }
             }
-            ShellButton { objectName: "undo"; text: "Undo"; enabled: desk.canUndo; onClicked: desk.undo() }
-            ShellButton { objectName: "redo"; text: "Redo"; enabled: desk.canRedo; onClicked: desk.redo() }
+            ShellButton { objectName: "undo"; text: "↶"; font.pixelSize: 18; tip: "Undo  (Ctrl+Z)"; Accessible.name: "Undo"; enabled: desk.canUndo; onClicked: desk.undo() }
+            ShellButton { objectName: "redo"; text: "↷"; font.pixelSize: 18; tip: "Redo  (Ctrl+Shift+Z)"; Accessible.name: "Redo"; enabled: desk.canRedo; onClicked: desk.redo() }
+            // One compare control: click toggles the split view, press and hold shows the original
+            // while held; B toggles the original from the keyboard.
             ShellButton {
                 objectName: "compare"
-                text: "Original"
-                checkable: true
-                checked: desk.compare === 1
-                onClicked: desk.compare = checked ? 1 : 0
+                text: "Before / After"
+                implicitWidth: 112
+                checked: desk.compare !== 0
+                tip: "Click for a split view, hold to see the original, or press B"
+                property bool held: false
+                onPressAndHold: { held = true; desk.compare = 1 }
+                onReleased: if (held) { held = false; desk.compare = 0 }
+                onCanceled: if (held) { held = false; desk.compare = 0 }
+                onClicked: desk.compare = desk.compare === 2 ? 0 : 2
             }
-            ShellButton {
-                objectName: "split"
-                text: "Split"
-                checkable: true
-                checked: desk.compare === 2
-                onClicked: desk.compare = checked ? 2 : 0
+            PanelButton {
+                objectName: "export"
+                text: "Export"
+                primary: true
+                focusPolicy: Qt.NoFocus
+                Layout.leftMargin: 6
+                onClicked: desk.requestExport()
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: "Ctrl+E"
             }
         }
     }
@@ -298,7 +328,8 @@ ApplicationWindow {
                     objectName: "canvas"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    histogram: window.histogram
+                    onOpenRequested: window.chooseMedia()
+                    onDemoRequested: desk.demo()
                     // main.Desk.dropEvent: the first dropped file opens (media or .lumen edit).
                     DropArea {
                         objectName: "drop"
@@ -358,23 +389,36 @@ ApplicationWindow {
                     visible: desk.workspace === 3 || (transport.loaded && (desk.workspace === 1 || desk.workspace === 2))
                 }
             }
-            Rectangle { visible: stack.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
-            StackLayout {
-                id: stack
-                objectName: "workspaceStack"
-                // shell.PAGES: Library and Microscope bring their own controls and take the width;
-                // Deliver keeps the film page (Prints) beside the export settings.
+            Rectangle { visible: rightColumn.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
+            // shell.PAGES: Library and Microscope bring their own controls and take the width;
+            // Deliver keeps the film page (Prints) beside the export settings.
+            ColumnLayout {
+                id: rightColumn
                 visible: !window.collapsed && desk.workspace >= 1 && desk.workspace !== 4
-                currentIndex: desk.workspace
                 Layout.preferredWidth: Theme.adjustments
                 Layout.fillWidth: false
                 Layout.fillHeight: true
+                spacing: 0
+                ScopePanel {
+                    objectName: "scope"
+                    shown: window.histogram
+                    onShownChanged: window.histogram = shown
+                    Layout.fillWidth: true
+                }
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+            StackLayout {
+                id: stack
+                objectName: "workspaceStack"
+                currentIndex: desk.workspace
+                Layout.fillWidth: true
+                Layout.fillHeight: true
                 Item {}  // Library: in the canvas
-                Adjustments { objectName: "develop"; title: "DEVELOP"; modules: ["Light", "Color", "Texture", "Optics"] }
-                Adjustments { objectName: "filmLab"; title: "FILM LAB"; modules: ["Stock", "Expired", "Diffuse", "Prints"] }
-                Adjustments { objectName: "motionGrade"; title: "DEVELOP"; modules: ["Texture", "Light", "Color", "Optics"] }
+                Adjustments { objectName: "develop"; title: "Develop"; modules: ["Light", "Color", "Texture", "Optics"] }
+                Adjustments { objectName: "filmLab"; title: "Film Lab"; modules: ["Stock", "Expired", "Diffuse", "Prints"] }
+                Adjustments { objectName: "motionGrade"; title: "Develop"; modules: ["Texture", "Light", "Color", "Optics"] }
                 Item {}  // Microscope: in the canvas
-                Adjustments { objectName: "deliverFilm"; title: "FILM LAB"; modules: ["Prints", "Stock", "Expired", "Diffuse"] }
+                Adjustments { objectName: "deliverFilm"; title: "Film Lab"; modules: ["Prints", "Stock", "Expired", "Diffuse"] }
+            }
             }
         }
     }
@@ -382,31 +426,29 @@ ApplicationWindow {
     footer: Rectangle {
         height: 28
         color: Theme.window
+        Rectangle { width: parent.width; height: 1; color: Theme.border }
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 16
             anchors.rightMargin: 16
-            spacing: 20
+            spacing: 18
             StatusLabel { objectName: "status"; text: desk.status; elide: Text.ElideRight; Layout.fillWidth: true; Layout.minimumWidth: 60 }
-            Button {
-                id: histogramButton
-                objectName: "histogram"
-                text: "Histogram"
-                checkable: true
-                checked: window.histogram
-                focusPolicy: Qt.NoFocus
-                onCheckedChanged: window.histogram = checked
-                contentItem: StatusLabel { text: histogramButton.text; color: histogramButton.checked ? Theme.accent : Theme.muted }
-                background: null
-            }
-            StatusLabel { objectName: "colourSpace"; text: desk.colourSpace }
+            // Shown only when they say something beyond the usual (a clip's rate, a managed colour path).
+            StatusLabel { objectName: "playbackRate"; text: desk.playbackRate; visible: text !== "Still" }
+            StatusLabel { objectName: "colourSpace"; text: desk.colourSpace; visible: text !== "sRGB  →  sRGB" }
             StatusLabel {
                 objectName: "resolution"
                 text: desk.hasMedia ? desk.resolution
                                     : viewer.generation > 0 ? viewer.imageSize.width + " × " + viewer.imageSize.height : "—"
             }
-            StatusLabel { objectName: "playbackRate"; text: desk.playbackRate }
-            StatusLabel { objectName: "renderer"; text: desk.renderer }
+            StatusLabel {
+                objectName: "renderer"
+                text: /vulkan/i.test(desk.renderer) ? "GPU" : "CPU"
+                color: rendererHover.hovered ? Theme.muted : Theme.faint
+                HoverHandler { id: rendererHover }
+                ToolTip.visible: rendererHover.hovered
+                ToolTip.text: desk.renderer + "\n" + desk.colourSpace
+            }
         }
     }
 }

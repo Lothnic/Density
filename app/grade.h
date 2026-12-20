@@ -72,6 +72,7 @@ public:
     Q_INVOKABLE void choice(const QString& k, int v);                         // main.Desk.choice
     Q_INVOKABLE void entry(const QString& k, const QString& text);            // filmlab.entry
     Q_INVOKABLE void reset(const QString& module);                            // filmlab.reset
+    Q_INVOKABLE bool edited(const QString& module) const;                     // any control off its default
     Q_INVOKABLE void preset(const QString& name);                             // main.Desk.preset
     Q_INVOKABLE void isolate();                                               // main.Desk.isolate
     Q_INVOKABLE void agePad(int years, int damage, bool record);              // panel.AgePad

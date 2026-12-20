@@ -65,7 +65,7 @@ int main(int argc, char** argv) {
         for (int dy = -40; dy <= 40; dy += 8)
             {
             const QColor c = frame.pixelColor(int(centre.x()) + dx, int(centre.y()) + dy);
-            differ += c != QColor("#0f0f10") && c != QColor("#202022");
+            differ += c != QColor("#0f0e0d") && c != QColor("#1d1c1a");  // Theme.canvas, Theme.panel
         }
     CHECK(differ > 50);
 

@@ -140,16 +140,24 @@ int main(int argc, char** argv) {
     desk->setWorkspace(3);
     settle();
 
-    // B toggles the original; Split is the other compare mode.
+    // B toggles the original; the Before / After button toggles the split view (holding it shows the
+    // original while held).
     key(Qt::Key_B);
     CHECK(desk->compare() == 1 && find("compare")->property("checked").toBool());
     CHECK(viewer->compare() == 1);  // one compare state: the viewer shows the original
     key(Qt::Key_B);
     CHECK(desk->compare() == 0 && !find("compare")->property("checked").toBool());
-    answer("split", "click");
-    CHECK(desk->compare() == 2 && find("split")->property("checked").toBool() && !find("compare")->property("checked").toBool());
+    answer("compare", "click");
+    CHECK(desk->compare() == 2 && find("compare")->property("checked").toBool());
+    answer("compare", "click");
+    CHECK(desk->compare() == 0);
+    answer("compare", "pressAndHold");
+    CHECK(desk->compare() == 1);
+    answer("compare", "released");
+    CHECK(desk->compare() == 0);
+    answer("compare", "click");
     key(Qt::Key_B);
-    CHECK(desk->compare() == 1 && !find("split")->property("checked").toBool());
+    CHECK(desk->compare() == 1);
     key(Qt::Key_B);
 
     // Undo/redo (Ctrl+Z, Ctrl+Shift+Z), one step per edit; a new edit clears redo.
@@ -347,9 +355,9 @@ int main(int argc, char** argv) {
     CHECK(desk->value("Physical") == 1 && desk->value("Seed") == 42 && desk->value("Stock") > 0 && desk->canUndo());
     CHECK(find("renderer")->property("text").toString().size() > 0);
 
-    // Histogram toggle in the status area.
-    CHECK(window->property("histogram").toBool());
-    answer("histogram", "click");
+    // The histogram sits folded at the top of the right panel.
     CHECK(!window->property("histogram").toBool());
+    answer("fold", "click");
+    CHECK(window->property("histogram").toBool());
     std::puts("PASS shell");
 }

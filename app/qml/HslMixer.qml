@@ -8,7 +8,7 @@ ColumnLayout {
     id: mixer
     property int band: 0
     readonly property var bands: ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"]
-    readonly property var colours: ["#ef5858", "#f69942", "#ead644", "#61cf78", "#58dbdb", "#498def", "#945add", "#df53ad"]
+    readonly property var colours: Theme.bands
 
     objectName: "hsl"
     spacing: 6
@@ -38,7 +38,7 @@ ColumnLayout {
                     radius: 14
                     color: mixer.colours[parent.index]
                     border.width: 3
-                    border.color: parent.checked ? "white" : parent.hovered ? "#82929c" : "#16191c"
+                    border.color: parent.checked ? Theme.text : parent.hovered ? Theme.muted : Theme.panel
                 }
             }
         }

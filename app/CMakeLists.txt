@@ -87,3 +87,7 @@ target_link_libraries(test_microscope_ui PRIVATE lumenapp lumenappplugin)
 target_include_directories(test_microscope_ui PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 add_test(NAME microscope_ui COMMAND test_microscope_ui WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(microscope_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# UI review screenshots (tools/shots.cpp), not a test.
+add_executable(shots EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/tools/shots.cpp)
+target_link_libraries(shots PRIVATE lumenapp lumenappplugin)

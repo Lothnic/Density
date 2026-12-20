@@ -275,7 +275,7 @@ void RecipeModel::reload() {
     render();
 }
 
-// RecipeBrowser.populate: each recipe applied to the current grade over a 180 x 135 thumbnail of
+// RecipeBrowser.populate: each recipe applied to the current grade over a 240 x 180 thumbnail of
 // the media (the chart when none), off the UI thread. A recipe that fails to apply shows the plain
 // thumbnail and its error as a problem.
 void RecipeModel::render() {
@@ -286,7 +286,7 @@ void RecipeModel::render() {
     std::vector<Recipe> recipes;
     for (const Row& r : rows_) recipes.push_back(r.recipe);
     QImage src = image_.isNull() ? QImage(QString::fromStdString(shareDir() + "/Test_chart.png")) : image_;
-    src = src.scaled(180, 135, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    src = src.scaled(240, 180, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     worker_ = QThread::create([this, recipes, src, grade = grade_, preserve = preserve_, stocks = stocks_] {
         const Graph graph(renderBackend());
         const Image in = fromQImage(src);

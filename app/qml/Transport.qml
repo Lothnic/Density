@@ -118,7 +118,7 @@ FocusScope {
                         g.clearRect(0, 0, width, height)
                         const cols = root.transport.waveColumns(Math.floor(width) - 12)
                         const mid = height / 2
-                        g.strokeStyle = "#6f7c86"
+                        g.strokeStyle = Theme.faint
                         g.beginPath()
                         for (let x = 0; x < cols.length; ++x) {
                             const r = Math.max(.5, cols[x] * mid)

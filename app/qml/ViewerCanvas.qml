@@ -2,15 +2,17 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Window
+import Lumen
 
-// Central canvas: graded preview (image://viewer), zoom/pan, fit and 100 %, split and B-original
-// compare, histogram overlay and the grain inspector. State and maths live in the C++ `viewer`.
+// Central canvas: graded preview (image://viewer), zoom/pan, the zoom chip (fit, 100 %, grain
+// inspector), split and original compare (set from the top bar), and the empty-state card until
+// media is opened. State and maths live in the C++ `viewer`.
 Rectangle {
     id: root
     color: Theme.canvas
-    readonly property var labels: ["Graded", "Original", "Split"]  // index = viewer.compare
-    property bool histogram: true  // the status area's Histogram toggle
-    readonly property real toolbarWidth: toolbar.implicitWidth + 12  // the narrowest width its buttons fit
+    readonly property real toolbarWidth: chip.implicitWidth + 24  // the narrowest width the zoom chip fits
+    signal openRequested()
+    signal demoRequested()
 
     component CanvasButton: Button {
         id: tb
@@ -18,12 +20,12 @@ Rectangle {
         implicitHeight: 26
         contentItem: Label {
             text: tb.text
-            color: tb.checked ? Theme.accent : Theme.text
+            color: tb.checked ? Theme.accent : tb.hovered ? Theme.text : Theme.muted
             font.pixelSize: 12
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
-        background: Rectangle { implicitWidth: 44; radius: 4; color: tb.checked || tb.hovered ? Theme.border : Theme.raised }
+        background: Rectangle { implicitWidth: 40; radius: 4; color: tb.hovered ? Theme.hover : "transparent" }
     }
 
     Binding { target: viewer; property: "dpr"; value: Screen.devicePixelRatio }
@@ -31,40 +33,6 @@ Rectangle {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        RowLayout {
-            id: toolbar
-            Layout.fillWidth: true
-            Layout.margins: 6
-            spacing: 4
-            CanvasButton { objectName: "fit"; text: "Fit"; checkable: true; checked: viewer.fit; onClicked: viewer.fitView() }
-            CanvasButton { objectName: "actual"; text: "100%"; onClicked: viewer.actualSize() }
-            Label {
-                objectName: "zoomLabel"
-                text: Math.round(viewer.zoom * viewer.dpr * 100) + "%"
-                color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12
-                Layout.preferredWidth: 52
-                horizontalAlignment: Text.AlignHCenter
-            }
-            Item { Layout.fillWidth: true }
-            // An exclusive group: clicking the active mode keeps it checked (a lone checkable unchecks).
-            ButtonGroup { id: compareGroup }
-            Repeater {
-                model: root.labels
-                CanvasButton {
-                    required property int index
-                    required property string modelData
-                    objectName: "compare" + modelData
-                    text: modelData
-                    checkable: true
-                    ButtonGroup.group: compareGroup
-                    checked: viewer.compare === index
-                    onClicked: viewer.compare = index
-                }
-            }
-            Item { Layout.preferredWidth: 12 }
-            CanvasButton { objectName: "inspect"; text: "Inspect grain"; onClicked: { viewer.inspectGrain(); inspector.open() } }
-        }
-
         Item {
             id: area
             objectName: "area"
@@ -126,12 +94,61 @@ Rectangle {
                 text: viewer.error !== "" ? "Preview failed. Try another setting." : "Developing preview…"
                 color: Theme.muted
             }
-            ScopePanel {
-                objectName: "scope"
-                visible: root.histogram
-                anchors.right: parent.right
+            // Zoom chip (Fit, 100 %, the zoom) and the grain inspector, bottom left.
+            Rectangle {
+                id: chip
+                anchors.left: parent.left
                 anchors.bottom: parent.bottom
-                anchors.margins: 10
+                anchors.margins: 12
+                implicitWidth: chipRow.implicitWidth + 8
+                implicitHeight: 32
+                radius: Theme.radius
+                color: Qt.alpha(Theme.window, 0.88)
+                border.color: Theme.border
+                MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
+                RowLayout {
+                    id: chipRow
+                    anchors.centerIn: parent
+                    spacing: 2
+                    CanvasButton { objectName: "fit"; text: "Fit"; checkable: true; checked: viewer.fit; onClicked: viewer.fitView() }
+                    CanvasButton { objectName: "actual"; text: "100%"; onClicked: viewer.actualSize() }
+                    Label {
+                        objectName: "zoomLabel"
+                        text: Math.round(viewer.zoom * viewer.dpr * 100) + "%"
+                        color: Theme.faint; font.pixelSize: 12
+                        Layout.preferredWidth: 44
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    Rectangle { implicitWidth: 1; implicitHeight: 16; color: Theme.line }
+                    CanvasButton { objectName: "inspect"; text: "Inspect grain"; onClicked: { viewer.inspectGrain(); inspector.open() } }
+                }
+            }
+            // Nothing opened yet: the demo chart shows, with a way in.
+            Rectangle {
+                objectName: "emptyState"
+                visible: typeof desk !== "undefined" && !desk.hasMedia && (desk.workspace === 1 || desk.workspace === 2)
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 56
+                implicitWidth: emptyColumn.implicitWidth + 40
+                implicitHeight: emptyColumn.implicitHeight + 32
+                radius: 10
+                color: Qt.alpha(Theme.window, 0.94)
+                border.color: Theme.border
+                MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
+                ColumnLayout {
+                    id: emptyColumn
+                    anchors.centerIn: parent
+                    spacing: 12
+                    Label { text: "Open a photo or drop one here"; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
+                    Label { text: "Photos, camera RAW files and video clips. Your originals are never changed."; color: Theme.muted; font.pixelSize: 12; Layout.alignment: Qt.AlignHCenter }
+                    RowLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: 8
+                        PanelButton { objectName: "emptyOpen"; text: "Open…"; primary: true; implicitWidth: 96; onClicked: root.openRequested() }
+                        PanelButton { objectName: "emptyDemo"; text: "Edit the test chart"; onClicked: root.demoRequested() }
+                    }
+                }
             }
         }
     }
