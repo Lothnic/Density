@@ -3,7 +3,7 @@ import QtQuick
 import QtCore
 
 // 2.1 "pixel" theme from one five-colour palette (sage #6C9A8B, salmon #E8998D, blush #EED2CC,
-// cream #FBF7F4, copper #A1683A), in a light set (cream surfaces) and a dark set (deep brown surfaces,
+// cream #FBF7F4, copper #A1683A), in a light set (cream surfaces) and a dark set (near-black surfaces with a faint warm tint,
 // the palette as accents and text). Each colour is `dark ? <dark> : <light>`, so a switch is live.
 // Sage marks what is active (tab, slider fill, toggles, focus); salmon is the second accent (changed
 // dots, the Export action); copper draws headings and selected outlines. The canvas around the photo
@@ -18,14 +18,14 @@ QtObject {
     property bool dark: mode === "dark" || (mode === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
 
     // Surfaces.
-    readonly property color canvas: dark ? "#161616" : "#2e2e2e"       // behind the photo (neutral)
+    readonly property color canvas: dark ? "#0d0d0d" : "#2e2e2e"       // behind the photo (neutral)
     readonly property color canvasText: dark ? "#e3e3e3" : "#e8e8e8"   // text drawn on the canvas
-    readonly property color window: dark ? "#1b1714" : "#f3e7e1"       // top bar, status bar
-    readonly property color panel: dark ? "#221c18" : "#fbf7f4"        // sidebars
-    readonly property color raised: dark ? "#2d2520" : "#f6ede9"       // fields, buttons, menus
-    readonly property color hover: dark ? "#3b2f29" : "#eed2cc"        // hovered or pressed (blush)
-    readonly property color border: dark ? "#3a2f29" : "#e2cdc4"       // separators between areas
-    readonly property color line: dark ? "#8a7466" : "#8b6f60"         // control outlines, slider groove
+    readonly property color window: dark ? "#0b0a09" : "#f3e7e1"       // top bar, status bar
+    readonly property color panel: dark ? "#100e0d" : "#fbf7f4"        // sidebars
+    readonly property color raised: dark ? "#1a1715" : "#f6ede9"       // fields, buttons, menus
+    readonly property color hover: dark ? "#272220" : "#eed2cc"        // hovered or pressed (blush)
+    readonly property color border: dark ? "#221d1a" : "#e2cdc4"       // separators between areas
+    readonly property color line: dark ? "#7a685d" : "#8b6f60"         // control outlines, slider groove
 
     // Text.
     readonly property color text: dark ? "#fbf7f4" : "#2e1f16"         // primary (cream / ink)
@@ -35,7 +35,7 @@ QtObject {
     // Accents.
     readonly property color accent: dark ? "#6c9a8b" : "#5a8777"      // sage (deepened on cream for 3:1): active state, fills, focus
     readonly property color accentText: dark ? "#13201b" : "#16241f"   // glyphs on sage (no body text there)
-    readonly property color accentSoft: dark ? "#263832" : "#dde9e4"  // selected background
+    readonly property color accentSoft: dark ? "#16241f" : "#dde9e4"  // selected background
     readonly property color accentInk: dark ? "#9dc6b8" : "#395f51"    // sage as text
     readonly property color secondary: "#e8998d"                       // salmon: changed dot, Export
     readonly property color secondaryText: dark ? "#2a1712" : "#2e1f16"
@@ -49,9 +49,9 @@ QtObject {
     readonly property color error: dark ? "#f2877b" : "#a3302a"
 
     // Pixel style: hard offset shadows (no blur) and the dither texture's colour.
-    readonly property color shadow: dark ? "#0c0908" : "#3b2a20"       // under buttons and popups
-    readonly property color softShadow: dark ? "#120e0c" : "#e2cdc4"   // under panels and cards
-    readonly property color dither: dark ? "#3b2f29" : "#eed2cc"
+    readonly property color shadow: dark ? "#000000" : "#3b2a20"       // under buttons and popups
+    readonly property color softShadow: dark ? "#000000" : "#e2cdc4"   // under panels and cards
+    readonly property color dither: dark ? "#272220" : "#eed2cc"
 
     // Data colours (curves, histogram, HSL bands), drawn on the dark canvas: not UI chrome.
     readonly property var channels: ["#ff8980", "#81d9aa", "#87baff"]
