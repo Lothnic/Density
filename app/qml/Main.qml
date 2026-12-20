@@ -250,19 +250,11 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 0
-                Rectangle {
+                ViewerCanvas {
+                    objectName: "canvas"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    color: Theme.canvas
-                    Image {
-                        id: canvas
-                        objectName: "canvas"
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        asynchronous: true
-                        fillMode: Image.PreserveAspectFit
-                        source: "image://graph/grade/" + grade.revision
-                    }
+                    histogram: window.histogram
                     // main.Desk.dropEvent: the first dropped file opens (media or .lumen edit).
                     DropArea {
                         objectName: "drop"
@@ -321,7 +313,7 @@ ApplicationWindow {
             StatusLabel {
                 objectName: "resolution"
                 text: desk.hasMedia ? desk.resolution
-                                    : canvas.status === Image.Ready ? canvas.implicitWidth + " × " + canvas.implicitHeight : "—"
+                                    : viewer.generation > 0 ? viewer.imageSize.width + " × " + viewer.imageSize.height : "—"
             }
             StatusLabel { objectName: "playbackRate"; text: desk.playbackRate }
             StatusLabel { objectName: "renderer"; text: desk.renderer }

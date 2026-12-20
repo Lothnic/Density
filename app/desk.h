@@ -2,7 +2,8 @@
 // Desk: the shell's controller (1.0 main.Desk without its widgets): open media or an edit (dialog,
 // drop, command line), relink missing media, save, undo/redo, compare, recovery on launch, autosave,
 // and the status texts. Registered on the engine as the context property "desk". The grade, its
-// keyframes and undo history live in GradeModel (`grade`), which the panels edit too.
+// keyframes and undo history live in GradeModel (`grade`), which the panels edit too; compare and
+// the picture live in Viewer (`viewer`), which Desk hands each new media.
 #include <QObject>
 #include <QTimer>
 #include <QUrl>
@@ -10,6 +11,7 @@
 #include "grade.h"
 #include "media.h"
 #include "project.h"
+#include "viewer.h"
 
 class Desk : public QObject {
     Q_OBJECT
@@ -32,11 +34,11 @@ public:
     static inline const QStringList workspaces = {"Library", "Develop", "Film Lab", "Motion", "Microscope", "Deliver"};
     static constexpr int previewFps = 12;  // shell.PREVIEW_FPS
 
-    explicit Desk(GradeModel& grade, QObject* parent = nullptr);
+    Desk(GradeModel& grade, Viewer& viewer, QObject* parent = nullptr);
 
     int workspace() const { return workspace_; }
     void setWorkspace(int w);
-    int compare() const { return compare_; }
+    int compare() const { return v_.compare(); }
     void setCompare(int c);
     QString projectName() const;
     QString projectPath() const { return QString::fromStdString(project_.string()); }
@@ -87,13 +89,13 @@ private:
     void warn(const std::exception& e) { emit warning(QString::fromUtf8(e.what())); }
 
     GradeModel& g_;
+    Viewer& v_;
     MediaInfo info_;
     fs::path project_;
     std::array<double, 2> range_{0, 0};
     Autosave autosave_;
     QTimer autosaveTimer_;
     int workspace_ = 2;  // Film Lab, 1.0's startup view
-    int compare_ = 0;
     QString status_ = QStringLiteral("LOCAL   /   Originals stay untouched");
     struct Pending { Project d; fs::path project; };
     std::optional<Pending> relink_;           // edit waiting for its media

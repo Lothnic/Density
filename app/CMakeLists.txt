@@ -6,8 +6,8 @@ qt_add_library(lumenapp STATIC)
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(lumenapp URI Lumen VERSION 1.0 RESOURCE_PREFIX /qt/qml OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Lumen
   QML_FILES qml/Main.qml qml/Theme.qml qml/Adjustments.qml qml/Module.qml qml/ControlRow.qml qml/CurveEditor.qml
-    qml/HslMixer.qml qml/ProfileDialog.qml
-  SOURCES app.h app.cpp desk.h desk.cpp grade.h grade.cpp)
+    qml/HslMixer.qml qml/ProfileDialog.qml qml/ViewerCanvas.qml qml/ScopePanel.qml qml/InspectorDialog.qml
+  SOURCES app.h app.cpp desk.h desk.cpp grade.h grade.cpp viewer.h viewer.cpp)
 target_include_directories(lumenapp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(lumenapp PUBLIC Qt6::Quick Qt6::QuickControls2 lumenapi)
 
@@ -49,3 +49,10 @@ target_include_directories(test_panels PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 target_compile_definitions(test_panels PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME panels COMMAND test_panels WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(panels PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+add_executable(test_viewer ${PROJECT_SOURCE_DIR}/tests/test_viewer.cpp)
+target_link_libraries(test_viewer PRIVATE lumenapp lumenappplugin)
+target_include_directories(test_viewer PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+target_compile_definitions(test_viewer PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+add_test(NAME viewer COMMAND test_viewer WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(viewer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

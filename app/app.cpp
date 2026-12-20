@@ -4,6 +4,7 @@
 #include <QQmlContext>
 #include "desk.h"
 #include "lut.h"
+#include "viewer.h"
 
 Image fromQImage(const QImage& q) {
     const QImage rgb = q.convertToFormat(QImage::Format_RGB888);
@@ -59,7 +60,22 @@ Desk* setupEngine(QQmlEngine& engine) {
     auto* grade = new GradeModel(&engine);
     engine.rootContext()->setContextProperty("grade", grade);
     engine.addImageProvider("graph", new GraphImageProvider(grade));
-    auto* desk = new Desk(*grade, &engine);
+    auto* viewer = new Viewer(&engine);
+    engine.rootContext()->setContextProperty("viewer", viewer);
+    engine.addImageProvider("viewer", new ViewerImages(viewer));
+    QObject::connect(grade, &GradeModel::changed, viewer, [grade, viewer] { viewer->setGrade(grade->graded()); });
+    auto* desk = new Desk(*grade, *viewer, &engine);
     engine.rootContext()->setContextProperty("desk", desk);
+    // ponytail: until media is opened the canvas shows 1.0's test chart with the demo grade.
+    const QImage chart(QString::fromStdString(shareDir() + "/Test_chart.png"));
+    if (chart.isNull()) return desk;
+    try {
+        const Image full = fromQImage(chart);
+        const QImage proxy = chart.scaled(QSize(1100, 1100).boundedTo(chart.size()), Qt::KeepAspectRatio,
+                                          Qt::SmoothTransformation);
+        viewer->setSource(fromQImage(proxy), grade->graded(), 0, std::max(chart.width(), chart.height()), full);
+    } catch (const std::exception& e) {
+        qWarning("viewer: %s", e.what());
+    }
     return desk;
 }

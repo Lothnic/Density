@@ -3,6 +3,7 @@
 // recovery prompt (restore, and a failed restore that keeps the snapshot).
 #include <QDir>
 #include <QMimeData>
+#include <QQmlContext>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickItem>
@@ -112,10 +113,15 @@ int main(int argc, char** argv) {
     CHECK(find("projectName")->property("text").toString() == "Test_chart.png");
     CHECK(find("resolution")->property("text").toString() == QString::fromUtf8("1600 × 1100"));
     CHECK(find("playbackRate")->property("text").toString() == "Still");
+    // The opened media reaches the viewer: 1.0's 1300 x 950 still thumbnail, full size as the span.
+    auto* viewer = engine.rootContext()->contextProperty("viewer").value<Viewer*>();
+    for (int i = 0; i < 500 && (viewer->busy() || viewer->image(false).size() != QSize(1300, 894)); ++i) QTest::qWait(10);
+    CHECK(viewer->image(false).size() == QSize(1300, 894) && viewer->imageSize() == QSize(1600, 1100));
 
     // B toggles the original; Split is the other compare mode.
     key(Qt::Key_B);
     CHECK(desk->compare() == 1 && find("compare")->property("checked").toBool());
+    CHECK(viewer->compare() == 1);  // one compare state: the viewer shows the original
     key(Qt::Key_B);
     CHECK(desk->compare() == 0 && !find("compare")->property("checked").toBool());
     answer("split", "click");

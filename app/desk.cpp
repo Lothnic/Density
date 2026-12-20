@@ -7,7 +7,8 @@ static fs::path localPath(const QUrl& url) {
     return (url.isLocalFile() ? url.toLocalFile() : url.toString()).toStdString();
 }
 
-Desk::Desk(GradeModel& grade, QObject* parent) : QObject(parent), g_(grade) {
+Desk::Desk(GradeModel& grade, Viewer& viewer, QObject* parent) : QObject(parent), g_(grade), v_(viewer) {
+    connect(&v_, &Viewer::compareChanged, this, &Desk::changed);
     connect(&g_, &GradeModel::changed, this, &Desk::changed);  // canUndo, colour space, renderer
     connect(&autosaveTimer_, &QTimer::timeout, this, &Desk::autosave);
     if (Autosave::interval() > 0) autosaveTimer_.start(int(Autosave::interval() * 1000));
@@ -20,9 +21,7 @@ void Desk::setWorkspace(int w) {
 }
 
 void Desk::setCompare(int c) {
-    if (c == compare_ || c < 0 || c > 2) return;
-    compare_ = c;
-    emit changed();
+    if (c >= 0 && c <= 2) v_.setCompare(c);
 }
 
 QString Desk::projectName() const {
@@ -98,13 +97,24 @@ void Desk::finish(const Project& d, const fs::path& project, const fs::path& med
     const Keyframes kf = cleanKeyframes(d.keyframes);
     const Settings grade = resolveGrade(d, g_.stocks());
     const auto range = resolveRange(d, info.duration);
+    // main.Desk.load: stills as a 1300 x 950 thumbnail of the full still, video the trim-start frame 1100 wide.
+    Image full, preview;
+    if (info.still) {
+        full = decodeStill(media);
+        preview = proxy(full, 1300, 950);
+    } else {
+        VideoDecoder v(media, 1100);
+        v.open(range[0], info.duration);
+        if (!v.next(preview)) throw std::runtime_error("Video decoding failed");
+    }
+    const int frame = info.still ? 0 : int(std::nearbyint(range[0] * info.fps.value()));  // round half to even
     info_ = info;
     range_ = range;
     g_.setRaw(info.raw);
     g_.setVideo(info.duration > 0);
     g_.setTime(range_[0]);
     g_.load(grade, kf);  // keyframes evaluated at the trim start, history cleared
-    compare_ = 0;
+    v_.setSource(preview, g_.graded(), frame, std::max(info.width, info.height), full);  // compare off, fit
     project_ = project;
     if (restoring_) project_ = d.project.value_or("");  // the edit the snapshot came from
     const Project clean = record(project_.empty() ? media : project_);
