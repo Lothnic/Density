@@ -218,8 +218,8 @@ struct Renderer::State {
             // Vulkan: stage i and the GPU stages after it share one resident frame (as Graph::run); only
             // the last one's output is cached. A failed frame under Auto switches to the CPU for good.
             if (onVulkan) try {
-                Image work = *x;
-                GpuFrame frame(work);
+                Image work;
+                GpuFrame frame(work, x.get());
                 size_t j = i;
                 while (j < n && g->stages()[j]->gpu(frame, s, f)) ++j;
                 if (j > i) {

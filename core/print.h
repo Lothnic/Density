@@ -39,5 +39,5 @@ bool printBlur(GpuFrame& g, PrintPush& q, std::vector<float>& t, double sigma);
 
 // End of the float pipeline: precise clips to 0..1 (1.0 precise renders); otherwise 8-bit
 // levels as 1.0 to_image, returned as level/255 for the 8-bit steps after it.
-Image encode(const Image& in, bool precise);
+Image encode(Image in, bool precise);
 

@@ -12,9 +12,11 @@
 class GpuFrame {
 public:
     // Throws when Vulkan is unavailable. `host` is read at finish() and overwritten with the result.
-    explicit GpuFrame(Image& host);
-    int width() const { return host.width; }
-    int height() const { return host.height; }
+    // With `source`, the first finish() uploads `source` instead and `host` only receives the result,
+    // which saves the caller a frame copy (Graph::run, Renderer::stages).
+    explicit GpuFrame(Image& host, const Image* source = nullptr);
+    int width() const { return (src ? *src : host).width; }
+    int height() const { return (src ? *src : host).height; }
     bool empty() const { return ops.empty(); }
     size_t range() const { return limit; }  // the device's maxStorageBufferRange, bytes
     // Runs the queue: host.data holds the result, host.luma too when a pass wrote it. Empty queue: no-op.
@@ -56,12 +58,13 @@ private:
         int off = 0;
     };
     Image& host;
+    const Image* src = nullptr;
     size_t limit = 0;
     std::vector<Op> ops;
 };
 
 #ifndef WITH_VULKAN
-inline GpuFrame::GpuFrame(Image& host) : host(host) { throw std::runtime_error("Vulkan disabled in this build"); }
+inline GpuFrame::GpuFrame(Image& host, const Image*) : host(host) { throw std::runtime_error("Vulkan disabled in this build"); }
 inline void GpuFrame::finish() {}
 inline void GpuFrame::pass(Pass) {}
 inline void GpuFrame::film(std::vector<float>, int, std::vector<Tile>) {}

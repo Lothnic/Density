@@ -73,7 +73,9 @@ plus the encode, about 30 ms.
 - `finish()` (core/vulkan.cpp) runs once per segment. It copies the frame, `Image::luma` when set, and
   every pass's tables into one staging buffer. It records every pass into one command buffer with a full
   barrier between passes, submits once, waits, and copies the frame back. When a pass wrote luma, it
-  copies luma back too.
+  copies luma back too. `Graph::run` and `Renderer::stages` pass their input as the frame's `source`:
+  the first `finish()` uploads it directly and builds the output frame from the download, so the input
+  is never copied on the host (docs/performance.md, "GPU port").
 - Buffers are kept and grown between frames: staging, two RGB buffers (passes may ping-pong), luma,
   tables, and the film scratch. Pipelines are cached by SPIR-V pointer. Descriptor sets come from a
   pool that is reset each frame. One generic layout serves every stage shader: four storage buffers and

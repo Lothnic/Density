@@ -22,17 +22,17 @@ Tests_2.0.0.txt records the release run.
 
 ## GPU
 
-Vulkan runs the film stage (halation, physical grain, stock table) and the crystal engine. A discrete GPU is chosen first, then an integrated one, and the CPU when no hardware device is found. Export takes `LUMEN_BACKEND=auto|cpu|vulkan`. All other stages run in C++ on the CPU, multi-threaded. Moving them to Vulkan compute is the next piece of work.
+Vulkan compute runs the render graph: input space, tone, optics (bloom, lens, mist, straylight, vignette, acutance), age, gold (Renderer 1), the film stage (halation, physical grain, stock table), damage, prints, classic grain, dust, scratches and weave, plus the crystal engine. A frame is uploaded once, stays on the device through consecutive GPU stages and is downloaded once. Frames, the tube (Renderer 2) and a few grades that do not fit the device buffers run in C++ on the CPU (docs/gpu.md, docs/performance.md). The CPU path is the reference and the fallback: with no Vulkan device, or when a frame fails on the device, the graph runs on the CPU. A discrete GPU is chosen first, then an integrated one, and the CPU when no hardware device is found. Export takes `LUMEN_BACKEND=auto|cpu|vulkan`.
 
-Measured on an RTX 4060 Laptop GPU with a Ryzen 7 7840HS (docs/performance.md, `bench` target):
+Measured on an RTX 4060 Laptop GPU with a Ryzen 7 7840HS (docs/performance.md, `bench` target), p50:
 
-| Measurement | Target | 2.0.0 |
-|---|---|---|
-| 1080p preview, Film Lab default | 30–60 fps | 25 ms, 40 fps |
-| 1080p preview, grain + halation | 30–60 fps | 63 ms, 16 fps (misses the target) |
-| 4K clip, 1280 px proxy playback | 24–30 fps | 30 fps |
-| Slider change to updated preview | < 100 ms | about 40 ms |
-| 24 MP still export, JPEG | — | 2.5 s |
+| Measurement | Target | 2.0.0 | GPU port |
+|---|---|---|---|
+| 1080p preview, Film Lab default | 30–60 fps | 27 ms, 37 fps | 13 ms, 78 fps |
+| 1080p preview, grain + halation | 30–60 fps | 61 ms, 16 fps (misses the target) | 26 ms, 39 fps |
+| 4K clip, 1280 px proxy playback | 24–30 fps | 28 fps | 63 fps |
+| Slider change to updated preview | < 100 ms | about 40 ms | about 14 ms |
+| 24 MP still export, JPEG | — | 2.6 s | 2.0 s |
 
 Only this GPU has been tested. The Windows build files (CMakePresets.json, vcpkg.json, scripts/package_windows.ps1) have never been run, and macOS has notes only (docs/2.0.md, Packaging).
 

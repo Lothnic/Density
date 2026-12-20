@@ -24,7 +24,95 @@ What each section times:
 - `crystal`: Microscope `inspect` (Render mode) of a 256 px view at 1x and 4x zoom on the 24 MP frame.
 - `stages`: each graph stage on its own (profiling aid; no perf counters on this machine).
 
-## Before and after
+## GPU port: v2.0.0 against branch `gpu`
+
+Before: tag `v2.0.0`, built from `git archive` in its own build tree. Middle: `50438fa` (the GPU lanes
+merged, before this pass). After: this commit. Same machine and inputs, `bench --work build/bench`, one
+section per process, load average 1-6 (other work on the desktop), p50 (fps). Output is unchanged: the
+full ctest (48 entries, every 1.0 parity test and every GPU-vs-CPU parity test) passes on the RTX 4060 and
+with no Vulkan device (CPU fallback).
+
+| Measurement | Target | v2.0.0 | 50438fa | This commit |
+|---|---|---|---|---|
+| 1080p preview, Film Lab default, Vulkan | 30-60 fps | 26.8 (37) | 26.7 (37) | **12.8 (78)** |
+| 1080p preview, grain + halation, Vulkan | 30-60 fps | 61.2 (16) | 38.8 (26) | **25.9 (39)** |
+| 1080p preview, Film Lab default, CPU | | 26.2 | 27.2 | 24.6 |
+| 1080p preview, grain + halation, CPU | | 319 | 326 | 319 |
+| 4K clip, 720 px proxy, render / decode + render | 24-30 fps | 7.0 / 9.7 (104) | 4.3 / 7.5 (133) | **3.8 / 6.7 (150)** |
+| 4K clip, 1280 px proxy, render / decode + render | 24-30 fps | 31.3 / 35.9 (28) | 13.8 / 18.7 (54) | **11.1 / 16.0 (63)** |
+| Slider, Exposure / Saturation / Halation (Graph) | < 100 ms | 35 / 39 / 43 | 17 / 18 / 17 | **14 / 14 / 14** |
+| Slider, same keys (Renderer, cached) | < 100 ms | 84 / 19 / 82 | 29 / 28 / 23 | 26 / 27 / 19 |
+| 24 MP still export, JPEG / TIFF 16-bit (ms) | | 2619 / 2343 | 2111 / 1991 | **2008 / 1858** |
+| Peak RSS: preview / playback / slider / export (MB) | | 394 / 819 / 923 / 1765 | 412 / 770 / 1392 / 1881 | 412 / 761 / 1379 / 1881 |
+
+`bench stages`, 1080p, ms. On Vulkan each stage runs alone on its own resident frame, so its time
+includes one upload and one download (about 7 ms at 1080p); in a graph the frame stays on the device.
+
+| Stage | v2.0.0 Vulkan | CPU | This commit, Vulkan (alone, with transfers) |
+|---|---|---|---|
+| tone (grain + halation look) | 2.5 (CPU) | 2.5 | 9.3 |
+| optics (bloom) | 19.0 (CPU) | 17.4 | 11.8 |
+| film, Film Lab default | 22.6 | 17.5 | 15.1 |
+| film, grain + halation | 36.6 | 296 | 21.5 |
+
+### What this pass changed
+
+Measured inside `GpuFrame::finish` with host timers and Vulkan timestamps, the 1080p grain + halation
+frame at 50438fa was 39 ms: 12 ms of kernels, 5 ms of PCIe copies, 2 + 2.5 ms of host copies into and
+out of the staging buffer, a 5-10 ms copy of the input frame in `Graph::run`, a 25 MB copy inside
+`encode`, and a zero fill of the output before the download.
+
+- `GpuFrame(host, source)`: the first `finish()` uploads `source` and writes the result into `host`, so
+  `Graph::run` and `Renderer::stages` no longer copy the input frame before a resident run (5-10 ms at
+  1080p). When every stage is idle, `finish()` copies `source` once, as before.
+- The download builds the new frame with `assign` (no zero fill, then copy). A frame past the 128 MB
+  mmap threshold (24 MP: 288 MB) gets fresh pages on every render, and its 4 KB page faults cost about
+  200 ms, more than the copy; it is advised to transparent huge pages first (about -150 ms per 24 MP render).
+- `encode` takes its frame by value and works in place; callers that pass a temporary (bench,
+  `Renderer::render`) save a 25 MB copy. The CPU arithmetic is unchanged.
+
+Tried and dropped: OpenMP chunked `memcpy` to and from the staging buffer (2.1 -> 2.0 ms, within noise);
+2048 px film tiles above 4 MP (export -6 %, not worth a second tiling rule).
+
+### What runs on the GPU, and what stays on the CPU
+
+On Vulkan, one `Graph::run` is one upload, one command buffer and one download unless a stage declines.
+On the device: input space (colour/OCIO chain), tone (exposure .. flash, analogize, contrast, fade,
+curves, HSL, saturation), optics (vintage lens, mist, straylight, bloom, vignette, acutance), age, gold
+(Renderer 1), the film stage (halation, physical grain, stock cube), damage, prints and viewing modes,
+classic grain, dust, scratches, weave. Their parity tests and bounds are in `docs/gpu.md`.
+
+Still on the CPU (the graph downloads, runs `apply`, and uploads again for the next GPU stage):
+- Frames (`FrameStage`): a chain of Pillow operations (rounded rectangles, box blurs, Lanczos and bicubic
+  resizes, line drawing) that each need an exact port of libImaging; it is the last stage, so it costs
+  one download plus its CPU time.
+- Tube (Renderer 2): `Graph::run` must stop after it, its Pillow resize coefficients are private to
+  `pil.cpp`, and playback and export carry its charge in a host `Tube` outside the graph.
+- Grades the device path cannot hold in its two RGB buffers: Renderer 1's Python halation in optics,
+  mist blurred at full size, the projector with Sharpen, `lab.blur` copies that do not fit, gold's
+  discrete sites with grain, and White point equal to Black point (NaN). See `docs/gpu.md` per lane.
+- The crystal engine keeps its own Vulkan path (unchanged).
+
+### Remaining misses
+
+- Every bench target is met now. What is left of the 1080p grain + halation frame (26 ms): film stage
+  kernels about 11.5 ms (22 passes; the halation and grain-cloud blurs in `pixel.inc` read every tap from
+  global memory, 2.8 ms for the widest), PCIe copies about 5 ms, host staging copies about 4 ms, 8-bit
+  `encode` on the CPU about 2 ms. Next steps by gain: a shared-memory version of the film blurs in
+  `film.comp` (same sum order, so the same output); overlap the download copy with the host copy in
+  chunks (events), about -2 ms each way.
+- 24 MP export is about 2 s: the graph is about 0.55 s of it (film kernels about 0.38 s: blur radius grows
+  with the frame), the rest is PNG decode and JPEG/TIFF encode on the CPU.
+- `Renderer::submit` on Vulkan caches only the last stage of each resident run, so a change to any key
+  reruns the whole run (26 ms against 14 ms for `Graph::run`; the source hash and the output compare are
+  the difference). The viewer still calls `Graph::run`. Cache per stage boundary that the next change can
+  hit (e.g. split runs at the first key that changed) before wiring it in.
+- Peak RSS for the slider rose from 923 to 1379 MB at 50438fa (not investigated); this pass does not
+  change it.
+- On llvmpipe, `crystal_vk` and `microscope` fail (crystal counts differ); they fail the same way at
+  50438fa, and the crystal path is untouched here. The stage parity tests pass on llvmpipe.
+
+## 2.0.0 performance pass: before and after
 
 Before: `2486466` (branch `next` before this pass). After: this commit. p50 (p95) in ms.
 
@@ -50,7 +138,7 @@ Before: `2486466` (branch `next` before this pass). After: this commit. p50 (p95
 Output is unchanged: ctest (39 entries, every parity test against 1.0) passes before and after, and
 `lumen-cli benchmark` still repeats frame 0 exactly after other frames on both devices.
 
-## What was slow and what changed
+### What was slow and what changed
 
 Profiled per stage (`bench stages`) and by timing inside the film stage, the 1080p grain + halation frame
 spent its time in: allocation page faults and full-frame copies (every disabled stage copied its input;
@@ -78,7 +166,7 @@ Tried and dropped: parallel row copies around the Vulkan tiles and parallel stag
 regions per tile made the film stage several times slower under load); Vulkan tiles of 1024 (no gain:
 the GPU is busy about half of the film stage's time, the rest is host copies).
 
-## Remaining misses
+### Remaining misses (at 2.0.0)
 
 - **1080p preview with grain and halation: 63 ms (16 fps) against 30-60 fps.** Split: film stage about
   30 ms on Vulkan (GPU busy about 20 ms: 22 kernel passes over 12 tiles of 512 + 32 px border, plus about

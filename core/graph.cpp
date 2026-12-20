@@ -47,8 +47,8 @@ Image Graph::run(const Image& in, const Settings& grade, const FrameInfo& f) con
     // downloaded before the next CPU stage and at the end. No device, or any failure on the device
     // (storage range, memory, device lost): the whole graph runs again with apply().
     if (backend == Backend::Vulkan) try {
-        Image y = x;
-        GpuFrame gpu(y);  // holds y by reference: pass() works on y in place
+        Image y;
+        GpuFrame gpu(y, &x);  // uploads x at the first finish(), then works on y in place
         pass(y, s, f, &gpu);
         return y;
     } catch (const std::exception&) {

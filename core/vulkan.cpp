@@ -8,6 +8,9 @@
 #include <memory>
 #include <stdexcept>
 #include <unordered_map>
+#ifdef __linux__
+#include <sys/mman.h>
+#endif
 namespace {
 using namespace std;
 bool lost=false;  // VK_ERROR_DEVICE_LOST seen: gpu() builds a new device next time
@@ -316,7 +319,7 @@ void crystalDispatch(void* host,size_t bytes,const CrystalPush& push,uint32_t ce
     gpu().crystal(host,bytes,push,groups);
 }
 
-GpuFrame::GpuFrame(Image& host):host(host){
+GpuFrame::GpuFrame(Image& host,const Image* source):host(host),src(source){
     std::lock_guard lock(renderLock);
     limit=gpu().limit;
 }
@@ -326,21 +329,25 @@ void GpuFrame::film(std::vector<float> tables,int off,std::vector<Tile> tiles){
 }
 void GpuFrame::finish(){
     using namespace std;
-    if(ops.empty())return;
+    if(ops.empty()){
+        if(src)host=*src,src=nullptr;
+        return;
+    }
     lock_guard lock(renderLock);
     GPU& g=gpu();
-    const VkDeviceSize px=VkDeviceSize(host.width)*host.height,rgb=12*px,lum=4*px;
-    const bool lumaIn=!host.luma.empty();
+    const Image& in=src?*src:host;
+    const VkDeviceSize px=VkDeviceSize(in.width)*in.height,rgb=12*px,lum=4*px;
+    const bool lumaIn=!in.luma.empty();
     bool lumaOut=false;
     // Staging holds the frame, its luma, then each op's tables; passes read theirs from aux, the film
     // stage from its scratch buffer after the tile planes.
     const VkDeviceSize align=max<VkDeviceSize>(16,g.align);
     auto up=[&](VkDeviceSize v){return (v+align-1)/align*align;};
-    vector<VkDeviceSize> src,dst;
+    vector<VkDeviceSize> at,dst;
     VkDeviceSize end=rgb+lum,auxEnd=0,scratchEnd=0;
     for(const auto& op:ops){
         const VkDeviceSize bytes=4*op.pass.tables.size();
-        end=up(end);src.push_back(end);end+=bytes;
+        end=up(end);at.push_back(end);end+=bytes;
         if(op.tiles.empty()){auxEnd=up(auxEnd);dst.push_back(auxEnd);auxEnd+=max<VkDeviceSize>(bytes,4);}
         else {dst.push_back(4ull*op.off);scratchEnd=max<VkDeviceSize>(scratchEnd,4ull*op.off+bytes);}
     }
@@ -352,9 +359,9 @@ void GpuFrame::finish(){
     g.grow(g.aux,max<VkDeviceSize>(auxEnd,16),device,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     if(scratchEnd)g.grow(g.scratch,scratchEnd,device,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     char* m=static_cast<char*>(g.hostMapped);
-    memcpy(m,host.data.data(),rgb);
-    if(lumaIn)memcpy(m+rgb,host.luma.data(),lum);
-    for(size_t i=0;i<ops.size();++i)memcpy(m+src[i],ops[i].pass.tables.data(),4*ops[i].pass.tables.size());
+    memcpy(m,in.data.data(),rgb);
+    if(lumaIn)memcpy(m+rgb,in.luma.data(),lum);
+    for(size_t i=0;i<ops.size();++i)memcpy(m+at[i],ops[i].pass.tables.data(),4*ops[i].pass.tables.size());
 
     check(vkResetDescriptorPool(g.d,g.framePool,0));
     check(vkResetCommandBuffer(g.cb,0));
@@ -368,7 +375,7 @@ void GpuFrame::finish(){
     copyBuf(g.host.buf.b,g.rgb[0].buf.b,0,0,rgb);
     if(lumaIn)copyBuf(g.host.buf.b,g.luma.buf.b,rgb,0,lum);
     for(size_t i=0;i<ops.size();++i)
-        copyBuf(g.host.buf.b,ops[i].tiles.empty()?g.aux.buf.b:g.scratch.buf.b,src[i],dst[i],4*ops[i].pass.tables.size());
+        copyBuf(g.host.buf.b,ops[i].tiles.empty()?g.aux.buf.b:g.scratch.buf.b,at[i],dst[i],4*ops[i].pass.tables.size());
     g.full();
     int cur=0;
     for(size_t i=0;i<ops.size();++i){
@@ -390,7 +397,7 @@ void GpuFrame::finish(){
         VkDescriptorSet set=g.bind({{g.scratch.buf.b,0,scratchEnd}});
         vkCmdBindDescriptorSets(g.cb,VK_PIPELINE_BIND_POINT_COMPUTE,g.frameLayout,0,1,&set,0,nullptr);
         vector<VkBufferCopy> rows;
-        const int w=host.width;
+        const int w=in.width;
         for(const Tile& t:op.tiles){
             rows.clear();
             for(int j=0;j<t.H;++j)rows.push_back({12ull*(size_t(t.y0+j)*w+t.x0),12ull*j*t.W,12ull*t.W});
@@ -418,6 +425,21 @@ void GpuFrame::finish(){
     check(vkQueueSubmit(g.queue,1,&submit,VK_NULL_HANDLE));
     check(vkQueueWaitIdle(g.queue));
     ops.clear();
-    memcpy(host.data.data(),m,rgb);
-    if(lumaOut){host.luma.resize(px);memcpy(host.luma.data(),m+rgb,lum);}
+    const float* f=reinterpret_cast<const float*>(m);
+    if(src){
+        host.width=src->width,host.height=src->height,host.redevelop=src->redevelop;
+        // A new frame, written once by the copy (no zero fill). A frame past glibc's mmap threshold
+        // (setupRendering: 128 MB, a 24 MP export) is fresh pages each time: 4 KB faults cost more
+        // than the copy (~200 ms at 24 MP), so it takes transparent huge pages.
+        host.data.reserve(3*px);
+#ifdef __linux__
+        const uintptr_t a=(reinterpret_cast<uintptr_t>(host.data.data())+(1<<21)-1)&~uintptr_t((1<<21)-1);
+        const uintptr_t b=(reinterpret_cast<uintptr_t>(host.data.data()+3*px))&~uintptr_t((1<<21)-1);
+        if(rgb>=(VkDeviceSize(128)<<20) && b>a)madvise(reinterpret_cast<void*>(a),b-a,MADV_HUGEPAGE);
+#endif
+        host.data.assign(f,f+3*px);
+        if(!lumaOut)host.luma=src->luma;
+        src=nullptr;
+    } else memcpy(host.data.data(),m,rgb);
+    if(lumaOut)host.luma.assign(f+3*px,f+4*px);
 }

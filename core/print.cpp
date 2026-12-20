@@ -322,8 +322,7 @@ Image PrintStage::apply(Image in, const Settings& s, const FrameInfo&) const {
     return v;
 }
 
-Image encode(const Image& in, bool precise) {
-    Image out = in;
+Image encode(Image out, bool precise) {
     float* d = out.data.data();
 #pragma omp parallel for
     for (int64_t i = 0; i < int64_t(out.data.size()); ++i)
