@@ -16,3 +16,8 @@ set_tests_properties(cli_version PROPERTIES PASS_REGULAR_EXPRESSION "^lumen-cli 
 add_executable(test_project test_project.cpp)
 target_link_libraries(test_project PRIVATE lumenproject)
 add_test(NAME project COMMAND test_project WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+foreach(name formats recipes)
+  add_executable(test_${name} test_${name}.cpp)
+  target_link_libraries(test_${name} PRIVATE lumenformats)
+  add_test(NAME ${name} COMMAND test_${name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+endforeach()

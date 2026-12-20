@@ -1,0 +1,887 @@
+{
+ "modules": {
+  "Stock": [
+   "Stock",
+   "Mix",
+   "Camera",
+   "Renderer",
+   "Illuminant",
+   "Dev time",
+   "Dev temp",
+   "Discrete sites",
+   "Push pull"
+  ],
+  "Light": [
+   "Exposure",
+   "Midtones",
+   "Whites",
+   "Blacks",
+   "Contrast",
+   "Shadows",
+   "Highlights",
+   "Curve Master 64",
+   "Curve Master 128",
+   "Curve Master 192",
+   "Curve Red 64",
+   "Curve Red 128",
+   "Curve Red 192",
+   "Curve Green 64",
+   "Curve Green 128",
+   "Curve Green 192",
+   "Curve Blue 64",
+   "Curve Blue 128",
+   "Curve Blue 192"
+  ],
+  "Colour": [
+   "Warmth",
+   "Tint",
+   "Vibrance",
+   "Saturation",
+   "Fade",
+   "Red Hue",
+   "Red Saturation",
+   "Red Lightness",
+   "Orange Hue",
+   "Orange Saturation",
+   "Orange Lightness",
+   "Yellow Hue",
+   "Yellow Saturation",
+   "Yellow Lightness",
+   "Green Hue",
+   "Green Saturation",
+   "Green Lightness",
+   "Aqua Hue",
+   "Aqua Saturation",
+   "Aqua Lightness",
+   "Blue Hue",
+   "Blue Saturation",
+   "Blue Lightness",
+   "Purple Hue",
+   "Purple Saturation",
+   "Purple Lightness",
+   "Magenta Hue",
+   "Magenta Saturation",
+   "Magenta Lightness"
+  ],
+  "Texture": [
+   "Grain",
+   "Size",
+   "Chroma",
+   "Seed",
+   "Grain ISO",
+   "Dust",
+   "Analogize",
+   "Push",
+   "Flash",
+   "Grain shadows",
+   "Grain midtones",
+   "Grain highlights",
+   "Crispness",
+   "Dye diffusion",
+   "Flicker",
+   "Weave",
+   "Jitter",
+   "Breathing",
+   "Film fps",
+   "Dust life",
+   "Scratches",
+   "Scratch drift",
+   "Physical",
+   "Gauge"
+  ],
+  "Optics": [
+   "Bloom",
+   "Halation",
+   "Vignette",
+   "Acutance",
+   "Vintage Lens",
+   "Halation threshold",
+   "Clip boost",
+   "Broad halo",
+   "AH backing",
+   "Leak",
+   "Leak warmth",
+   "Leak spread",
+   "Burn",
+   "Burn warmth",
+   "Burn reach"
+  ],
+  "Frames": [
+   "Frame style",
+   "Frame border",
+   "Frame corners",
+   "Gate softness",
+   "Gate roughness",
+   "Gate glow",
+   "Hole glow",
+   "Hole warmth",
+   "Gate flicker",
+   "Gate leaks",
+   "Instant texture",
+   "Instant sheen",
+   "Instant chemistry",
+   "Instant scratches",
+   "Instant margin"
+  ],
+  "Expired": [
+   "Years",
+   "Storage",
+   "Character",
+   "Texture",
+   "Mottle",
+   "Edge Fog",
+   "Lab correction",
+   "Roll"
+  ],
+  "Diffuse": [
+   "Filter",
+   "Strength",
+   "Filter warmth"
+  ],
+  "Prints": [
+   "Output",
+   "Paper",
+   "Print exposure",
+   "Print contrast",
+   "Grade",
+   "Paper warmth",
+   "Shadow toner",
+   "Highlight toner",
+   "Shadows tone",
+   "Highlights tone",
+   "White point",
+   "Black point",
+   "Sharpen"
+  ],
+  "Tube": [
+   "Tube EV",
+   "Traps",
+   "Beam",
+   "Fatigue"
+  ]
+ },
+ "ids": [
+  "",
+  "GOLD_200",
+  "PORTRAIT_160",
+  "NIGHT_500T",
+  "SLIDE_100",
+  "MONO_FINE_100",
+  "MONO_CINE_250",
+  "EXPIRED_400",
+  "REEL_8"
+ ],
+ "cases": [
+  {
+   "base": {},
+   "modules": {
+    "Stock": {
+     "Stock": "GOLD_200",
+     "Mix": 100
+    },
+    "Light": {
+     "Exposure": 4,
+     "Highlights": -22,
+     "Whites": -12,
+     "Shadows": 6
+    },
+    "Colour": {
+     "Warmth": 22,
+     "Vibrance": 8,
+     "Fade": 4
+    },
+    "Texture": {
+     "Grain": 22,
+     "Size": 2,
+     "Chroma": 10,
+     "Physical": 1,
+     "Gauge": 0
+    },
+    "Optics": {
+     "Bloom": 16,
+     "Halation": 18
+    }
+   },
+   "preserve": false,
+   "missing": [],
+   "ok": {
+    "Exposure": 4,
+    "Whites": -12,
+    "Shadows": 6,
+    "Highlights": -22,
+    "Warmth": 22,
+    "Vibrance": 8,
+    "Fade": 4,
+    "Bloom": 16,
+    "Halation": 18,
+    "Grain": 22,
+    "Size": 2,
+    "Chroma": 10,
+    "Stock": 1,
+    "Physical": 1
+   }
+  },
+  {
+   "base": {
+    "Exposure": -7,
+    "Midtones": 30,
+    "Warmth": -15,
+    "Tint": 9,
+    "Years": 12
+   },
+   "modules": {
+    "Stock": {
+     "Stock": "GOLD_200",
+     "Mix": 100
+    },
+    "Light": {
+     "Exposure": 4,
+     "Highlights": -22,
+     "Whites": -12,
+     "Shadows": 6
+    },
+    "Colour": {
+     "Warmth": 22,
+     "Vibrance": 8,
+     "Fade": 4
+    },
+    "Texture": {
+     "Grain": 22,
+     "Size": 2,
+     "Chroma": 10,
+     "Physical": 1,
+     "Gauge": 0
+    },
+    "Optics": {
+     "Bloom": 16,
+     "Halation": 18
+    }
+   },
+   "preserve": false,
+   "missing": [],
+   "ok": {
+    "Exposure": 4,
+    "Whites": -12,
+    "Shadows": 6,
+    "Highlights": -22,
+    "Warmth": 22,
+    "Vibrance": 8,
+    "Fade": 4,
+    "Bloom": 16,
+    "Halation": 18,
+    "Grain": 22,
+    "Size": 2,
+    "Chroma": 10,
+    "Stock": 1,
+    "Physical": 1,
+    "Years": 12
+   }
+  },
+  {
+   "base": {
+    "Exposure": -7,
+    "Midtones": 30,
+    "Warmth": -15,
+    "Tint": 9,
+    "Years": 12
+   },
+   "modules": {
+    "Stock": {
+     "Stock": "GOLD_200",
+     "Mix": 100
+    },
+    "Light": {
+     "Exposure": 4,
+     "Highlights": -22,
+     "Whites": -12,
+     "Shadows": 6
+    },
+    "Colour": {
+     "Warmth": 22,
+     "Vibrance": 8,
+     "Fade": 4
+    },
+    "Texture": {
+     "Grain": 22,
+     "Size": 2,
+     "Chroma": 10,
+     "Physical": 1,
+     "Gauge": 0
+    },
+    "Optics": {
+     "Bloom": 16,
+     "Halation": 18
+    }
+   },
+   "preserve": true,
+   "missing": [],
+   "ok": {
+    "Exposure": -7,
+    "Whites": -12,
+    "Shadows": 6,
+    "Highlights": -22,
+    "Warmth": -15,
+    "Tint": 9,
+    "Vibrance": 8,
+    "Fade": 4,
+    "Bloom": 16,
+    "Halation": 18,
+    "Grain": 22,
+    "Size": 2,
+    "Chroma": 10,
+    "Stock": 1,
+    "Physical": 1,
+    "Years": 12
+   }
+  },
+  {
+   "base": {},
+   "modules": {
+    "Stock": {
+     "Stock": "GOLD_200",
+     "Mix": 70
+    },
+    "Light": {
+     "Contrast": 18,
+     "Shadows": 10,
+     "Highlights": -8,
+     "Curve Red 64": -10,
+     "Curve Green 64": 3,
+     "Curve Blue 64": 8
+    },
+    "Colour": {
+     "Warmth": -38,
+     "Tint": 6,
+     "Saturation": 6
+    },
+    "Texture": {
+     "Grain": 40,
+     "Size": 5,
+     "Chroma": 25,
+     "Physical": 1,
+     "Push": 4,
+     "Gauge": 0
+    },
+    "Optics": {
+     "Halation": 70,
+     "Bloom": 14,
+     "Vignette": 18
+    }
+   },
+   "preserve": false,
+   "missing": [],
+   "ok": {
+    "Mix": 70,
+    "Contrast": 18,
+    "Shadows": 10,
+    "Highlights": -8,
+    "Warmth": -38,
+    "Tint": 6,
+    "Saturation": 6,
+    "Bloom": 14,
+    "Halation": 70,
+    "Vignette": 18,
+    "Grain": 40,
+    "Size": 5,
+    "Chroma": 25,
+    "Push": 4,
+    "Curve Red 64": -10,
+    "Curve Green 64": 3,
+    "Curve Blue 64": 8,
+    "Stock": 1,
+    "Physical": 1
+   }
+  },
+  {
+   "base": {},
+   "modules": {
+    "Stock": {
+     "Stock": "GOLD_200",
+     "Mix": 60
+    },
+    "Light": {
+     "Contrast": 6,
+     "Highlights": -10
+    },
+    "Colour": {
+     "Vibrance": 4,
+     "Saturation": -6
+    },
+    "Texture": {
+     "Grain": 38,
+     "Size": 4,
+     "Chroma": 15,
+     "Physical": 1,
+     "Weave": 14,
+     "Gauge": 2
+    },
+    "Optics": {
+     "Halation": 10,
+     "Vignette": 10
+    }
+   },
+   "preserve": false,
+   "missing": [],
+   "ok": {
+    "Mix": 60,
+    "Contrast": 6,
+    "Highlights": -10,
+    "Vibrance": 4,
+    "Saturation": -6,
+    "Halation": 10,
+    "Vignette": 10,
+    "Grain": 38,
+    "Size": 4,
+    "Chroma": 15,
+    "Weave": 14,
+    "Gauge": 2,
+    "Stock": 1,
+    "Physical": 1
+   }
+  },
+  {
+   "base": {},
+   "modules": {},
+   "preserve": false,
+   "missing": [],
+   "ok": {}
+  },
+  {
+   "base": {},
+   "modules": {
+    "Light": {
+     "Exposure": 3,
+     "Future knob": 1
+    }
+   },
+   "preserve": false,
+   "missing": [
+    "Unsupported setting Future knob"
+   ],
+   "ok": {
+    "Exposure": 3
+   }
+  },
+  {
+   "base": {},
+   "modules": {
+    "Stock": {
+     "Stock": "USER_0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   },
+   "preserve": false,
+   "missing": [
+    "Missing film stock USER_0000000000000000000000000000000000000000000000000000000000000000"
+   ],
+   "error": "Missing film stock USER_0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "base": {},
+   "modules": {
+    "Light": {
+     "Exposure": 99
+    }
+   },
+   "preserve": false,
+   "missing": [
+    "Invalid value for Exposure"
+   ],
+   "error": "Invalid value for Exposure"
+  },
+  {
+   "base": {},
+   "modules": {
+    "Light": {
+     "Exposure": true
+    }
+   },
+   "preserve": false,
+   "missing": [
+    "Invalid value for Exposure"
+   ],
+   "error": "Invalid value for Exposure"
+  },
+  {
+   "base": {},
+   "modules": {
+    "Light": {
+     "Exposure": 2.0
+    }
+   },
+   "preserve": false,
+   "missing": [
+    "Invalid value for Exposure"
+   ],
+   "error": "Invalid value for Exposure"
+  },
+  {
+   "base": {
+    "Renderer": 1,
+    "Stock": 1
+   },
+   "modules": {
+    "Stock": {
+     "Stock": ""
+    }
+   },
+   "preserve": false,
+   "missing": [],
+   "ok": {}
+  },
+  {
+   "base": {
+    "Renderer": 1,
+    "Stock": 1
+   },
+   "modules": {
+    "Stock": {
+     "Stock": "NIGHT_500T"
+    }
+   },
+   "preserve": false,
+   "missing": [],
+   "ok": {
+    "Stock": 3
+   }
+  },
+  {
+   "base": {
+    "Renderer": 1,
+    "Stock": 1
+   },
+   "modules": {
+    "Light": {
+     "Exposure": 1
+    }
+   },
+   "preserve": false,
+   "missing": [],
+   "ok": {
+    "Exposure": 1,
+    "Renderer": 1,
+    "Stock": 1
+   }
+  },
+  {
+   "base": {
+    "Mix": 40,
+    "Grain": 9,
+    "Stock": 3
+   },
+   "modules": {
+    "Stock": {
+     "Renderer": 2
+    }
+   },
+   "preserve": true,
+   "missing": [],
+   "ok": {
+    "Grain": 9,
+    "Renderer": 2
+   }
+  },
+  {
+   "base": {
+    "Grain": 9
+   },
+   "modules": {
+    "Mystery": {
+     "Grain": 4,
+     "Size": 3
+    }
+   },
+   "preserve": false,
+   "missing": [],
+   "ok": {
+    "Grain": 4,
+    "Size": 3
+   }
+  }
+ ],
+ "captures": [
+  {
+   "p": {
+    "Exposure": 5,
+    "Grain": 40,
+    "Years": 3
+   },
+   "modules": [
+    "Light",
+    "Texture"
+   ],
+   "recipe": {
+    "format_version": 1,
+    "name": "Cap",
+    "modules": {
+     "Light": {
+      "Exposure": 5
+     },
+     "Texture": {
+      "Grain": 40
+     }
+    }
+   }
+  },
+  {
+   "p": {
+    "Mix": 80,
+    "Warmth": 10,
+    "Stock": 1,
+    "Bypass Color": 1
+   },
+   "modules": [
+    "Stock",
+    "Light",
+    "Colour",
+    "Texture",
+    "Optics",
+    "Frames",
+    "Expired",
+    "Diffuse",
+    "Prints",
+    "Tube"
+   ],
+   "recipe": {
+    "format_version": 1,
+    "name": "Cap",
+    "modules": {
+     "Stock": {
+      "Stock": "GOLD_200",
+      "Mix": 80
+     },
+     "Light": {},
+     "Colour": {},
+     "Texture": {},
+     "Optics": {},
+     "Frames": {},
+     "Expired": {},
+     "Diffuse": {},
+     "Prints": {},
+     "Tube": {}
+    }
+   }
+  },
+  {
+   "p": {
+    "Mix": 80,
+    "Exposure": -3,
+    "Renderer": 2,
+    "Stock": 2
+   },
+   "modules": [
+    "Stock",
+    "Light"
+   ],
+   "recipe": {
+    "format_version": 1,
+    "name": "Cap",
+    "modules": {
+     "Stock": {
+      "Stock": "PORTRAIT_160",
+      "Mix": 80,
+      "Renderer": 2
+     },
+     "Light": {
+      "Exposure": -3
+     }
+    }
+   }
+  }
+ ],
+ "starters": {
+  "Golden Summer": [
+   [
+    "Bloom",
+    16
+   ],
+   [
+    "Chroma",
+    10
+   ],
+   [
+    "Exposure",
+    4
+   ],
+   [
+    "Fade",
+    4
+   ],
+   [
+    "Grain",
+    22
+   ],
+   [
+    "Halation",
+    18
+   ],
+   [
+    "Highlights",
+    -22
+   ],
+   [
+    "Physical",
+    1
+   ],
+   [
+    "Shadows",
+    6
+   ],
+   [
+    "Size",
+    2
+   ],
+   [
+    "Stock",
+    1
+   ],
+   [
+    "Vibrance",
+    8
+   ],
+   [
+    "Warmth",
+    22
+   ],
+   [
+    "Whites",
+    -12
+   ]
+  ],
+  "Himalayan Documentary": [
+   [
+    "Chroma",
+    15
+   ],
+   [
+    "Contrast",
+    6
+   ],
+   [
+    "Gauge",
+    2
+   ],
+   [
+    "Grain",
+    38
+   ],
+   [
+    "Halation",
+    10
+   ],
+   [
+    "Highlights",
+    -10
+   ],
+   [
+    "Mix",
+    60
+   ],
+   [
+    "Physical",
+    1
+   ],
+   [
+    "Saturation",
+    -6
+   ],
+   [
+    "Size",
+    4
+   ],
+   [
+    "Stock",
+    1
+   ],
+   [
+    "Vibrance",
+    4
+   ],
+   [
+    "Vignette",
+    10
+   ],
+   [
+    "Weave",
+    14
+   ]
+  ],
+  "Tokyo After Midnight": [
+   [
+    "Bloom",
+    14
+   ],
+   [
+    "Chroma",
+    25
+   ],
+   [
+    "Contrast",
+    18
+   ],
+   [
+    "Curve Blue 64",
+    8
+   ],
+   [
+    "Curve Green 64",
+    3
+   ],
+   [
+    "Curve Red 64",
+    -10
+   ],
+   [
+    "Grain",
+    40
+   ],
+   [
+    "Halation",
+    70
+   ],
+   [
+    "Highlights",
+    -8
+   ],
+   [
+    "Mix",
+    70
+   ],
+   [
+    "Physical",
+    1
+   ],
+   [
+    "Push",
+    4
+   ],
+   [
+    "Saturation",
+    6
+   ],
+   [
+    "Shadows",
+    10
+   ],
+   [
+    "Size",
+    5
+   ],
+   [
+    "Stock",
+    1
+   ],
+   [
+    "Tint",
+    6
+   ],
+   [
+    "Vignette",
+    18
+   ],
+   [
+    "Warmth",
+    -38
+   ]
+  ]
+ }
+}

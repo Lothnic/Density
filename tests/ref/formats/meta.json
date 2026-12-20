@@ -1,0 +1,355 @@
+[
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "ok": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "digest": "USER_3de79d94f7c2302fbcf000709a2e28183865ef1e542d2231da8d470f7231e0a2"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "slide",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "error": "Invalid profile kind"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 5,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "error": "Invalid profile data"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 6400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "ok": {
+   "name": "Look",
+   "iso": 6400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "digest": "USER_f3a14d263801a250281110162496b293353c7ec41f4b341ebe4d140f55b9db0f"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 6401,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "error": "Invalid profile data"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 0,
+   "source": "Test",
+   "edge": 33
+  },
+  "ok": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 0.0,
+   "source": "Test",
+   "edge": 33
+  },
+  "digest": "USER_e903958acddc0f351a9f0f1c86689a00022f5b97fcf9e84c944ada47a5886f2c"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 2.5,
+   "source": "Test",
+   "edge": 33
+  },
+  "error": "Invalid profile data"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 1
+  },
+  "error": "Invalid profile data"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 65
+  },
+  "ok": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 65
+  },
+  "digest": "USER_aec4f8aade6d4dfe9a41813e101014ba4f097d52b4727260b08216186c759629"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 66
+  },
+  "error": "Invalid profile data"
+ },
+ {
+  "args": {
+   "name": "   ",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "error": "Invalid name or source"
+ },
+ {
+  "args": {
+   "name": "  Padded  ",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "ok": {
+   "name": "Padded",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "digest": "USER_f3a08e1671febbb84404a8b88c46569c7dbfaca719c4d05867e27f17c20c58da"
+ },
+ {
+  "args": {
+   "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "error": "Invalid name or source"
+ },
+ {
+  "args": {
+   "name": "\u00dcn\u00efcode \ud834\udd1e",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "ok": {
+   "name": "\u00dcn\u00efcode \ud834\udd1e",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "digest": "USER_e12d9e08da8b0bcb9587b2b0001f03d2dc96d3ad675b35df9913985318129a74"
+ },
+ {
+  "args": {
+   "name": "tab\t",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33
+  },
+  "error": "Invalid name or source"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+   "edge": 33
+  },
+  "error": "Invalid name or source"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "",
+   "edge": 33
+  },
+  "ok": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "",
+   "edge": 33
+  },
+  "digest": "USER_3620d049b6b53e29473c257f9f0a495d7ab238c284a3772925897080752050e5"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33,
+   "status": "Calibrated",
+   "reference": "measurement"
+  },
+  "ok": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33,
+   "status": "Calibrated",
+   "reference": "measurement"
+  },
+  "digest": "USER_3a3ad7261b948c6d843ce941370ab551fd053e5c92e8ec4c3772984fe9b8d290"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33,
+   "status": "Calibrated",
+   "reference": "none"
+  },
+  "error": "Invalid status or reference type"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33,
+   "status": "Experimental",
+   "reference": "datasheet"
+  },
+  "ok": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33,
+   "status": "Experimental",
+   "reference": "datasheet"
+  },
+  "digest": "USER_f39fdd55b7a082e44e98e7f1496b84d3526fcb90559e9a8de71b098e13837144"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.2,
+   "source": "Test",
+   "edge": 33,
+   "status": "Gone",
+   "reference": "datasheet"
+  },
+  "error": "Invalid status or reference type"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1,
+   "source": "Test",
+   "edge": 33
+  },
+  "ok": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1.0,
+   "source": "Test",
+   "edge": 33
+  },
+  "digest": "USER_ea33e96ac102f07b924ed99996752b9378664e15429dc24c9a5c3e070b494007"
+ },
+ {
+  "args": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1e-05,
+   "source": "Test",
+   "edge": 33
+  },
+  "ok": {
+   "name": "Look",
+   "iso": 400,
+   "kind": "negative",
+   "grain": 1e-05,
+   "source": "Test",
+   "edge": 33
+  },
+  "digest": "USER_f67eff7d78dec35149e10a898cc0a73f602caf81fbf47650972d157c832e29b2"
+ }
+]

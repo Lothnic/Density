@@ -1,0 +1,18 @@
+{
+ "format": ".lstock",
+ "format_version": 1,
+ "origin": "Test bench",
+ "version": "1",
+ "status": "Experimental",
+ "reference": "none",
+ "sha256": "6b9190bfff31f59ecec752548b8297143acf69cb7b9e8ab2584f38b7b50300a6",
+ "content": {
+  "name": "Look",
+  "iso": 400,
+  "kind": "negative",
+  "grain": 1.2,
+  "source": "Test",
+  "edge": 2,
+  "table": "AAAAAAAAAAAAAAAAZmZmPwAAAAAAAAAAAAAAAM3MTD8AAAAAZmZmP83MTD8AAAAAAAAAAAAAAAAAAIA/ZmZmPwAAAAAAAIA/AAAAAM3MTD8AAIA/ZmZmP83MTD8AAIA/"
+ }
+}

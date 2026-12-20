@@ -1,5 +1,6 @@
 // 1.0 projects.py and the project parts of main.Desk (load, save, remember/undo).
 #include "project.h"
+#include "lut.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -27,24 +28,6 @@ static std::string slurp(const fs::path& path) {
     std::ostringstream s;
     s << f.rdbuf();
     return s.str();
-}
-
-// portable.data_dir (same rule as lut.cpp profileDir).
-static fs::path dataDir() {
-    const char* home = std::getenv("HOME");
-    fs::path base = home ? home : "";
-#if defined(_WIN32)
-    const char* local = std::getenv("LOCALAPPDATA");
-    if (!local || !*local) local = std::getenv("APPDATA");
-    const char* profile = std::getenv("USERPROFILE");
-    base = local && *local ? fs::path(local) : fs::path(profile ? profile : "") / "AppData" / "Local";
-#elif defined(__APPLE__)
-    base = base / "Library" / "Application Support";
-#else
-    const char* xdg = std::getenv("XDG_DATA_HOME");
-    base = xdg && *xdg ? fs::path(xdg) : base / ".local" / "share";
-#endif
-    return base;
 }
 
 static fs::path resolved(const fs::path& p) { return fs::weakly_canonical(fs::absolute(p)); }  // Path.resolve()
@@ -283,7 +266,7 @@ void writeAtomic(const fs::path& path, const std::string& text) {
 
 fs::path recoveryDir() {
     const char* dir = std::getenv("LUMEN_RECOVERY_DIR");
-    return dir && *dir ? fs::path(dir) : dataDir() / "LumenDesk" / "recovery";
+    return dir && *dir ? fs::path(dir) : fs::path(dataDir()) / "LumenDesk" / "recovery";
 }
 
 static bool isSnapshot(const fs::path& p) {

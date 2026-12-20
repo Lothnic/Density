@@ -1,0 +1,58 @@
+[
+ {
+  "content": {},
+  "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+ },
+ {
+  "content": {
+   "settings": {
+    "Grain": 32,
+    "Size": 4.5
+   }
+  },
+  "sha256": "ba763b7af4a63628c7ea80ea9b520b0b7d47af69bec9ce2086428cb948ddac67"
+ },
+ {
+  "content": {
+   "b": [
+    1,
+    2.0,
+    -0.0,
+    0.1,
+    1e-07,
+    1e+16,
+    1.5e+300,
+    123456789.123,
+    true,
+    false,
+    null
+   ],
+   "a": "x"
+  },
+  "sha256": "c32d52006eca4254c716fad4a756ff256e1b6f3dc993766e1cbae325b76560aa"
+ },
+ {
+  "content": {
+   "name": "\u00dcn\u00efcode \ud834\udd1e \"q\" \\ \n\t\u007f\u0001 \u00b7",
+   "z": {
+    "y": {
+     "x": []
+    }
+   },
+   "\u00c9": 1,
+   "e": 2
+  },
+  "sha256": "124e7ed1189c0c939aef6f7e3ce872f6489d62110837fe45ea6cd4dfc483eb74"
+ },
+ {
+  "content": {
+   "settings": {
+    "k": -3,
+    "big": 9007199254740993,
+    "neg": -1e-05,
+    "third": 0.3333333333333333
+   }
+  },
+  "sha256": "c643cd2f8907c89897e2ff500d1077afd75080fb7ba1eb38ab3de25c8b37d037"
+ }
+]

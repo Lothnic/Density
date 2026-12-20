@@ -29,7 +29,9 @@ constexpr size_t maxBytes = 32 * 1024 * 1024;
 [[noreturn]] void bad(const string& message) { throw std::invalid_argument(message); }
 
 // Python's strict UTF-8 decoder: no overlongs, surrogates or code points past U+10FFFF.
-bool utf8(string_view s, std::u32string* out = nullptr) {
+}  // namespace
+
+bool utf8(string_view s, std::u32string* out) {
     for (size_t i = 0; i < s.size();) {
         unsigned char c = s[i];
         char32_t cp;
@@ -53,6 +55,7 @@ bool utf8(string_view s, std::u32string* out = nullptr) {
     return true;
 }
 
+namespace {
 string readFile(const fs::path& path, size_t limit) {
     std::ifstream in(path, std::ios::binary);
     if (!in) throw std::runtime_error("Cannot read " + path.string());
@@ -252,6 +255,8 @@ Lut parseHald(const string& data, const string& path, bool png) {
     return t;
 }
 
+}  // namespace
+
 // Python repr() of a float, as json.dumps writes it.
 string pyRepr(double v) {
     char buf[64];
@@ -306,6 +311,7 @@ bool printable(const std::u32string& s) {
     return true;
 }
 
+namespace {
 const Stock builtins[] = {
     // stocks.BUILTIN, then catalogue.CATALOGUE in order.
     {"GOLD_200", "Harvest 200", "Color Negative · physical model", "Gold200_Physical_Preview.cube", 200, false, false, 1, 80, .3, .1, {1, .35, .12}},
@@ -361,6 +367,10 @@ Image sampleLut(const Lut& t, const Image& in) {
 
 string profileDir() {
     if (const char* dir = std::getenv("LUMEN_PROFILE_DIR"); dir && *dir) return dir;
+    return (fs::path(dataDir()) / "LumenDesk" / "films").string();
+}
+
+string dataDir() {
     const char* home = std::getenv("HOME");
     fs::path base = home ? home : "";
 #if defined(_WIN32)
@@ -374,7 +384,7 @@ string profileDir() {
     const char* xdg = std::getenv("XDG_DATA_HOME");
     base = xdg && *xdg ? fs::path(xdg) : base / ".local" / "share";
 #endif
-    return (base / "LumenDesk" / "films").string();
+    return base.string();
 }
 
 std::pair<Stock, Lut> readUserStock(const string& dir, const string& key) {

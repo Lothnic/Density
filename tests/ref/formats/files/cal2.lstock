@@ -1,0 +1,18 @@
+{
+ "format": ".lstock",
+ "format_version": 1,
+ "origin": "Lumen Desk",
+ "version": "1",
+ "status": "Calibrated",
+ "reference": "measurement",
+ "sha256": "9e9c7dd25b57e1bc01f49760e3a21e1a7e126fdff6d1ed8e41866bbc52b2b48d",
+ "content": {
+  "name": "Look cal",
+  "iso": 400,
+  "kind": "negative",
+  "grain": 1.2,
+  "source": "Test",
+  "edge": 2,
+  "table": "AAAAAAAAAAAAAAAAZmZmPwAAAAAAAAAAAAAAAM3MTD8AAAAAZmZmP83MTD8AAAAAAAAAAAAAAAAAAIA/ZmZmPwAAAAAAAIA/AAAAAM3MTD8AAIA/ZmZmP83MTD8AAIA/"
+ }
+}

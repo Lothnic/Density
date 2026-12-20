@@ -1,0 +1,14 @@
+{
+ "format": ".lstock",
+ "format_version": 1,
+ "origin": "Test bench",
+ "version": "2.1",
+ "status": "Calibrated",
+ "reference": "measurement",
+ "sha256": "d773f103da76da99c120c5ca90cbc2605a0edbc8ea2ef1555a03aedfd8c2c69b",
+ "content": {
+  "name": "x",
+  "edge": 2,
+  "table": ""
+ }
+}
