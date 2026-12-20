@@ -13,6 +13,9 @@ Rectangle {
     readonly property alias grid: grid
     signal openMedia(string path)
 
+    // Covers the viewer underneath: its controls and pan/zoom take no clicks or wheel through this.
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
+
     LibraryModel {
         id: library
         onOpenMedia: path => root.openMedia(path)
@@ -144,5 +147,7 @@ Rectangle {
             Label { objectName: "note"; text: library.note; color: Theme.muted; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.Wrap }
         }
     }
-    Component.onCompleted: library.rescan()  // 1.0 showEvent: refresh, then scan
+    // 1.0 showEvent: refresh, then scan, each time the Library is shown.
+    Component.onCompleted: library.rescan()
+    onVisibleChanged: if (visible) library.rescan()
 }

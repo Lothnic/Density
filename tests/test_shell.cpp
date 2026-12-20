@@ -76,6 +76,15 @@ int main(int argc, char** argv) {
     key(Qt::Key_L, Qt::ControlModifier);
     CHECK(desk->workspace() == 0 && find("workspaces")->property("currentIndex").toInt() == 0);
     CHECK(find("workspaceStack")->property("currentIndex").toInt() == 0);
+    // Ctrl+PgDown / Ctrl+Tab and Ctrl+PgUp step through the workspaces, wrapping.
+    key(Qt::Key_PageDown, Qt::ControlModifier);
+    CHECK(desk->workspace() == 1);
+    key(Qt::Key_Tab, Qt::ControlModifier);
+    CHECK(desk->workspace() == 2);
+    key(Qt::Key_PageUp, Qt::ControlModifier);
+    key(Qt::Key_PageUp, Qt::ControlModifier);
+    key(Qt::Key_PageUp, Qt::ControlModifier);
+    CHECK(desk->workspace() == 5 && find("workspaces")->property("currentIndex").toInt() == 5);
     find("workspaces")->setProperty("currentIndex", 4);
     CHECK(desk->workspace() == 4 && find("workspaceStack")->property("currentIndex").toInt() == 4);
     CHECK(find("bottomPanel")->property("label").toString() == "Filmstrip");
@@ -119,6 +128,17 @@ int main(int argc, char** argv) {
     auto* viewer = engine.rootContext()->contextProperty("viewer").value<Viewer*>();
     for (int i = 0; i < 500 && (viewer->busy() || viewer->image(false).size() != QSize(1300, 894)); ++i) QTest::qWait(10);
     CHECK(viewer->image(false).size() == QSize(1300, 894) && viewer->imageSize() == QSize(1600, 1100));
+    // Library, Microscope and Deliver cover the viewer: a double-click on them leaves its view alone.
+    for (int ws : {0, 4, 5}) {
+        desk->setWorkspace(ws);
+        settle();
+        auto* canvas = qobject_cast<QQuickItem*>(find("canvas"));
+        QTest::mouseDClick(window, Qt::LeftButton, {}, canvas->mapToScene(QPointF(3, canvas->height() / 2)).toPoint());
+        settle();
+        CHECK(viewer->fit());
+    }
+    desk->setWorkspace(3);
+    settle();
 
     // B toggles the original; Split is the other compare mode.
     key(Qt::Key_B);

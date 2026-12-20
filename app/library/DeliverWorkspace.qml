@@ -19,6 +19,9 @@ Rectangle {
     property alias end: deliver.end
 
     DeliverModel { id: deliver }
+
+    // Covers the viewer underneath: its controls and pan/zoom take no clicks or wheel through this.
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
     FileDialog {
         id: target
         title: "Choose a new file"
@@ -46,8 +49,10 @@ Rectangle {
         anchors.margins: 12
         spacing: 16
         ColumnLayout {
-            Layout.preferredWidth: Theme.adjustments
-            Layout.maximumWidth: Theme.adjustments
+            objectName: "settings"
+            // At most half the width: the queue keeps room to read job names and status.
+            Layout.preferredWidth: Math.min(Theme.adjustments, (root.width - 57) / 2)
+            Layout.maximumWidth: Layout.preferredWidth
             Layout.fillHeight: true
             spacing: 8
             Caption { text: "Source" }
@@ -55,6 +60,7 @@ Rectangle {
             Caption { text: "Format" }
             Choice {
                 objectName: "format"
+                Accessible.name: "Format"
                 Layout.fillWidth: true
                 model: deliver.formats
                 textRole: "label"
@@ -65,6 +71,7 @@ Rectangle {
             Caption { text: "Codec"; visible: deliver.movie }
             Choice {
                 objectName: "codec"
+                Accessible.name: "Codec"
                 visible: deliver.movie
                 Layout.fillWidth: true
                 model: deliver.codecs

@@ -49,6 +49,7 @@ Popup {
         RowLayout {
             ComboBox {
                 objectName: "zoom"
+                Accessible.name: "Zoom"
                 model: ["100%", "200%", "400%"]
                 currentIndex: root.ins.zoomIndex
                 onActivated: (i) => root.ins.zoomIndex = i

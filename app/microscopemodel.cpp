@@ -66,21 +66,20 @@ MicroscopeBackend* MicroscopeBackend::create(QQmlEngine* engine, QJSEngine*) {
     auto* grade = qobject_cast<GradeModel*>(engine->rootContext()->contextProperty("grade").value<QObject*>());
     auto* viewer = qobject_cast<Viewer*>(engine->rootContext()->contextProperty("viewer").value<QObject*>());
     if (!desk || !grade || !viewer) return b;  // a bare engine (tests): the chart with the demo grade
-    // Until media is opened: the test chart with the demo grade, as the canvas.
-    // Queued: Desk::changed also relays the grade's signal, which Desk::finish raises before the
-    // viewer has the new media.
-    auto media = [b, desk, grade, viewer, last = QString()]() mutable {
-        if (!desk->hasMedia()) return;
-        b->setGrade(grade->graded());
-        if (desk->mediaPath() == last) return;
-        last = desk->mediaPath();
-        b->setImage(viewer->frame(), last);
-    };
-    QObject::connect(desk, &Desk::changed, b, media, Qt::QueuedConnection);
-    QObject::connect(grade, &GradeModel::changed, b, [b, desk, grade] {
+    // Until media is opened: the test chart with the demo grade, as the canvas. Then the viewer's
+    // frame: new media, or the frame a seek put on screen (the playhead).
+    // Queued: Desk::finish raises its signals before it marks the media opened.
+    auto graded = [b, desk, grade] {
         if (desk->hasMedia()) b->setGrade(grade->graded());
-    });
-    media();
+    };
+    auto frame = [b, desk, viewer] {
+        if (desk->hasMedia()) b->setImage(viewer->frame(), desk->mediaPath(), viewer->exposure());
+    };
+    QObject::connect(desk, &Desk::changed, b, graded, Qt::QueuedConnection);
+    QObject::connect(grade, &GradeModel::changed, b, graded);
+    QObject::connect(viewer, &Viewer::sourceChanged, b, frame, Qt::QueuedConnection);
+    graded();
+    frame();
     return b;
 }
 
@@ -94,8 +93,9 @@ void MicroscopeBackend::setSource(const QString& path) {
     setImage(fromQImage(q), path);
 }
 
-void MicroscopeBackend::setImage(const Image& display, const QString& path) {
+void MicroscopeBackend::setImage(const Image& display, const QString& path, int exposure) {
     if (!display.width) return;
+    exposure_ = exposure;
     const double u = cx >= 0 ? cx / linear.width : -1, v = cy >= 0 ? cy / linear.height : -1;
     source_ = path;
     {
@@ -205,9 +205,9 @@ QVector3D MicroscopeBackend::boxSize() const {
 QString MicroscopeBackend::info() const {
     if (!generation) return {};
     const QRect r = region();
-    QString s = QString("X %1  Y %2  /  %3 × %4 px  /  seed %5  frame 0")
+    QString s = QString("X %1  Y %2  /  %3 × %4 px  /  seed %5  frame %6")
                     .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())
-                    .arg(3481 + grade.integer("Seed"));
+                    .arg(3481 + grade.integer("Seed")).arg(exposure_);
     const auto& c = result.inspect.counts;
     for (size_t L = 0; L + 2 < c.size(); L += 3)
         s += QString("\n%1: %2 crystals, %3 latent, %4 developed")
@@ -255,6 +255,7 @@ void MicroscopeBackend::render() {
     q.grade = grade;
     q.limit = limit;
     q.layer = std::max(0, layer_);
+    q.frame = exposure_;
     static const std::map<QString, MicroscopeMode> modeOf = {
         {"Photo", MicroscopeMode::Render},       {"Statistical", MicroscopeMode::Statistical},
         {"Crystals", MicroscopeMode::Crystals},  {"Dye clouds", MicroscopeMode::Render},

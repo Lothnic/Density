@@ -103,6 +103,17 @@ ApplicationWindow {
     Shortcut { objectName: "keyCompare"; sequence: "B"; onActivated: desk.compare = desk.compare === 1 ? 0 : 1 }
     Shortcut { objectName: "keyLibrary"; sequence: "Ctrl+L"; onActivated: desk.workspace = 0 }
     Shortcut { objectName: "keySidebars"; sequence: "Tab"; onActivated: window.toggleSidebars() }
+    // The workspace tabs take no focus (Tab is the sidebars): the next and previous workspace by key.
+    Shortcut {
+        objectName: "keyNextWorkspace"
+        sequences: [StandardKey.NextChild, "Ctrl+PgDown"]
+        onActivated: desk.workspace = (desk.workspace + 1) % window.workspaces.length
+    }
+    Shortcut {
+        objectName: "keyPreviousWorkspace"
+        sequences: [StandardKey.PreviousChild, "Ctrl+PgUp"]
+        onActivated: desk.workspace = (desk.workspace + window.workspaces.length - 1) % window.workspaces.length
+    }
 
     FileDialog {
         id: openDialog

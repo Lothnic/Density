@@ -14,6 +14,9 @@ Rectangle {
     property string view: "Orbit"  // 3D camera: Orbit, Top, Side
     readonly property var backend: MicroscopeBackend
 
+    // Covers the viewer underneath: its controls and pan/zoom take no clicks or wheel through this.
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
+
     function start() { if (visible && backend.imageUrl === "" && !backend.busy) backend.pick(.5, .5) }
     onVisibleChanged: start()
     Component.onCompleted: start()
@@ -178,6 +181,7 @@ Rectangle {
             Caption { text: "Mode" }
             ComboBox {
                 objectName: "mode"
+                Accessible.name: "Mode"
                 Layout.fillWidth: true
                 model: backend.modes
                 currentIndex: backend.modes.indexOf(backend.mode)
@@ -186,6 +190,7 @@ Rectangle {
             Caption { text: "Magnification" }
             ComboBox {
                 objectName: "magnification"
+                Accessible.name: "Magnification"
                 Layout.fillWidth: true
                 model: backend.magnifications.map(m => m + "×")
                 currentIndex: backend.magnifications.indexOf(backend.magnification)
@@ -194,6 +199,7 @@ Rectangle {
             Caption { text: "Layer" }
             ComboBox {
                 objectName: "layer"
+                Accessible.name: "Layer"
                 Layout.fillWidth: true
                 model: ["All layers"].concat(backend.layerNames)
                 // Only these modes isolate a layer; the others render every layer.

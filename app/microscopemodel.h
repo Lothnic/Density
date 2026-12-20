@@ -54,8 +54,10 @@ public:
     QString source() const { return source_; }
     void setSource(const QString& path);  // a still read by Qt (the test chart)
     // The frame to inspect, display-referred (a decoded still, RAW proof or video frame). A picked
-    // region keeps its place in the frame and renders again.
-    void setImage(const Image& display, const QString& path);
+    // region keeps its place in the frame and renders again. `exposure`: the film frame (video frame
+    // number), which seeds its grain as in the film stage.
+    void setImage(const Image& display, const QString& path, int exposure = 0);
+    int exposure() const { return exposure_; }
     QString frameUrl() const { return QString("image://microscope/frame/%1").arg(sources); }
     QImage frame() const;
     int fullWidth() const { return linear.width; }
@@ -112,6 +114,7 @@ private:
     QString source_;
     QImage frame_;    // the frame as shown in the picker (under lock)
     int sources = 0;  // frame generation, for frameUrl
+    int exposure_ = 0;
     Image linear;  // full frame, linear RGB
     Settings grade;
     QString mode_ = "Photo";

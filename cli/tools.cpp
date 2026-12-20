@@ -12,6 +12,7 @@
 #include "cli.h"
 #include "film.h"
 #include "grain.h"
+#include "media.h"
 #include "scheduler.h"
 
 namespace fs = std::filesystem;
@@ -84,6 +85,7 @@ Patch load(const fs::path& path, const std::optional<std::array<int, 4>>& crop) 
             throw std::runtime_error("cannot identify image file");
         }
         const OIIO::ImageSpec& s = in->spec();
+        checkStillSize(s.width, s.height);  // grain_meter: Image.open's DecompressionBombError
         const std::string format = in->format_name();
         if ((format != "png" && format != "tiff") || in->seek_subimage(1, 0)) throw std::runtime_error("Use a single lossless PNG, TIFF or .npy");
         in->seek_subimage(0, 0);

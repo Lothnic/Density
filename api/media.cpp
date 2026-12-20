@@ -226,6 +226,7 @@ unique_ptr<OIIO::ImageInput> openStill(const fs::path& path) {
     auto in = OIIO::ImageInput::open(path.string());
     if (!in) OIIO::geterror();  // not an image: clear OIIO's pending message
     if (in && string(in->format_name()).rfind("FFmpeg", 0) == 0) in.reset();  // movies go through FFmpeg below
+    if (in) checkStillSize(in->spec().width, in->spec().height);
     return in;
 }
 
@@ -359,6 +360,12 @@ Plane reduce(const Plane& in, int fx, int fy) {
 }  // namespace
 
 // ---- api -------------------------------------------------------------------------------------
+
+void checkStillSize(int64_t width, int64_t height) {
+    if (width * height > maxStillPixels)
+        fail("Image size (" + to_string(width * height) + " pixels) exceeds limit of " + to_string(maxStillPixels) +
+             " pixels, could be decompression bomb DOS attack.");
+}
 
 MediaInfo probe(const fs::path& path) {
     fs::path abs = fs::weakly_canonical(fs::absolute(path));

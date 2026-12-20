@@ -14,6 +14,9 @@ Rectangle {
     property bool shown: true
     readonly property var colours: ["#ff756e", "#62d494", "#6ca8ff"]
 
+    // Covers the viewer underneath: its controls and pan/zoom take no clicks or wheel through this.
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
+
     component Toggle: Button {
         id: t
         checkable: true

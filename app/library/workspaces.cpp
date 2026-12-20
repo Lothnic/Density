@@ -480,7 +480,9 @@ void DeliverModel::setSource(const QString& pathOrUrl) {
     start_ = 0;
     end_ = info_.duration;
     format_ = 0;
+    audio_ = true;  // vcodec.dialog: the box starts at has_audio for every export
     emit sourceChanged();
+    emit audioChanged();
     emit rangeChanged();
     emit formatChanged();
     emit codecsChanged();

@@ -115,6 +115,20 @@ int main(int argc, char** argv) {
     tr->seek(.5);
     waitFor([&] { return !tr->seeking(); });
     CHECK(tr->frame() == 12 && tr->image() == frames[12]);
+    {  // the Microscope inspects the frame at the playhead, seeded with its frame number
+        auto* scope = engine.singletonInstance<MicroscopeBackend*>("Lumen", "MicroscopeBackend");
+        waitFor([&] { return scope->exposure() == 12; });
+        CHECK(scope->frame() == frames[12]);
+    }
+    {  // a trim edit that leaves In unchanged shows the In point again, not the typed text
+        auto* in = bar->findChild<QObject*>("inField");
+        in->setProperty("text", "");
+        QMetaObject::invokeMethod(in, "editingFinished");
+        CHECK(tr->inPoint() == 0 && in->property("text").toString() == "0.000 s");
+        tr->setInPoint(.25);
+        CHECK(in->property("text").toString() == "0.250 s");  // still bound
+        tr->setInPoint(0);
+    }
 
     // Frame stepping by keys, each result the exact decoded frame (1.0 test_seek).
     auto key = [&](int k, Qt::KeyboardModifiers mod = Qt::NoModifier) {

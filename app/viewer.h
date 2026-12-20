@@ -139,6 +139,7 @@ public:
     void setFrame(const Image& proxy, int frame, int span);  // seek/playback: same media, view kept
     void setGrade(const Settings& grade);  // an edit: re-render the same source (unchanged: nothing)
     Image frame() const { return full_.width ? full_ : proxy_; }  // the source: full still, else the frame
+    int exposure() const { return frame_; }  // film exposure index of frame()
     QImage sourceImage() const;
 
     Q_INVOKABLE void fitView();

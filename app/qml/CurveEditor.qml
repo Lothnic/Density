@@ -21,6 +21,7 @@ ColumnLayout {
         Layout.fillWidth: true
         ComboBox {
             objectName: "channel"
+            Accessible.name: "Curve channel"
             model: ["Master", "Red", "Green", "Blue"]
             currentIndex: editor.channel
             onActivated: (index) => editor.channel = index

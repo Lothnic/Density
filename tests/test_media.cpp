@@ -68,6 +68,13 @@ int main() {
     CHECK(timestamps("missing.mp4").empty());
     CHECK(!thrown([] { probe("missing.mp4"); }).empty());
     CHECK(!thrown([] { probe(dir / "media.json"); }).empty());
+    {  // a header claiming 20000 x 20000: refused before allocating (Pillow DecompressionBombError)
+        const fs::path bomb = fs::temp_directory_path() / "lumen_bomb.ppm";
+        std::ofstream(bomb) << "P6\n20000 20000\n255\n" << string(64, '\0');
+        const string want = "Image size (400000000 pixels) exceeds limit of 178956970 pixels, could be decompression bomb DOS attack.";
+        CHECK(thrown([&] { probe(bomb); }) == want && thrown([&] { decodeStill(bomb); }) == want);
+        fs::remove(bomb);
+    }
 
     // Stills: 8-bit proofs as 1.0 (16-bit grey >> 8, float grey clipped, RGBA alpha dropped, EXIF transposed).
     for (string name : {"grey16.png", "grey.tif", "rgba.png", "orient6.jpg", "a.dng", "r.dng"}) {

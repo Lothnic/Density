@@ -65,6 +65,7 @@ Rectangle {
                     ComboBox {
                         id: stockMenu
                         objectName: "stockMenu"
+                        Accessible.name: "Film stock"
                         model: grade.presets
                         textRole: "name"
                         displayText: grade.presetName

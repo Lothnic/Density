@@ -32,6 +32,11 @@ struct MediaInfo {
 };
 MediaInfo probe(const std::filesystem::path& path);
 
+// Pillow's decompression-bomb guard (Image.open, 2 x MAX_IMAGE_PIXELS): a still whose header claims
+// more pixels is refused with Pillow's message before anything is allocated. probe and decodeStill apply it.
+inline constexpr int64_t maxStillPixels = 178956970;
+void checkStillSize(int64_t width, int64_t height);
+
 // Still as an 8-bit sRGB proof in float (media._rgb8 rules: EXIF transposed; 16/32-bit grey scaled
 // by >>8, float grey clipped, then RGB). RAW: rawdev.load, the camera development at its own size.
 Image decodeStill(const std::filesystem::path& path);

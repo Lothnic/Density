@@ -133,6 +133,13 @@ static void library(const QString& tmp) {
     waitFor([&] { return !lib->busy(); });
     const int edit = rowOf(lib, "edit.lumen");
     CHECK(edit >= 0 && role(lib, edit, "missing") == "false" && role(lib, edit, "info") == "Project");
+    // Shown again (Ctrl+L or the tab): a rescan lists what was added meanwhile (1.0 showEvent).
+    image(media + "/c.png", Qt::yellow);
+    w.item->setVisible(false);
+    w.item->setVisible(true);
+    CHECK(lib->busy());
+    waitFor([&] { return !lib->busy(); });
+    CHECK(rowOf(lib, "c.png") >= 0);
     w.grab();
     // A library.json that is not JSON (power loss under 1.0) no longer aborts the app through the folders binding.
     writeFile(tmp + "/library/library.json", "");
@@ -261,8 +268,8 @@ static void deliver(const QString& tmp) {
 
     // A clip: movie containers, codecs only once probed, the vcodec summary, sequences.
     const QString clip = tmp + "/clip.mp4";
-    if (QProcess::execute("ffmpeg", {"-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=24", "-t", "1",
-                                     "-pix_fmt", "yuv420p", clip}) != 0) {
+    if (QProcess::execute("ffmpeg", {"-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=24", "-f", "lavfi",
+                                     "-i", "sine=duration=1", "-t", "1", "-pix_fmt", "yuv420p", "-c:a", "aac", clip}) != 0) {
         std::puts("ffmpeg missing: clip part skipped");
         return;
     }
@@ -271,6 +278,15 @@ static void deliver(const QString& tmp) {
     CHECK(d->summary() == "Testing encoders…");
     waitFor([&] { return !d->probing(); });
     const MediaInfo info = probe(clip.toStdString());
+    // Source audio: the box shows has_audio for each clip (vcodec.dialog), and what it shows is exported.
+    auto* audio = w.child("audio");
+    CHECK(info.audio && d->audio() && audio->property("checked").toBool() && audio->property("enabled").toBool());
+    d->setAudio(false);
+    CHECK(!d->audio() && !audio->property("checked").toBool());
+    w.item->setProperty("source", tmp + "/in.png");
+    w.item->setProperty("source", QUrl::fromLocalFile(clip).toString());
+    waitFor([&] { return !d->probing(); });
+    CHECK(d->audio() && audio->property("checked").toBool());
     CHECK(d->end() == info.duration);
     labels.clear();
     for (const QVariant& f : d->formats()) labels << f.toMap()["label"].toString();
@@ -307,6 +323,11 @@ static void deliver(const QString& tmp) {
     waitFor([&] { return !q->running(); });
     CHECK(stateOf(q, row) == ExportQueue::Done && QFileInfo(tmp + "/frames").isDir());
     w.grab();
+    // 1280 x 720 with both sidebars: 608 px. The queue keeps half of it, not 141 px.
+    w.item->setWidth(608);
+    auto queueWidth = [&] { return w.child("queue")->property("width").toDouble(); };
+    waitFor([&] { return queueWidth() >= 270; }, 2000);
+    CHECK(queueWidth() >= 270);
 }
 
 int main(int argc, char** argv) {

@@ -45,12 +45,14 @@ FocusScope {
         Label { text: trim.name; color: Theme.muted }
         TextField {
             objectName: trim.name.toLowerCase() + "Field"
-            text: trim.value.toFixed(3) + " s"
+            readonly property string shown: trim.value.toFixed(3) + " s"
+            text: shown
             color: Theme.text
             implicitWidth: 86
             validator: RegularExpressionValidator { regularExpression: /\d*\.?\d*( s)?/ }
             background: Rectangle { color: Theme.canvas; border.color: parent.activeFocus ? Theme.accent : Theme.border; radius: 3 }
-            onEditingFinished: { trim.edited(parseFloat(text) || 0); root.forceActiveFocus() }
+            // Show the trim that was set, also when the edit left it unchanged (clamped or empty).
+            onEditingFinished: { trim.edited(parseFloat(text) || 0); text = Qt.binding(() => shown); root.forceActiveFocus() }
         }
     }
 

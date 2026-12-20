@@ -51,6 +51,7 @@ Dialog {
             ComboBox {
                 id: kind
                 objectName: "kind"
+                Accessible.name: "Type"
                 textRole: "text"
                 valueRole: "kind"
                 model: [{ text: "Creative", kind: "creative" }, { text: "Color negative", kind: "negative" },
