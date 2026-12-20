@@ -312,3 +312,59 @@ against the CPU graph: max 1, mean 0.00002, p99.9 0 (the film stage's sampled bo
 
 Graph::run, 1080p grain + halation + those three: Vulkan 35-42 ms on this branch against 112-324 ms on
 the foundation commit (texture stages on the CPU after a download).
+
+## Renderers lane
+
+**Gold (Renderer 1): on the GPU**, `core/gold.comp`. The film model is per layer until the scan, so
+`GoldStage::gpu` queues four modes per channel and one final pass: 1 vertical halation blur of the exposure
+(computed from the frame at each tap) into the luma binding, used as scratch; 2 exposure plus the horizontal
+halation blur into binding 1; 3 vertical blur of the grain noise (latent variance and `gold::normal` at each
+tap) into scratch; 4 developed density plus the horizontal noise blur into binding 1; 5 scan, shoulder and
+mix with the base into the frame. That is at most 13 passes, and the frame never leaves the device. Host
+tables come from the CPU's own code: `classRate`/`classMass`, `scanTables()`, and `gaussian()` (blur taps,
+now shared with `gold::blur`). `plan()` and `options()` (grade to render options) are shared with the CPU
+path. The CPU's `mix64`/`key`/`uniform`/`normal` counter hash runs on 32-bit halves, so no `shaderInt64` is
+needed. The double sums run in float.
+
+Luma: gold uses the luma binding as scratch. The CPU path returns an image without luma, and nothing
+after gold reads luma under Renderer 1 (classic grain and the film stage are off).
+
+Discrete sites stay on the CPU: `gpu()` returns false when "Discrete sites" and grain are both set. Each
+pixel draws up to thousands of hashed Bernoulli samples, and the noise plane needs a buffer that the four
+bindings do not have room for.
+
+Parity (`tests/test_gpu_renderers.cpp`, 8-bit levels, RTX 4060; llvmpipe is within 0.002 of these):
+
+| Case | max | mean | p99.9 |
+|---|---|---|---|
+| nograin, 128x96 (1.0 sidecar) | 0.0002 | 0.00002 | 0.0001 |
+| colour: halation, push, illuminant, dev, mix 80 | 0.0002 | 0.00001 | 0.0001 |
+| grain (sidecar, hashed noise) | 0.0002 | 0.00002 | 0.0001 |
+| colour, 1023x767 | 0.0002 | 0.00001 | 0.0001 |
+| grain, no blur, 1023x767 | 0.0005 | 0.00001 | 0.0001 |
+| grain + halation, 1023x767 | 0.0007 | 0.00001 | 0.0001 |
+| grain + halation, region (37, 11 in 1400x900) | 0.0010 | 0.00001 | 0.0001 |
+| gauge 5.8: halation radius 56, noise radius 4 | 0.0007 | 0.00001 | 0.0001 |
+| mix 0, exposure -0.7 | 0.0001 | 0.00001 | 0.0000 |
+| Vulkan graph vs CPU graph, Renderer 1 + tone | 0.0006 | 0.00001 | 0.0002 |
+
+Times, ms (median of 21 runs after warm-up, load average 2-3). The GPU times include upload and download:
+
+| Gold look (gauge 36 mm) | CPU 720p | GPU 720p | CPU 1080p | GPU 1080p |
+|---|---|---|---|---|
+| default | 490 | 4.0 | 1110 | 10.7 |
+| grain 40 | 570 | 4.0 | 1340 | 10.8 |
+| grain 40 + halation 50, size 4 (noise blur on) | 930 | 5.5 | 2400 | 17-20 |
+
+A Vulkan graph with Renderer 1 now takes 12.5 ms at 1080p (it was 1.1-1.3 s). With halation, the graph
+takes 105-170 ms, because the optics stage's Renderer 1 halation still runs on the CPU (optics lane).
+
+**Tube (Renderer 2): stays on the CPU.** `TubeStage::gpu` still declines Renderer 2, for three reasons:
+- `Graph::run` ends after the tube's `apply()`. A tube queued on the device would be followed by tone and
+  the stages after it, so the graph would need a change to stop after a GPU tube (foundation).
+- Frames over 960 px are resized down and up with Pillow's 8-bit bilinear resample, which needs the
+  coefficients that are private to `pil.cpp` (texture lane).
+- Export and playback read through a host `Tube` that carries its charge between frames outside the
+  graph. Only stills take the in-graph path.
+The CPU tube costs 66 ms at 720p and 100 ms at 1080p, and it is the last stage of its graph. If the first
+two blockers are removed, the port is a per-pixel physics pass plus a row pass.

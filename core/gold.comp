@@ -1,0 +1,146 @@
+#version 450
+// GoldStage (Renderer 1, gold_physics.render) on the device (core/film/gold.cpp GoldStage::gpu). Same
+// float operations, in the same order, as gold::render; its double sums run in float here. The film model
+// is per layer until the scan, so modes 1-4 run once per channel `ch`: 1 vertical halation blur of the
+// exposure into luma (scratch), 2 exposure (+ horizontal blur, halation) into binding 1, 3 vertical blur
+// of the grain noise into luma, 4 developed density (+ horizontal noise blur) into binding 1; 5 scans
+// binding 1 and mixes with the base into the frame.
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0,std430) buffer Frame { float rgb[]; };
+layout(binding=1,std430) buffer Other { float other[]; };
+layout(binding=2,std430) buffer Luma { float scratch[]; };
+// [0, 16) class rates, [16, 64) class mass [16][3], [64, 262) gold::scanTables() (dyes[31][3],
+// scanner[31][3], mid[3], inverse[3][3]), then the halation taps and the noise taps.
+layout(binding=3,std430) readonly buffer Tables { float t[]; };
+layout(push_constant) uniform Push {
+    int mode, w, h, ch, x0, y0, flags, haloTaps, noiseTaps;
+    uint seedLo, seedHi;
+    float halo, scale, gain, grain, sites, mix, evGain;
+    float proj[9];
+} p;
+const int EV=1, HALO=2, GRAIN=4, BLUR=8;
+const int RATE=0, MASS=16, DYES=64, SCANNER=64+93, MID=64+186, INVERSE=64+189, HALOTAPS=262;
+
+// gold::mix64 / key / uniform / normal on 32-bit halves (x low, y high).
+uvec2 add64(uvec2 a, uvec2 b){ uint c; uint lo=uaddCarry(a.x,b.x,c); return uvec2(lo,a.y+b.y+c); }
+uvec2 mul64(uvec2 a, uvec2 b){ uint hi,lo; umulExtended(a.x,b.x,hi,lo); return uvec2(lo,hi+a.x*b.y+a.y*b.x); }
+uvec2 shr(uvec2 a, int n){ return n<32 ? uvec2((a.x>>n)|(a.y<<(32-n)),a.y>>n) : uvec2(a.y>>(n-32),0u); }
+uvec2 mix64(uvec2 z){
+    z=add64(z,uvec2(0x7f4a7c15u,0x9e3779b9u));
+    z=mul64(z^shr(z,30),uvec2(0x1ce4e5b9u,0xbf58476du));
+    z=mul64(z^shr(z,27),uvec2(0x133111ebu,0x94d049bbu));
+    return z^shr(z,31);
+}
+uvec2 key(uvec2 a, uvec2 b){ return mix64(a^mix64(b)); }
+float uniform01(uvec2 k, uint counter){
+    uvec2 v=shr(key(k,uvec2(counter,0u)),11);
+    return (float(v.y)*4294967296.+float(v.x)+.5)*exp2(-53.);
+}
+// cos(2 pi v) as -cos(2 pi (v - .5)): the argument stays in [-pi, pi], where device cos is accurate.
+float normal(uvec2 k, uint c){
+    float u=uniform01(k,2u*c),v=uniform01(k,2u*c+1u);
+    return sqrt(-2.*log(u))*-cos(6.2831855*(v-.5));
+}
+
+// scipy mode 'reflect' (GLSL % is undefined for negative operands).
+int reflect1(int i, int n){ int m=i>=0 ? i%(2*n) : 2*n-1-(-i-1)%(2*n); return m<n ? m : 2*n-1-m; }
+float decode(float v){ v=clamp(v,0.,1.); return v<=.04045 ? v/12.92 : pow((v+.055)/1.055,2.4); }
+float encode(float v){ float e=v<=.0031308 ? v*12.92 : 1.055*pow(max(v,0.),1./2.4)-.055; return clamp(e,0.,1.); }
+
+// Exposure of layer `ch` at pixel i: linear RGB times the projection column, times the scale.
+float exposure(int i){
+    int j=3*i;
+    float l0=decode(rgb[j]),l1=decode(rgb[j+1]),l2=decode(rgb[j+2]);
+    precise float e=(l0*p.proj[p.ch]+l1*p.proj[3+p.ch]+l2*p.proj[6+p.ch])*p.scale;
+    return e;
+}
+// gold::latent for one layer: mean dye density and its variance.
+void latent(float h, out float mean, out float var){
+    mean=0.; var=0.;
+    for(int r=0;r<16;++r){
+        float q=min(h*t[RATE+r],32.);
+        float pr=clamp(1.-exp(-q)*(1.+q*(1.+q*(.5+q/6.))),0.,1.);
+        float m=t[MASS+r*3+p.ch];
+        mean+=m*pr;
+        var+=m*pr*(1.-pr);
+    }
+}
+// Unblurred grain noise of layer `ch` at pixel (x, y), from its latent variance.
+float noise(int x, int y, float var){
+    uvec2 k=key(uvec2(p.seedLo,p.seedHi),uvec2(uint(x+p.x0),uint(y+p.y0)));
+    return normal(k,uint(p.ch))*sqrt(var/p.sites);
+}
+float noiseAt(int x, int y){
+    float mean,var;
+    latent(other[3*(y*p.w+x)+p.ch],mean,var);
+    return noise(x,y,var);
+}
+float shoulder(float v){ return min(.78,v)+.22*(1.-exp(-max(0.,v-.78)/.22)); }
+// gold::positive: scanner densities, inverse cross-talk at middle grey, soft shoulder.
+vec3 positive(vec3 d){
+    vec3 light=vec3(0.),s;
+    for(int i=0;i<31;++i){
+        float a=d.x*t[DYES+i*3]+d.y*t[DYES+i*3+1]+d.z*t[DYES+i*3+2];
+        float tr=exp(-a*2.3025851);
+        for(int k=0;k<3;++k) light[k]+=tr*t[SCANNER+i*3+k];
+    }
+    for(int k=0;k<3;++k) s[k]=-log2(max(light[k],1e-9))*.30103;
+    const float balance[3]=float[3](1.045,1.,.94);
+    vec3 v;
+    for(int j=0;j<3;++j){
+        float e=0.;
+        for(int i=0;i<3;++i) e+=(s[i]-t[MID+i])*t[INVERSE+i*3+j];
+        v[j]=shoulder(.18*pow(10.,e)*balance[j]);
+    }
+    return v;
+}
+
+void main(){
+    int x=int(gl_GlobalInvocationID.x),y=int(gl_GlobalInvocationID.y);
+    if(x>=p.w || y>=p.h) return;
+    int i=y*p.w+x,c=p.ch;
+    int noiseTaps=HALOTAPS+((p.flags&HALO)!=0 ? 2*p.haloTaps+1 : 0);
+    if(p.mode==1){
+        float acc=0.;
+        for(int j=-p.haloTaps;j<=p.haloTaps;++j) acc+=t[HALOTAPS+j+p.haloTaps]*exposure(reflect1(y+j,p.h)*p.w+x);
+        scratch[i]=acc;
+    } else if(p.mode==2){
+        float e=exposure(i);
+        if((p.flags&HALO)!=0){
+            float spread=0.;
+            for(int j=-p.haloTaps;j<=p.haloTaps;++j) spread+=t[HALOTAPS+j+p.haloTaps]*scratch[y*p.w+reflect1(x+j,p.w)];
+            const float tint[3]=float[3](.145,.031,.006);
+            precise float sum=e+p.halo*tint[c]*spread;
+            e=sum;
+        }
+        other[3*i+c]=e;
+    } else if(p.mode==3){
+        float acc=0.;
+        for(int j=-p.noiseTaps;j<=p.noiseTaps;++j) acc+=t[noiseTaps+j+p.noiseTaps]*noiseAt(x,reflect1(y+j,p.h));
+        scratch[i]=acc;
+    } else if(p.mode==4){
+        float mean,var;
+        latent(other[3*i+c],mean,var);
+        if((p.flags&GRAIN)!=0){
+            float n=0.;
+            if((p.flags&BLUR)!=0)
+                for(int j=-p.noiseTaps;j<=p.noiseTaps;++j) n+=t[noiseTaps+j+p.noiseTaps]*scratch[y*p.w+reflect1(x+j,p.w)];
+            else n=noise(x,y,var);
+            precise float d=max(0.,mean+p.grain*n);
+            mean=d;
+        }
+        other[3*i+c]=mean;
+    } else {
+        vec3 b;
+        for(int k=0;k<3;++k){
+            float v=rgb[3*i+k];
+            b[k]=(p.flags&EV)!=0 ? encode(decode(v)*p.evGain) : clamp(v,0.,1.);
+        }
+        if(p.mix<=0.){ rgb[3*i]=b.x; rgb[3*i+1]=b.y; rgb[3*i+2]=b.z; return; }
+        vec3 v=positive(vec3(other[3*i],other[3*i+1],other[3*i+2])*p.gain);
+        for(int k=0;k<3;++k){
+            precise float o=b[k]+(encode(v[k])-b[k])*p.mix;
+            rgb[3*i+k]=o;
+        }
+    }
+}
