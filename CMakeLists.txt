@@ -65,3 +65,14 @@ endif()
 # Crystal engine calibration tool (docs/crystal.md); not a test.
 add_executable(crystal_fit tools/crystal_fit.cpp)
 target_link_libraries(crystal_fit PRIVATE lumencore2)
+
+# api/media.h (media lane): stills (OpenImageIO), camera RAW (LibRaw), video and audio (FFmpeg).
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(MEDIA REQUIRED IMPORTED_TARGET libavformat libavcodec libavfilter libavutil libraw_r)
+add_library(lumenmedia STATIC api/media.cpp)
+target_include_directories(lumenmedia PUBLIC api)
+target_link_libraries(lumenmedia PUBLIC lumencore2 PRIVATE PkgConfig::MEDIA)
+target_link_libraries(lumenapi INTERFACE lumenmedia)
+add_executable(test_media tests/test_media.cpp)
+target_link_libraries(test_media PRIVATE lumenmedia nlohmann_json::nlohmann_json)
+add_test(NAME media COMMAND test_media WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
