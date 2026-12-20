@@ -39,7 +39,7 @@ set_tests_properties(app_version PROPERTIES PASS_REGULAR_EXPRESSION "^Lumen Desk
 set_target_properties(lumendesk PROPERTIES QT_QML_ROOT_PATH ${CMAKE_CURRENT_SOURCE_DIR})  # import scan for deployment
 
 # Main.qml holds the Library and Recipes models: tests keep them off the user's folders.
-set(shell_env "LUMEN_LIBRARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/library;LUMEN_RECIPE_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/recipes")
+set(shell_env "LUMEN_MUTE=1;LUMEN_LIBRARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/library;LUMEN_RECIPE_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/recipes")
 add_executable(test_app ${PROJECT_SOURCE_DIR}/tests/test_app.cpp)
 target_link_libraries(test_app PRIVATE lumenapp lumenappplugin)
 target_include_directories(test_app PRIVATE ${PROJECT_SOURCE_DIR}/tests)
