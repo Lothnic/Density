@@ -461,6 +461,15 @@ std::string deviceLabel(BackendChoice b, const Settings& s) {
     return backendLabel(b);
 }
 
+Backend renderBackend() {
+    const BackendChoice b = backendFromEnv();
+    try {
+        return backendLabel(b) != cpuLabel ? Backend::Vulkan : Backend::Cpu;
+    } catch (const std::exception&) {
+        return Backend::Vulkan;
+    }
+}
+
 namespace {
 
 // The export graph runs on the backend LUMEN_BACKEND picks, the device batch reports (1.0 batch).

@@ -9,6 +9,7 @@ import Lumen
 FocusScope {
     id: root
     required property var transport
+    implicitWidth: column.implicitWidth + 16
     implicitHeight: column.implicitHeight + 16
 
     Keys.onPressed: (e) => handleKey(e)

@@ -5,7 +5,6 @@
 //   lumen-cli render IN OUT [Key=Value ...]   grade a still through Graph; Stock takes an id or index
 //   lumen-cli grain_meter REF SIM [--crop X Y W H] [--json]   1.0 grain_meter.py
 //   lumen-cli benchmark [--width --height --runs --tile --backend --require-gpu]   1.0 benchmark.sh
-#include <OpenImageIO/imageio.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -18,19 +17,7 @@
 #include "graph.h"
 #include "cli.h"
 #include "lut.h"
-
-static Image load(const std::string& path) {
-    auto in = OIIO::ImageInput::open(path);
-    if (!in) throw std::runtime_error("cannot read " + path + ": " + OIIO::geterror());
-    const auto& spec = in->spec();
-    const int n = std::min(spec.nchannels, 3);
-    std::vector<float> px(size_t(spec.width) * spec.height * n);
-    if (!in->read_image(0, 0, 0, n, OIIO::TypeDesc::FLOAT, px.data())) throw std::runtime_error(in->geterror());
-    Image x(spec.width, spec.height);
-    for (size_t p = 0; p < size_t(spec.width) * spec.height; ++p)
-        for (int c = 0; c < 3; ++c) x.data[3 * p + c] = px[n * p + std::min(c, n - 1)];
-    return x;
-}
+#include "media.h"
 
 static int render(int argc, char** argv) {
     const auto stocks = loadStocks(shareDir(), profileDir());
@@ -46,7 +33,7 @@ static int render(int argc, char** argv) {
         else if (!value.empty() && *end == 0) grade[key] = number;
         else throw std::invalid_argument("not a number: " + std::string(argv[i]));
     }
-    const Image in = load(argv[2]);
+    const Image in = decodeStill(argv[2]);  // 1.0 still rules: EXIF orientation, RGB, RAW
     FrameInfo f;
     f.span = std::max(in.width, in.height);
     Image out = Graph().run(in, withStock(Settings(grade), stocks), f);

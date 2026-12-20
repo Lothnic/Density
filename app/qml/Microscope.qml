@@ -196,6 +196,8 @@ Rectangle {
                 objectName: "layer"
                 Layout.fillWidth: true
                 model: ["All layers"].concat(backend.layerNames)
+                // Only these modes isolate a layer; the others render every layer.
+                enabled: ["Crystals", "Cross-section", "Dye clouds", "Density", "Developed"].includes(backend.mode)
                 currentIndex: backend.layer + 1
                 // The backend may refuse (Density/Developed show one layer): re-bind to what it kept.
                 onActivated: i => { backend.layer = i - 1; currentIndex = Qt.binding(() => backend.layer + 1) }

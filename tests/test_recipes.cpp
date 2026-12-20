@@ -157,6 +157,16 @@ int main() {
     CHECK(recipeDir() == "/data/LumenDesk/recipes" && profileDir() == "/data/LumenDesk/films");
     unsetenv("XDG_DATA_HOME");
 #endif
+    {  // nested 200000 deep: a parse error, not a stack overflow
+        std::ofstream(tmp / "deep.lrecipe") << R"({"modules": {"Light": {"x": )" << std::string(200000, '[') + std::string(200000, ']') << "}}}";
+        bool threw = false;
+        try {
+            readRecipe(tmp / "deep.lrecipe");
+        } catch (const std::exception& e) {
+            threw = std::string(e.what()).find("nested too deeply") != std::string::npos;
+        }
+        CHECK(threw);
+    }
     fs::remove_all(tmp);
     std::puts("PASS recipes: modules, starters, ownership, preserve, tolerant reader, missing stock, capture/save/find, user stock ids");
 }

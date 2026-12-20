@@ -168,6 +168,35 @@ int main(int argc, char** argv) {
         settle();
     }
 
+    // At its minimum width nothing in the centre column hides under the adjustments, and the
+    // status texts keep their width; collapsed, the minimum drops by both sidebars.
+    {
+        const int before = window->width(), workspace = desk->workspace();
+        desk->setWorkspace(1);
+        window->setWidth(window->minimumWidth());
+        settle();
+        std::printf("  minimum width %d, collapsed ", window->minimumWidth());
+        auto right = [](QObject* o) {
+            auto* i = qobject_cast<QQuickItem*>(o);
+            return i->mapToScene({i->width(), 0}).x();
+        };
+        auto* stack = qobject_cast<QQuickItem*>(find("workspaceStack"));
+        auto* transportBar = qobject_cast<QQuickItem*>(find("transport"));
+        CHECK(window->width() == window->minimumWidth() && stack->isVisible());
+        CHECK(right(find("inspect")) <= stack->mapToScene({0, 0}).x());
+        CHECK(transportBar->width() >= transportBar->implicitWidth());
+        auto* renderer = qobject_cast<QQuickItem*>(find("renderer"));
+        CHECK(renderer->width() >= renderer->implicitWidth() && right(renderer) <= window->width());
+        CHECK(find("projectName")->property("width").toDouble() >= 100);
+        key(Qt::Key_Tab);
+        std::printf("%d\n", window->minimumWidth());
+        CHECK(window->minimumWidth() < 960 + 300);
+        key(Qt::Key_Tab);
+        window->setWidth(before);
+        desk->setWorkspace(workspace);
+        settle();
+    }
+
     // Ctrl+E with media: Deliver and the export request.
     int exports = 0;
     QObject::connect(desk, &Desk::exportRequested, [&] { ++exports; });
@@ -186,9 +215,24 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 3000 && (queue->property("running").toBool() || !QFileInfo::exists(out)); ++i) QTest::qWait(10);
         CHECK(QFileInfo::exists(out) && QImage(out).size() == QSize(1600, 1100));
     }
+    // Each workspace's sidebar lists its modules in order, starting on 1.0's page (shell.PAGES): Deliver on Prints, Motion on Texture.
+    auto above = [](const char* panel, const char* first, const char* second) {
+        auto* p = find(panel);
+        auto* a = p->findChild<QQuickItem*>(first);
+        auto* b = p->findChild<QQuickItem*>(second);
+        CHECK(a && b && a->isVisible() && b->isVisible());
+        const double gap = b->mapToScene({0, 0}).y() - a->mapToScene({0, a->height()}).y();
+        return gap >= 0 && gap <= 11;  // next in line, the hidden modules leave no space
+    };
+    CHECK(above("deliverFilm", "module:Prints", "module:Stock"));
+    desk->setWorkspace(3);
+    settle();
+    CHECK(above("motionGrade", "module:Texture", "module:Light"));
+    CHECK(above("motionGrade", "module:Light", "module:Color") && above("motionGrade", "module:Color", "module:Optics"));
     // Ctrl+L: the Library workspace; the recipe browser applies a recipe as one undo step.
     key(Qt::Key_L, Qt::ControlModifier);
     CHECK(shown("library") && !shown("deliver") && shown("folders"));
+    CHECK(find("recipeName")->property("width").toDouble() >= 200);  // a name fits in the 260 px sidebar
     {
         auto* recipes = find("leftSidebar")->property("model").value<QAbstractItemModel*>();
         CHECK(recipes && recipes->rowCount() > 0);

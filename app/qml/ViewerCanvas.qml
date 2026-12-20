@@ -10,6 +10,7 @@ Rectangle {
     color: Theme.canvas
     readonly property var labels: ["Graded", "Original", "Split"]  // index = viewer.compare
     property bool histogram: true  // the status area's Histogram toggle
+    readonly property real toolbarWidth: toolbar.implicitWidth + 12  // the narrowest width its buttons fit
 
     component CanvasButton: Button {
         id: tb
@@ -31,6 +32,7 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
         RowLayout {
+            id: toolbar
             Layout.fillWidth: true
             Layout.margins: 6
             spacing: 4

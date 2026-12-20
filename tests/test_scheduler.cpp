@@ -58,11 +58,13 @@ Settings with(const Settings& s, std::initializer_list<std::pair<const char*, do
 int main() {
     // filmcore: LUMEN_BACKEND parsing and device labels.
     setenv("LUMEN_BACKEND", "CPU", 1);
-    CHECK(backendFromEnv() == BackendChoice::Cpu);
+    CHECK(backendFromEnv() == BackendChoice::Cpu && renderBackend() == Backend::Cpu);
     setenv("LUMEN_BACKEND", "vulkan", 1);
-    CHECK(backendFromEnv() == BackendChoice::Vulkan);
+    CHECK(backendFromEnv() == BackendChoice::Vulkan && renderBackend() == Backend::Vulkan);  // device or not
     unsetenv("LUMEN_BACKEND");
     CHECK(backendFromEnv() == BackendChoice::Auto);
+    // In-app renders run on the device the footer names (filmcore.device under Auto).
+    CHECK((renderBackend() == Backend::Vulkan) == (backendLabel(BackendChoice::Auto) != cpuLabel));
     setenv("LUMEN_BACKEND", "metal", 1);
     try {
         backendFromEnv();

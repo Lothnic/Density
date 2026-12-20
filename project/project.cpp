@@ -1,5 +1,6 @@
 // 1.0 projects.py and the project parts of main.Desk (load, save, remember/undo).
 #include "project.h"
+#include "json.h"
 #include "lut.h"
 #include <algorithm>
 #include <chrono>
@@ -103,7 +104,7 @@ static std::optional<std::string> optString(const json& j) {
 }
 
 Project readProject(const fs::path& path) {
-    json d = json::parse(slurp(path));
+    json d = parseJson(slurp(path));
     if (!d.is_object() || !d.contains("version") || !d["version"].is_number_integer() || d["version"].get<int64_t>() < 1 ||
         d["version"].get<int64_t>() > projectVersion)
         throw std::invalid_argument("Unsupported project version");

@@ -1,5 +1,6 @@
 // 1.0 library.py: library.json + SQLite cache, scan, search, thumbnails, missing items, relink.
 #include "library.h"
+#include "json.h"
 #include "lut.h"
 #include "media.h"
 #include "project.h"
@@ -110,7 +111,7 @@ std::unique_ptr<Db> connect(const fs::path& home) {
 OJson readSources(const fs::path& home) {
     std::ifstream in(home / "library.json");
     if (!in) return OJson{{"folders", OJson::array()}, {"files", OJson::array()}};
-    return OJson::parse(in);
+    return parseJson<OJson>(in);
 }
 
 void saveSources(const fs::path& home, const OJson& s) {
@@ -122,7 +123,7 @@ void saveSources(const fs::path& home, const OJson& s) {
 OJson readProjectJson(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) throw std::runtime_error("Cannot read " + path.string());
-    OJson d = OJson::parse(in);
+    OJson d = parseJson<OJson>(in);
     if (!d.is_object() || !d.contains("version") || !d["version"].is_number_integer() || d["version"].get<long long>() < 1 ||
         d["version"].get<long long>() > 5)
         throw std::invalid_argument("Unsupported project version");

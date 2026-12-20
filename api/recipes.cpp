@@ -1,5 +1,6 @@
 // 1.0 recipes.py: .lrecipe read/find/apply/capture/save.
 #include "recipes.h"
+#include "json.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
@@ -111,7 +112,7 @@ Recipe readRecipe(const fs::path& path) {
     if (!in) throw std::runtime_error("Cannot read " + path.string());
     json d;
     try {
-        d = json::parse(in);
+        d = parseJson(in);
     } catch (const json::parse_error& e) {
         bad(e.what());
     }

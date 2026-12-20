@@ -104,6 +104,20 @@ int main(int argc, char** argv) {
         if (m == "Dye clouds" || m == "Negative" || m == "Density") CHECK(b->image() != photo);
     }
 
+    // Layer: offered only where it isolates one, and Density's forced first layer does not stick.
+    {
+        auto* combo = root->findChild<QObject*>("layer");
+        b->setLayer(-1);
+        b->setMode("Photo");
+        QCoreApplication::processEvents();
+        CHECK(!combo->property("enabled").toBool());
+        b->setMode("Developed");
+        waitIdle(b);
+        CHECK(b->layer() == 0 && combo->property("enabled").toBool() && combo->property("currentIndex").toInt() == 1);
+        b->setMode("Dye clouds");
+        waitIdle(b);
+        CHECK(b->layer() == -1 && combo->property("currentIndex").toInt() == 0);
+    }
     // Crystals: box, layer isolation, instance table, before/after development.
     b->setLayer(-1);
     b->setMode("Crystals");

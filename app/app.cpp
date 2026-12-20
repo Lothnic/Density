@@ -85,6 +85,8 @@ Desk* setupEngine(QQmlEngine& engine) {
         transport->setOutPoint(range[1]);
         transport->seek(range[0]);
     });
+    // main.Desk.warn: "Out must follow In", seek and playback decode failures.
+    QObject::connect(transport, &Transport::failed, desk, &Desk::warning);
     QObject::connect(transport, &Transport::trimChanged, desk, [desk, transport] {
         if (transport->loaded()) desk->setRange(transport->inPoint(), transport->outPoint());
     });

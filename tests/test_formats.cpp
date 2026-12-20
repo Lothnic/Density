@@ -147,5 +147,11 @@ int main() {
 
     unsetenv("LUMEN_PROFILE_DIR");
     fs::remove_all(tmp);
+    {  // a .lstock nested 200000 deep: a parse error, not a stack overflow
+        const fs::path deep = fs::temp_directory_path() / "lumen_deep.lstock";
+        std::ofstream(deep) << R"({"content": {"x": )" << std::string(200000, '[') + std::string(200000, ']') << "}}";
+        CHECK(error([&] { loadProfile(deep); }).find("nested too deeply") != string::npos);
+        fs::remove(deep);
+    }
     std::puts("PASS formats: checksums, validation, 1.0 files, .lstock import/export, legacy keys, calibration profile");
 }

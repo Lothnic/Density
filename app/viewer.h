@@ -13,6 +13,7 @@
 #include <array>
 #include <atomic>
 #include <mutex>
+#include "export.h"
 #include "graph.h"
 
 // Zoom maths. zoom = viewport px per image px; centre = the image point at the viewport centre.
@@ -92,7 +93,7 @@ signals:
 private:
     void redraw();
     QThreadPool pool_;
-    Graph graph_;
+    Graph graph_{renderBackend()};
     QImage pair_[2], shown_[2];
     QPointF centre_;
     QRect box_;
@@ -181,7 +182,7 @@ private:
     void place(QPointF centre);
     void measure();
     QThreadPool pool_;
-    Graph graph_;
+    Graph graph_{renderBackend()};
     Image proxy_, full_;
     Settings grade_;
     int frame_ = 0, span_ = 0;

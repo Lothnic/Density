@@ -388,7 +388,7 @@ void Transport::feedAudio() {
 }
 
 void Transport::playWorker(std::string path, double from, double to, uint64_t gen) {  // main.Desk.tick, clocked
-    const Graph graph;
+    const Graph graph(renderBackend());
     Tube tube;  // preview.Preview: Renderer 2 keeps the target's charge across playback frames
     try {
         VideoDecoder dec(path, playWidth);

@@ -118,19 +118,21 @@ Rectangle {
                 }
             }
         }
+        TextField {  // its own row: beside the buttons the 260 px sidebar left it 68 px
+            id: name
+            objectName: "recipeName"
+            Layout.fillWidth: true
+            placeholderText: "Recipe name"
+            color: Theme.text
+            placeholderTextColor: Theme.muted
+            background: Rectangle { color: Theme.raised; radius: 5; border.color: name.activeFocus ? Theme.accent : Theme.border }
+            onAccepted: root.save(false)
+        }
         RowLayout {
+            Layout.fillWidth: true
             spacing: 8
             PanelButton { objectName: "apply"; text: "Apply"; primary: true; enabled: grid.currentIndex >= 0; onClicked: recipes.apply(grid.currentIndex) }
-            TextField {
-                id: name
-                objectName: "recipeName"
-                Layout.fillWidth: true
-                placeholderText: "Recipe name"
-                color: Theme.text
-                placeholderTextColor: Theme.muted
-                background: Rectangle { color: Theme.raised; radius: 5; border.color: name.activeFocus ? Theme.accent : Theme.border }
-                onAccepted: root.save(false)
-            }
+            Item { Layout.fillWidth: true }
             PanelButton { objectName: "saveCurrent"; text: "Save current"; enabled: name.text.trim() !== ""; onClicked: root.save(false) }
         }
     }

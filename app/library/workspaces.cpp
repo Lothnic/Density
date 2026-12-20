@@ -288,7 +288,7 @@ void RecipeModel::render() {
     if (src.isNull()) src = QImage(QString::fromStdString(shareDir() + "/Test_chart.png"));
     src = src.scaled(180, 135, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     worker_ = QThread::create([this, recipes, src, grade = grade_, preserve = preserve_, stocks = stocks_] {
-        const Graph graph;
+        const Graph graph(renderBackend());
         const Image in = fromQImage(src);
         std::vector<std::pair<QImage, std::string>> out;
         for (const Recipe& r : recipes) {
@@ -610,10 +610,12 @@ QString DeliverModel::enqueue(const QString& pathOrUrl) {
     if (!info_.still && start_ >= end_) return QStringLiteral("Out must follow In");
     const auto list = formatList();
     if (format_ < 0 || format_ >= int(list.size())) return QStringLiteral("Choose a format");
-    const Format& f = list[size_t(format_)];
     fs::path target = localPath(pathOrUrl);
     if (target.empty()) return QStringLiteral("Choose a new file");
-    if (normalExtension(target) != f.ext) target += f.ext;  // 1.0: a missing suffix takes the format's
+    // 1.0: a typed extension among the offered kinds picks that kind; otherwise the selected one's is added.
+    const auto typed = std::ranges::find(list, normalExtension(target), &Format::ext);
+    if (typed == list.end()) target += list[size_t(format_)].ext;
+    const Format& f = typed == list.end() ? list[size_t(format_)] : *typed;
     ExportJob job;
     if (f.movie) {
         if (codecs().isEmpty()) return QStringLiteral("No working video encoder was found. Check FFmpeg.");

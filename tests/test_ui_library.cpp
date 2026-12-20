@@ -2,6 +2,7 @@
 // through its model and controls, check the result. `test_ui_library library|recipes|deliver`.
 #include <QElapsedTimer>
 #include <QGuiApplication>
+#include <QImageReader>
 #include <QProcess>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -249,6 +250,11 @@ static void deliver(const QString& tmp) {
     waitFor([&] { return !q->running(); });
     CHECK(stateOf(q, 3) == ExportQueue::Cancelled || stateOf(q, 3) == ExportQueue::Done);
     CHECK(w.child("queue")->property("count").toInt() == 4);
+    // A typed extension among the offered kinds is kept: a JPEG with PNG selected (main.Desk.export).
+    CHECK(d->enqueue(tmp + "/print.jpg").isEmpty());
+    waitFor([&] { return !q->running(); });
+    CHECK(QFileInfo::exists(tmp + "/print.jpg") && !QFileInfo::exists(tmp + "/print.jpg.png"));
+    CHECK(QImageReader(tmp + "/print.jpg").format() == "jpeg");
 
     // A clip: movie containers, codecs only once probed, the vcodec summary, sequences.
     const QString clip = tmp + "/clip.mp4";

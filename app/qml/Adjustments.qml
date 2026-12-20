@@ -10,7 +10,12 @@ import Lumen
 Rectangle {
     id: root
     property string title: "DEVELOP"
-    property var modules: ["Light", "Color", "Texture", "Optics"]
+    property var modules: ["Light", "Color", "Texture", "Optics"]  // shown in this order (shell.PAGES' page first)
+    // The grid row of a module: its place in `modules`; hidden ones after, out of the way.
+    function row(name) {
+        const i = modules.indexOf(name)
+        return i < 0 ? 10 + ["Stock", "Expired", "Diffuse", "Prints", "Light", "Color", "Texture", "Optics"].indexOf(name) : i + 1
+    }
 
     color: Theme.panel
 
@@ -29,12 +34,14 @@ Rectangle {
     ScrollView {
         anchors.fill: parent
         contentWidth: availableWidth
-        ColumnLayout {
+        GridLayout {
             width: root.width - 24
             x: 12
-            spacing: 10
+            columns: 1
+            rowSpacing: 10
 
             RowLayout {
+                Layout.row: 0
                 Layout.fillWidth: true
                 Layout.topMargin: 10
                 Label { text: root.title; color: Theme.text; font.bold: true; Layout.fillWidth: true }
@@ -44,6 +51,7 @@ Rectangle {
             Module {
                 name: "Stock"
                 visible: root.modules.includes(name)
+                Layout.row: root.row(name)
                 Heading { text: "FILM STOCK" }
                 ControlRow { name: "Renderer" }
                 Group {
@@ -108,6 +116,7 @@ Rectangle {
             Module {
                 name: "Expired"
                 visible: root.modules.includes(name)
+                Layout.row: root.row(name)
                 Label { text: { grade.revision; return grade.info("age") } color: Theme.text }
                 Rectangle {  // 1.0 AgePad: left to right ages the roll, upward raises all three damage controls
                     id: agePad
@@ -167,6 +176,7 @@ Rectangle {
             Module {
                 name: "Diffuse"
                 visible: root.modules.includes(name)
+                Layout.row: root.row(name)
                 Heading { text: "DIFFUSION FILTER" }
                 ControlRow { name: "Filter" }
                 Group { group: "diffusion"; Rows { model: ["Strength", "Filter warmth"] } }
@@ -176,6 +186,7 @@ Rectangle {
             Module {
                 name: "Prints"
                 visible: root.modules.includes(name)
+                Layout.row: root.row(name)
                 Heading { text: "OUTPUT" }
                 ControlRow { name: "Output" }
                 Info { text: { grade.revision; return grade.info("output") } }
@@ -202,6 +213,7 @@ Rectangle {
             Module {
                 name: "Light"
                 visible: root.modules.includes(name)
+                Layout.row: root.row(name)
                 Group {
                     group: "raw"
                     Heading { text: "RAW DEVELOP" }
@@ -217,6 +229,7 @@ Rectangle {
                 name: "Color"
                 title: "Colour"
                 visible: root.modules.includes(name)
+                Layout.row: root.row(name)
                 Heading { text: "COLOUR" }
                 Rows { model: grade.names("Colour", "Color") }
                 HslMixer {}
@@ -227,6 +240,7 @@ Rectangle {
             Module {
                 name: "Texture"
                 visible: root.modules.includes(name)
+                Layout.row: root.row(name)
                 Heading { text: "EMULSION" }
                 ControlRow { name: "Physical" }
                 Heading { text: "EMULSION WIDTH" }
@@ -245,6 +259,7 @@ Rectangle {
             Module {
                 name: "Optics"
                 visible: root.modules.includes(name)
+                Layout.row: root.row(name)
                 Heading { text: "OPTICS" }
                 Rows { model: grade.names("Optics") }
                 Heading { text: "HALATION" }
@@ -252,7 +267,7 @@ Rectangle {
                 Heading { text: "STRAY LIGHT" }
                 Rows { model: grade.names("Stray") }
             }
-            Item { implicitHeight: 12 }
+            Item { implicitHeight: 12; Layout.row: 20 }
         }
     }
 

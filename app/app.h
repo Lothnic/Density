@@ -4,6 +4,7 @@
 #include <QQmlEngine>
 #include <QQuickImageProvider>
 #include "grade.h"
+#include "export.h"
 #include "graph.h"
 
 // image://graph/chart: Test_chart.png through Graph with 1.0's demo grade (main.Desk.demo), rendered
@@ -16,7 +17,7 @@ public:
     QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override;
 
 private:
-    Graph graph;
+    Graph graph{renderBackend()};
     const GradeModel* grade;
 };
 

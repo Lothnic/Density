@@ -1,5 +1,6 @@
 // 1.0 formats.py (versioned profile records) and userstocks.py (install, export).
 #include "formats.h"
+#include "json.h"
 #include <openssl/evp.h>
 #include <algorithm>
 #include <cmath>
@@ -188,7 +189,7 @@ ProfileRecord loadProfile(const fs::path& path) {
     if (fs::file_size(path) > profileMaxBytes) bad("Profile file is too large");
     json doc;
     try {
-        doc = json::parse(readAll(path));
+        doc = parseJson(readAll(path));
     } catch (const json::parse_error& e) {
         bad(e.what());
     }

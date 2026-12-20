@@ -14,7 +14,10 @@ ApplicationWindow {
     // 1280 x 820, clamped to the screen's free area (a 720 px screen keeps the status area visible).
     width: Math.min(1280, Screen.desktopAvailableWidth || 1280)
     height: Math.min(820, Screen.desktopAvailableHeight || 820)
-    minimumWidth: 960
+    // 1.0's widgets set the window's minimum from their own: the top bar, the centre column's canvas
+    // toolbar and transport row, and the sidebars unless Tab collapsed them.
+    minimumWidth: Math.max(topBar.implicitWidth + 32, centre.Layout.minimumWidth
+                           + (collapsed ? 0 : Theme.sidebar + Theme.adjustments + 2))
     minimumHeight: 600
     visible: true
     title: "Lumen Desk"
@@ -77,7 +80,8 @@ ApplicationWindow {
         }
     }
 
-    component StatusLabel: Label { color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12 }
+    // Status texts keep their width; the status message takes what is left and elides.
+    component StatusLabel: Label { color: Theme.muted; font.family: Theme.mono; font.pixelSize: 12; Layout.minimumWidth: implicitWidth }
 
     component Prompt: Dialog {
         property alias text: message.text
@@ -178,6 +182,7 @@ ApplicationWindow {
         height: 48
         color: Theme.window
         RowLayout {
+            id: topBar
             anchors.fill: parent
             anchors.leftMargin: 16
             anchors.rightMargin: 16
@@ -218,6 +223,7 @@ ApplicationWindow {
                 color: Theme.muted
                 elide: Text.ElideMiddle
                 Layout.fillWidth: true
+                Layout.preferredWidth: 160  // the window's minimum leaves it this much, whatever the name
                 horizontalAlignment: Text.AlignHCenter
             }
             ShellButton {
@@ -276,10 +282,13 @@ ApplicationWindow {
             }
             Rectangle { visible: !window.collapsed; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
             ColumnLayout {
+                id: centre
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumWidth: Math.max(canvas.toolbarWidth, transportBar.implicitWidth)
                 spacing: 0
                 ViewerCanvas {
+                    id: canvas
                     objectName: "canvas"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -324,6 +333,12 @@ ApplicationWindow {
                         edit: window.gradeModel
                         start: window.transportBackend.inPoint
                         end: window.transportBackend.outPoint
+                        // A new source resets the model's range after the transport took the edit's
+                        // trims, and unchanged trims never re-fire the bindings: push them again.
+                        onSourceChanged: if (window.transportBackend.loaded) {
+                            model.start = window.transportBackend.inPoint
+                            model.end = window.transportBackend.outPoint
+                        }
                     }
                 }
                 Placeholder {
@@ -358,7 +373,7 @@ ApplicationWindow {
                 Item {}  // Library: in the canvas
                 Adjustments { objectName: "develop"; title: "DEVELOP"; modules: ["Light", "Color", "Texture", "Optics"] }
                 Adjustments { objectName: "filmLab"; title: "FILM LAB"; modules: ["Stock", "Expired", "Diffuse", "Prints"] }
-                Adjustments { objectName: "motionGrade"; title: "DEVELOP"; modules: ["Light", "Color", "Texture", "Optics"] }
+                Adjustments { objectName: "motionGrade"; title: "DEVELOP"; modules: ["Texture", "Light", "Color", "Optics"] }
                 Item {}  // Microscope: in the canvas
                 Adjustments { objectName: "deliverFilm"; title: "FILM LAB"; modules: ["Prints", "Stock", "Expired", "Diffuse"] }
             }
@@ -373,8 +388,7 @@ ApplicationWindow {
             anchors.leftMargin: 16
             anchors.rightMargin: 16
             spacing: 20
-            StatusLabel { objectName: "status"; text: desk.status }
-            Item { Layout.fillWidth: true }
+            StatusLabel { objectName: "status"; text: desk.status; elide: Text.ElideRight; Layout.fillWidth: true; Layout.minimumWidth: 60 }
             Button {
                 id: histogramButton
                 objectName: "histogram"

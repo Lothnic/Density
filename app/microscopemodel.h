@@ -70,7 +70,8 @@ public:
     void setMagnification(int m);
     QRect region() const;
     QStringList layerNames() const;
-    int layer() const { return layer_; }
+    // Density and Developed show one layer: the first while "All layers" is the choice, which other modes keep.
+    int layer() const { return layer_ < 0 && (mode_ == "Density" || mode_ == "Developed") ? 0 : layer_; }
     void setLayer(int l);
     bool positive() const { return positive_; }
     void setPositive(bool p);

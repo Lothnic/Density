@@ -117,7 +117,7 @@ static void inspectorEqualsExport(const Settings& grade) {
     CHECK(ins.full(0).size() == QSize(240, 180));  // full-size still, not the proxy
     FrameInfo f;
     f.span = 240;
-    Graph graph;
+    const Graph graph(renderBackend());  // the device the app and exports render on
     const QImage without = toQImage(graph.run(full, grade.with("Physical", 1).with("Grain", 0), f));
     const QImage with = toQImage(graph.run(full, grade.with("Physical", 1), f));
     CHECK(ins.full(0) == without && ins.full(1) == with && without != with);
@@ -159,7 +159,7 @@ static void preview(const Settings& grade) {
     waitFor([&] { return !v.busy(); });
     FrameInfo f;
     f.span = 640;
-    CHECK(v.image(false) == toQImage(Graph().run(proxy, last, f)));
+    CHECK(v.image(false) == toQImage(Graph(renderBackend()).run(proxy, last, f)));
     CHECK(v.image(true) == toQImage(InputSpaceStage().apply(proxy, last, f)) && v.image(true) != toQImage(proxy));
     CHECK(v.histogram() && v.histogram()->total == 160 * 120);
     // 100 %: one image pixel per device pixel; zoom about a point; pan clamps.

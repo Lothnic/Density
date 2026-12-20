@@ -127,6 +127,33 @@ int main() {
         invoke({"-o", root / "invalid", flag, value, photo}, 2);
     CHECK(!fs::exists(root / "invalid"));
 
+    // render IN OUT Key=Value reads stills as batch does (media rules): EXIF orientation applied, an
+    // RGBA PNG taken as its RGB (convert('RGB')), not OpenImageIO's premultiplied colour.
+    {
+        auto write = [](const fs::path& p, int channels, int orientation) {
+            OIIO::ImageSpec spec(64, 32, channels, OIIO::TypeDesc::UINT8);
+            if (orientation) spec.attribute("Orientation", orientation);
+            std::vector<unsigned char> px(size_t(64) * 32 * channels);
+            for (int y = 0; y < 32; ++y)
+                for (int x = 0; x < 64; ++x)
+                    for (int c = 0; c < channels; ++c)
+                        px[(size_t(y) * 64 + x) * channels + c] = c == 3 ? (unsigned char)(x * 4) : (unsigned char)(40 + 60 * c + y);
+            auto o = OIIO::ImageOutput::create(p.string());
+            CHECK(o && o->open(p.string(), spec) && o->write_image(OIIO::TypeDesc::UINT8, px.data()) && o->close());
+        };
+        const fs::path exif = root / "exif6.jpg", rgba = root / "rgba.png", rendered = root / "render.png";
+        write(exif, 3, 6);
+        write(rgba, 4, 0);
+        invoke({"render", exif, rendered, "Contrast=20"});
+        auto in = OIIO::ImageInput::open(rendered.string());
+        CHECK(in && in->spec().width == 32 && in->spec().height == 64);
+        in.reset();
+        fs::remove(rendered);
+        std::ofstream(project) << R"({"version": 4, "settings": {"Contrast": 20}})";
+        invoke({"render", rgba, rendered, "Contrast=20"});
+        same(rendered, invoke({"-o", root / "rgba", "--project", project, rgba}).paths.at(0));
+    }
+
     CHECK(invoke({"-o", root / "badtrim", "--end", "2", clip}, 1).log.find("Trim exceeds") != string::npos);
     const fs::path dangling = out / "other_lumen.png";
     fs::create_symlink(root / "outside.png", dangling);

@@ -133,7 +133,6 @@ QStringList MicroscopeBackend::modes() const {
 void MicroscopeBackend::setMode(const QString& m) {
     if (m == mode_ || !modes().contains(m)) return;
     mode_ = m;
-    if (layer_ < 0 && (m == "Density" || m == "Developed")) layer_ = 0;  // these show one layer
     emit changed();
     if (cx >= 0) render();
 }

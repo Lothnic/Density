@@ -201,6 +201,9 @@ int main(int argc, char** argv) {
         waitFor([&] { return !tr->seeking(); });
         CHECK(tr->inPoint() == .25 && tr->outPoint() == .75 && tr->frame() == 6 && grade->time() == .25);
         CHECK(desk->range() == (std::array<double, 2>{.25, .75}));
+        // Deliver exports the edit's In/Out, not the whole clip (main.Desk.export reads the boxes).
+        auto* deliver = window->findChild<QObject*>("deliver")->property("model").value<QObject*>();
+        CHECK(deliver->property("start").toDouble() == .25 && deliver->property("end").toDouble() == .75);
     }
     // Develop keeps the transport under the canvas: the frame keys step there too, and the hidden
     // Motion overlay is gone (the canvas controls take no keyboard focus).
@@ -281,5 +284,8 @@ int main(int argc, char** argv) {
     tr->setOutPoint(.5);
     tr->togglePlay();
     CHECK(!tr->playing() && errors == QStringList{"Out must follow In"});
+    QCoreApplication::processEvents();
+    auto* warning = window->findChild<QObject*>("warning");  // the user sees it (main.Desk.warn)
+    CHECK(warning->property("visible").toBool() && warning->property("text").toString() == "Out must follow In");
     std::puts("PASS motion");
 }

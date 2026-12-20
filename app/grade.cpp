@@ -1,4 +1,5 @@
 #include "grade.h"
+#include "json.h"
 #include <QFile>
 #include <QFileInfo>
 #include <algorithm>
@@ -528,7 +529,12 @@ QVariantMap GradeModel::profileFields(const QString& path) const {
     QFile f(path);
     if (f.size() > qint64(8 << 20) || !f.open(QIODevice::ReadOnly)) return out;
     // A .lstock carries its own details; its table and status are read again on install.
-    const auto doc = nlohmann::json::parse(f.readAll().toStdString(), nullptr, false);
+    nlohmann::json doc;
+    try {
+        doc = parseJson(f.readAll().toStdString());
+    } catch (const nlohmann::json::exception&) {
+        return out;
+    }
     if (!doc.is_object() || !doc.contains("content") || !doc["content"].is_object()) return out;
     const auto& c = doc["content"];
     if (c.value("name", nlohmann::json()).is_string()) out["name"] = QString::fromStdString(c["name"].get<string>());

@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "film.h"
 #include "keyframes.h"
 #include "media.h"
 #include "settings.h"
@@ -22,6 +23,10 @@ std::string deviceLabel(BackendChoice b, const Settings& s);  // status text: "T
 // Throws "Vulkan compute unavailable" when vulkan is forced without one. Exports render on it too.
 inline constexpr const char* cpuLabel = "CPU / C++20";
 std::string backendLabel(BackendChoice b);
+// The film stage's device for in-app renders (preview, playback, thumbnails): filmcore.process on
+// LUMEN_BACKEND's device. Vulkan forced without a device still picks Vulkan, so each render fails
+// with the driver's error as in 1.0, rather than silently running on the CPU.
+Backend renderBackend();
 
 // stills.PHOTO: extension -> label. Only formats whose writer is available are offered.
 struct StillFormat { const char *ext, *label; bool deep; };  // deep: float render (16-bit TIFF, EXR)

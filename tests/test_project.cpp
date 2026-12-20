@@ -329,6 +329,18 @@ int main() {
         while (auto u = h.undo(last)) last = *u, ++steps;
         CHECK(steps == 80 && last.settings.integer("Grain") == 20);
     }
+    // A document nested 200000 deep is a parse error, not a stack overflow (1.0: RecursionError).
+    {
+        const fs::path deep = tmp / "deep.lumen";
+        spill(deep, R"({"version": 5, "settings": {"x": )" + std::string(200000, '[') + std::string(200000, ']') + "}}");
+        bool threw = false;
+        try {
+            readProject(deep);
+        } catch (const std::exception& e) {
+            threw = std::string(e.what()).find("nested too deeply") != std::string::npos;
+        }
+        CHECK(threw);
+    }
     fs::remove_all(tmp);
     std::puts("PASS project");
 }
