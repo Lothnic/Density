@@ -303,6 +303,8 @@ int main(int argc, char** argv) {
     CHECK(grade->settings().integer("Stock") == int(grade->stocks().size()) && !grade->enabled("Camera"));
     CHECK(QFile::exists(profiles.filePath(QString::fromStdString(key) + ".json")));
     CHECK(loadStocks(LUMEN_SOURCE_DIR, profiles.path().toStdString()).back().key == key);  // passes readUserStock
+    // One registry per session: Deliver, Recipes and the grain inspector resolve the same index.
+    CHECK(&grade->stocks() == &appStocks() && GradeModel().stocks().back().key == key);
     bool listed = false;
     for (const auto& item : grade->presets())
         listed |= item.toMap()["name"] == "Custom · My Test" && item.toMap()["status"] == "Experimental";

@@ -19,34 +19,7 @@
 #include "frames.h"
 #include "print.h"
 
-BackendChoice backendFromEnv() {
-    const char* v = std::getenv("LUMEN_BACKEND");
-    std::string s = v ? v : "auto";
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    if (s == "auto") return BackendChoice::Auto;
-    // ponytail: 1.0's "python" (reference renderer without the native core) has no 2.0 counterpart: CPU.
-    if (s == "cpu" || s == "python") return BackendChoice::Cpu;
-    if (s == "vulkan") return BackendChoice::Vulkan;
-    throw std::invalid_argument("LUMEN_BACKEND must be auto, cpu, vulkan or python");
-}
-
 namespace {
-const char* cpuLabel = "CPU / C++20";
-
-// filmcore._device: lumen_device(0) picks Vulkan only on a hardware device (vulkan.cpp ranks
-// discrete GPUs first by device type), lumen_device(2) any Vulkan device or 1.0's error.
-std::string backendLabel(BackendChoice b) {
-    if (b == BackendChoice::Cpu) return cpuLabel;
-    try {
-        std::string name = vulkanDevice();
-        if (b == BackendChoice::Auto && name.starts_with("Vulkan software")) return cpuLabel;
-        return name;
-    } catch (const std::exception&) {
-        if (b == BackendChoice::Auto) return cpuLabel;
-        throw std::runtime_error("Vulkan compute unavailable. Check the driver and the build.");
-    }
-}
-
 // The first graph stage that reads each grade key. Stage i's cache key covers the keys whose first
 // reader is at or before i, so a change to a later key reuses every earlier stage. A key missing
 // here counts as read by the first stage (always safe). test_scheduler checks every entry by
@@ -99,10 +72,6 @@ size_t footprint(const Image& x) { return (x.data.size() + x.luma.size()) * size
 struct Cancelled {};
 }  // namespace
 
-std::string deviceLabel(BackendChoice b, const Settings& s) {
-    if (int r = s.integer("Renderer")) return r == 2 ? "Tube · CPU" : "Physical · CPU";
-    return backendLabel(b);
-}
 
 struct Renderer::State {
     BackendChoice choice;

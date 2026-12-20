@@ -14,6 +14,10 @@ std::optional<int> parseEntry(const std::string& key, const std::string& text);
 // panel.refresh: the numeric field's text for a tick.
 std::string displayValue(const std::string& key, int tick);
 
+// stocks.profiles: the app's one stock registry. An import appends to it (stocks.register), so a
+// "Stock" index names the same film in every model until restart, when user profiles sort by key.
+std::vector<Stock>& appStocks();
+
 class GradeModel : public QObject {
     Q_OBJECT
     Q_PROPERTY(int revision READ revision NOTIFY changed)
@@ -109,7 +113,7 @@ private:
     Settings p_;
     Keyframes kf_;
     History history_;
-    std::vector<Stock> stocks_;
+    std::vector<Stock>& stocks_;  // appStocks()
     double time_ = 0;
     bool video_ = false, raw_ = false;
     int revision_ = 0;

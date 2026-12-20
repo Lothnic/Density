@@ -2,7 +2,9 @@
 // publish part of test_media.py. Needs the ffmpeg/ffprobe tools to make sources and inspect outputs.
 #include <OpenImageIO/imageio.h>
 #include <webp/mux.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
+#include <csignal>
 #include <unistd.h>
 #include <cerrno>
 #include <cstdio>
@@ -141,6 +143,23 @@ void stills(const fs::path& d) {
     {
         auto in = OIIO::ImageInput::open((d / "out.webp").string());
         CHECK(in && in->spec().width == 64 && in->spec().height == 48);
+    }
+    {  // A full disk during the WebP ICC re-mux fails the write instead of leaving a truncated file.
+        const auto full = fs::file_size(d / "out.webp");
+        rlimit old{}, lim{};
+        getrlimit(RLIMIT_FSIZE, &old);
+        lim = {rlim_t(full - 1), old.rlim_max};
+        std::signal(SIGXFSZ, SIG_IGN);
+        setrlimit(RLIMIT_FSIZE, &lim);
+        const std::string e = throws([&] { writeStill(d / "short.webp", raw, p); });
+        setrlimit(RLIMIT_FSIZE, &old);
+        CHECK(!e.empty());
+    }
+    {  // Exports render on the backend LUMEN_BACKEND picks (1.0 batch), so they read it too.
+        setenv("LUMEN_BACKEND", "metal", 1);
+        const std::string e = throws([&] { exportMedia(job(d / "src.png", d / "backend.png", p), ignore, never); });
+        unsetenv("LUMEN_BACKEND");
+        CHECK(e == "LUMEN_BACKEND must be auto, cpu, vulkan or python" && !fs::exists(d / "backend.png"));
     }
     OIIO::TypeDesc type;
     std::vector<float> tif = pixels(d / "out.tif", &type);

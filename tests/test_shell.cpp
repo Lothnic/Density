@@ -175,7 +175,7 @@ int main(int argc, char** argv) {
     CHECK(exports == 1 && desk->workspace() == 5 && !shown("warning"));
     // The Deliver workspace is the real one: the media, the edit, an export that runs.
     {
-        CHECK(shown("deliver") && !shown("workspaceStack") && shown("format") && shown("export"));
+        CHECK(shown("deliver") && shown("deliverFilm") && shown("format") && shown("export"));
         auto* model = find("deliver")->property("model").value<QObject*>();
         CHECK(model && model->property("source").toString() == desk->mediaPath() && model->property("still").toBool());
         QString message;

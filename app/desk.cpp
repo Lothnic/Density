@@ -119,6 +119,7 @@ void Desk::finish(const Project& d, const fs::path& project, const fs::path& med
     if (restoring_) project_ = d.project.value_or("");  // the edit the snapshot came from
     const Project clean = record(project_.empty() ? media : project_);
     autosave_.mark(relinked || restoring_ ? nullptr : &clean);
+    emit opened();
     emit changed();
     if (restoring_) restored(true);
 }

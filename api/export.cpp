@@ -16,6 +16,7 @@ extern "C" {
 #include <fcntl.h>
 #include <unistd.h>
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
@@ -96,9 +97,16 @@ void embedWebpIcc(const fs::path& path, const std::vector<uint8_t>& icc) {
     WebPMux* mux = WebPMuxCreate(&in, 0);
     const bool ok = mux && WebPMuxSetChunk(mux, "ICCP", &profile, 1) == WEBP_MUX_OK && WebPMuxAssemble(mux, &out) == WEBP_MUX_OK;
     WebPMuxDelete(mux);
-    if (ok) std::ofstream(path, std::ios::binary | std::ios::trunc).write(reinterpret_cast<const char*>(out.bytes), std::streamsize(out.size));
+    bool written = false;
+    if (ok) {  // a short write (disk full, quota) must fail the export, not publish a truncated file
+        std::ofstream f(path, std::ios::binary | std::ios::trunc);
+        f.write(reinterpret_cast<const char*>(out.bytes), std::streamsize(out.size));
+        f.close();
+        written = !f.fail();
+    }
     WebPDataClear(&out);
     if (!ok) throw std::runtime_error("could not embed the ICC profile in " + path.string());
+    if (!written) throw std::runtime_error("Cannot write " + path.string());
 }
 
 void quietLogs() {
@@ -421,6 +429,46 @@ private:
     std::vector<uint8_t> rgb_;
 };
 
+}  // namespace
+
+BackendChoice backendFromEnv() {
+    const char* v = std::getenv("LUMEN_BACKEND");
+    std::string s = v ? v : "auto";
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    if (s == "auto") return BackendChoice::Auto;
+    // ponytail: 1.0's "python" (reference renderer without the native core) has no 2.0 counterpart: CPU.
+    if (s == "cpu" || s == "python") return BackendChoice::Cpu;
+    if (s == "vulkan") return BackendChoice::Vulkan;
+    throw std::invalid_argument("LUMEN_BACKEND must be auto, cpu, vulkan or python");
+}
+
+// filmcore._device: lumen_device(0) picks Vulkan only on a hardware device (vulkan.cpp ranks
+// discrete GPUs first by device type), lumen_device(2) any Vulkan device or 1.0's error.
+std::string backendLabel(BackendChoice b) {
+    if (b == BackendChoice::Cpu) return cpuLabel;
+    try {
+        std::string name = vulkanDevice();
+        if (b == BackendChoice::Auto && name.starts_with("Vulkan software")) return cpuLabel;
+        return name;
+    } catch (const std::exception&) {
+        if (b == BackendChoice::Auto) return cpuLabel;
+        throw std::runtime_error("Vulkan compute unavailable. Check the driver and the build.");
+    }
+}
+
+std::string deviceLabel(BackendChoice b, const Settings& s) {
+    if (int r = s.integer("Renderer")) return r == 2 ? "Tube · CPU" : "Physical · CPU";
+    return backendLabel(b);
+}
+
+namespace {
+
+// The export graph runs on the backend LUMEN_BACKEND picks, the device batch reports (1.0 batch).
+// ponytail: no mid-export fallback to the CPU under Auto (Renderer has one); add it if devices fail mid-run.
+Graph exportGraph() {
+    return Graph(backendLabel(backendFromEnv()) != cpuLabel ? Backend::Vulkan : Backend::Cpu);
+}
+
 bool isDeep(const std::string& ext) {
     for (const StillFormat& f : stillFormats)
         if (ext == f.ext) return f.deep;
@@ -429,7 +477,7 @@ bool isDeep(const std::string& ext) {
 
 // Graph output for one source frame: tube read (Renderer 2, charge carried) or the film render.
 struct Render {
-    Graph graph;
+    Graph graph = exportGraph();
     std::unique_ptr<Tube> tube;
     explicit Render(const Settings& p) {
         if (p.integer("Renderer") == 2) tube = std::make_unique<Tube>();
@@ -671,7 +719,7 @@ ExportResult exportMedia(const ExportJob& job, const std::function<void(int)>& p
     std::string used;
     if (info.still) {
         const Settings q = evaluate(p, keys, 0);  // stills.save: engine.render(frame 0), float for deep formats
-        writeStill(tmp, finish(Graph().run(decodeStill(job.source), q, FrameInfo{}), isDeep(ext)), q);
+        writeStill(tmp, finish(exportGraph().run(decodeStill(job.source), q, FrameInfo{}), isDeep(ext)), q);
     } else {
         int previous = -1;
         auto report = [&](int v) {

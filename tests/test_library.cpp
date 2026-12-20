@@ -9,7 +9,9 @@
 #include <nlohmann/json.hpp>
 #include <OpenImageIO/imagebuf.h>
 #include <OpenImageIO/imagebufalgo.h>
+#include <sys/resource.h>
 #include <unistd.h>
+#include <csignal>
 #include "check.h"
 #include "library.h"
 
@@ -58,6 +60,22 @@ int main() {
     write(shots / "portrait.lumen", json{{"version", 4}, {"media", (d / "gone" / "portrait.png").string()}, {"settings", json::object()}}.dump());
     lib.add(shots);
     CHECK(lib.folders() == std::vector<std::string>{shots.string()} && lib.files().empty());
+    {  // A full disk while saving the sources throws and keeps library.json (the source of truth) whole.
+        const auto size = fs::file_size(data / "library.json");
+        rlimit old{}, lim{};
+        getrlimit(RLIMIT_FSIZE, &old);
+        lim = {rlim_t(size), old.rlim_max};
+        std::signal(SIGXFSZ, SIG_IGN);
+        setrlimit(RLIMIT_FSIZE, &lim);
+        bool threw = false;
+        try {
+            lib.add(d / "a-folder-whose-name-makes-the-sources-longer");
+        } catch (const std::exception&) {
+            threw = true;
+        }
+        setrlimit(RLIMIT_FSIZE, &old);
+        CHECK(threw && fs::file_size(data / "library.json") == size && lib.folders() == std::vector<std::string>{shots.string()});
+    }
     CHECK(lib.scan().empty());
     auto rows = byName(lib.search());
     CHECK(rows.size() == 5 && rows.count("beach.png") && rows.count("city_night.jpg") && rows.count("clip.mp4") &&

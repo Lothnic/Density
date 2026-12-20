@@ -13,10 +13,6 @@
 #include "keyframes.h"
 #include "media.h"
 
-// filmcore.device / LUMEN_BACKEND: auto (Vulkan when present, else CPU), cpu, vulkan.
-enum class BackendChoice { Auto, Cpu, Vulkan };
-BackendChoice backendFromEnv();  // throws on an unknown LUMEN_BACKEND, as 1.0
-std::string deviceLabel(BackendChoice b, const Settings& s);  // status text: "Tube · CPU", "Physical · CPU", GPU name
 
 struct RenderRequest {
     Image source;           // proxy or full image (display RGB)

@@ -28,7 +28,7 @@ std::filesystem::path localPath(const QString& pathOrUrl) {
     return (url.isLocalFile() ? url.toLocalFile() : pathOrUrl).toStdString();
 }
 
-static std::vector<Stock> stocks() { return loadStocks(shareDir(), profileDir()); }
+static std::vector<Stock> stocks() { return appStocks(); }  // the registry GradeModel indexes
 
 void ThumbItem::paint(QPainter* p) {
     if (image_.isNull()) return;
@@ -184,7 +184,7 @@ bool LibraryModel::relink(int row, const QString& pathOrUrl) {
 
 // ---- Recipes (1.0 recipe_dialog.RecipeBrowser) ----
 
-RecipeModel::RecipeModel(QObject* parent) : QAbstractListModel(parent), stocks_(stocks()) {
+RecipeModel::RecipeModel(QObject* parent) : QAbstractListModel(parent), stocks_(appStocks()) {
     for (const QString& m : modules())
         if (m != "Tube") saveModules_ << m;  // 1.0: every module checked but Tube
     reload();

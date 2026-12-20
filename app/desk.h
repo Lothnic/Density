@@ -83,6 +83,7 @@ signals:
     void relinkNeeded(const QString& missing);      // "Media is missing: <path>. Locate it?"
     void confirmMismatch(const QUrl& candidate);    // "This file differs from the original media..."
     void exportRequested();
+    void opened();  // media or an edit finished loading (also the same media again)
 
 private:
     void finish(const Project& d, const fs::path& project, const fs::path& media, bool relinked);

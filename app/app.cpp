@@ -29,7 +29,7 @@ QImage toQImage(const Image& x) {
 }
 
 Settings demoGrade() {
-    const auto stocks = loadStocks(shareDir(), profileDir());
+    const auto& stocks = appStocks();
     int gold = 0;
     for (size_t i = 0; i < stocks.size(); ++i)
         if (stocks[i].key == "GOLD_200") gold = int(i) + 1;
@@ -77,12 +77,9 @@ Desk* setupEngine(QQmlEngine& engine) {
     // in point (a still leaves it unloaded, as 1.0 hides it). Seek and playback frames render with the
     // grade at their time (preview.Preview), and trims edited in the transport are saved with the edit.
     transport->gradeAt = [grade](double t) { return grade->gradedAt(t); };
-    QObject::connect(desk, &Desk::changed, transport, [desk, transport, last = QString()]() mutable {
-        if (desk->mediaPath() == last) return;
-        last = desk->mediaPath();
-        if (last.isEmpty()) return;
+    QObject::connect(desk, &Desk::opened, transport, [desk, transport] {
         const auto range = desk->range();
-        transport->load(last);
+        transport->load(desk->mediaPath());
         if (!transport->loaded()) return;
         transport->setInPoint(range[0]);
         transport->setOutPoint(range[1]);

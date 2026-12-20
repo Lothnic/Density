@@ -197,7 +197,8 @@ Rectangle {
                 Layout.fillWidth: true
                 model: ["All layers"].concat(backend.layerNames)
                 currentIndex: backend.layer + 1
-                onActivated: i => backend.layer = i - 1
+                // The backend may refuse (Density/Developed show one layer): re-bind to what it kept.
+                onActivated: i => { backend.layer = i - 1; currentIndex = Qt.binding(() => backend.layer + 1) }
             }
             Switch {
                 objectName: "positive"

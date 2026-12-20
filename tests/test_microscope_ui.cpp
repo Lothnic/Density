@@ -81,6 +81,12 @@ int main(int argc, char** argv) {
                     b->crystalTotal());
         CHECK(b->mode() == m && b->error().isEmpty());
         CHECK(b->layer() == (m == "Density" || m == "Developed" ? 0 : b->layer()));
+        if (m == "Density") {  // "All layers" is refused here: the combo returns to the layer kept
+            auto* combo = root->findChild<QObject*>("layer");
+            combo->setProperty("currentIndex", 0);  // what a click does before `activated`
+            QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 0));
+            CHECK(b->layer() == 0 && combo->property("currentIndex").toInt() == 1);
+        }
         if (!grab.isEmpty()) {
             for (int i = 0; i < 30; ++i) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
             window.grabWindow().save(grab + "-" + QString(m).replace(' ', '_') + ".png");

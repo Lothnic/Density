@@ -143,7 +143,7 @@ private:
         std::string error;
     };
     void render();
-    std::vector<Stock> stocks_;
+    const std::vector<Stock>& stocks_;  // appStocks(): sees profiles imported this session
     std::vector<Row> rows_;
     Settings grade_;
     bool preserve_ = false, again_ = false;

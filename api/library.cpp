@@ -115,9 +115,7 @@ OJson readSources(const fs::path& home) {
 
 void saveSources(const fs::path& home, const OJson& s) {
     fs::create_directories(home);
-    const fs::path tmp = home / "library.json.tmp";
-    std::ofstream(tmp) << s.dump(2);
-    fs::rename(tmp, home / "library.json");
+    writeAtomic(home / "library.json", s.dump(2));  // a failed write throws and keeps the old file
 }
 
 // ---- projects: raw-JSON read/locate (projects.read/locate) so relink keeps unknown keys; project.h's Project drops them ----

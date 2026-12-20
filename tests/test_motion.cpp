@@ -17,6 +17,7 @@
 #include "check.h"
 #include "microscopemodel.h"
 #include "motion.h"
+#include <QFile>
 #include <QFileInfo>
 
 static void waitFor(const std::function<bool()>& done, int ms = 20000) {
@@ -181,6 +182,38 @@ int main(int argc, char** argv) {
     }
     CHECK(tr->frame() == 18 && tr->position() == .75 && errors.isEmpty());
     std::puts("  seek coalescing, stop");
+
+    // Trims round-trip: transport In/Out are saved, and a project's range reaches the transport with
+    // the playhead at the in point (main.Desk.load bounds, main.Desk.save).
+    {
+        tr->setInPoint(.25);
+        tr->setOutPoint(.75);
+        const QString edit = tmp.filePath("trim.lumen");
+        desk->save(QUrl::fromLocalFile(edit));
+        QFile f(edit);
+        CHECK(f.open(QIODevice::ReadOnly));
+        const QByteArray text = f.readAll();
+        CHECK(text.contains("0.25") && text.contains("0.75"));
+        f.close();
+        desk->open(QUrl::fromLocalFile(clip));
+        CHECK(tr->inPoint() == 0 && tr->outPoint() == 1);
+        desk->open(QUrl::fromLocalFile(edit));
+        waitFor([&] { return !tr->seeking(); });
+        CHECK(tr->inPoint() == .25 && tr->outPoint() == .75 && tr->frame() == 6 && grade->time() == .25);
+        CHECK(desk->range() == (std::array<double, 2>{.25, .75}));
+    }
+    // Develop keeps the transport under the canvas: the frame keys step there too, and the hidden
+    // Motion overlay is gone (the canvas controls take no keyboard focus).
+    window->findChild<QObject*>("workspaces")->setProperty("currentIndex", 1);
+    QCoreApplication::processEvents();
+    CHECK(bar->isVisible());
+    window->contentItem()->forceActiveFocus();
+    key(Qt::Key_Right);
+    waitFor([&] { return !tr->seeking(); });
+    CHECK(tr->frame() == 7);
+    window->findChild<QObject*>("workspaces")->setProperty("currentIndex", 3);
+    QCoreApplication::processEvents();
+    std::puts("  trims round-trip, transport in Develop");
 
     // Waveform strip and keyframe markers.
     tr->load(ntsc);

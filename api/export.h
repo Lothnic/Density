@@ -14,6 +14,15 @@
 
 namespace fs = std::filesystem;
 
+// filmcore.device / LUMEN_BACKEND: auto (Vulkan when present, else CPU), cpu, vulkan.
+enum class BackendChoice { Auto, Cpu, Vulkan };
+BackendChoice backendFromEnv();  // throws on an unknown LUMEN_BACKEND, as 1.0
+std::string deviceLabel(BackendChoice b, const Settings& s);  // status text: "Tube · CPU", "Physical · CPU", GPU name
+// filmcore._device: cpuLabel or the Vulkan device's name; Vulkan only on a hardware device under Auto.
+// Throws "Vulkan compute unavailable" when vulkan is forced without one. Exports render on it too.
+inline constexpr const char* cpuLabel = "CPU / C++20";
+std::string backendLabel(BackendChoice b);
+
 // stills.PHOTO: extension -> label. Only formats whose writer is available are offered.
 struct StillFormat { const char *ext, *label; bool deep; };  // deep: float render (16-bit TIFF, EXR)
 inline constexpr std::array<StillFormat, 5> stillFormats = {{

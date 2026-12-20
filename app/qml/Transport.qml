@@ -11,7 +11,8 @@ FocusScope {
     required property var transport
     implicitHeight: column.implicitHeight + 16
 
-    Keys.onPressed: (e) => {
+    Keys.onPressed: (e) => handleKey(e)
+    function handleKey(e) {
         const n = {[Qt.Key_Left]: -1, [Qt.Key_Comma]: -1, [Qt.Key_Right]: 1, [Qt.Key_Period]: 1}[e.key]
         if (n && !(e.modifiers & Qt.ShiftModifier)) transport.step(n)
         else if (e.key === Qt.Key_Space) transport.togglePlay()

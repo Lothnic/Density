@@ -105,7 +105,12 @@ static Settings withLook(const Look& look) {
     return Settings(n);
 }
 
-GradeModel::GradeModel(QObject* parent) : QObject(parent), stocks_(loadStocks(shareDir(), profileDir())) {
+std::vector<Stock>& appStocks() {
+    static std::vector<Stock> stocks = loadStocks(shareDir(), profileDir());
+    return stocks;
+}
+
+GradeModel::GradeModel(QObject* parent) : QObject(parent), stocks_(appStocks()) {
     // main.Desk.demo: Clean, then the Harvest 200 stock, then physical grain.
     preset("Clean");
     preset("Harvest 200");

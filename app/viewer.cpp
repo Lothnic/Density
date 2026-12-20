@@ -4,6 +4,7 @@
 #include <cfenv>
 #include <cmath>
 #include "app.h"
+#include "grade.h"
 #include "colour.h"
 #include "lut.h"
 
@@ -140,7 +141,7 @@ void GrainInspector::start(const Image& source, const Settings& grade, int frame
     const int job = job_;
     std::string stock = "Digital base";
     if (const int i = grade.integer("Stock"); i > 0) {
-        const auto stocks = loadStocks(shareDir(), profileDir());
+        const auto& stocks = appStocks();
         if (i <= int(stocks.size())) stock = stocks[i - 1].name;
     }
     title_ = QString::fromStdString(stock);

@@ -13,6 +13,7 @@ Rectangle {
 
     component CanvasButton: Button {
         id: tb
+        focusPolicy: Qt.NoFocus  // Space and the arrows stay with the transport
         implicitHeight: 26
         contentItem: Label {
             text: tb.text

@@ -7,8 +7,8 @@ import Lumen
 // Shell (1.0 shell.py and main.Desk's chrome): top bar (workspaces, project, file actions, undo/redo,
 // compare), collapsible sidebars (Tab), central canvas, bottom panel, status area, 1.0's keyboard
 // shortcuts, open by dialog or drop, and the project prompts. State and actions live in `desk`.
-// Library and Deliver cover the canvas (as the Microscope does); Develop, Film Lab and Motion keep the
-// adjustments on the right. The left sidebar holds the recipe browser.
+// Library and Deliver cover the canvas (as the Microscope does); Develop, Film Lab, Motion and Deliver
+// keep the adjustments on the right. The left sidebar holds the recipe browser.
 ApplicationWindow {
     id: window
     // 1280 x 820, clamped to the screen's free area (a 720 px screen keeps the status area visible).
@@ -256,6 +256,9 @@ ApplicationWindow {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+        // main.Desk.keyPressEvent: frame keys no focused control takes reach the transport.
+        focus: true
+        Keys.onPressed: e => { if (transportBar.visible) transportBar.handleKey(e) }
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -293,6 +296,8 @@ ApplicationWindow {
                         anchors.fill: parent
                         color: Theme.canvas
                         visible: desk.workspace === 3 && transport.loaded
+                        // The hidden viewer controls underneath take no clicks, wheel or hover.
+                        MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
                         Image {
                             objectName: "motionFrame"
                             anchors.fill: parent
@@ -328,14 +333,24 @@ ApplicationWindow {
                     Layout.preferredHeight: 96
                     visible: desk.workspace !== 3
                 }
-                Transport { objectName: "transport"; transport: window.transportBackend; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight; visible: desk.workspace === 3; focus: visible }
+                // main.Desk: the transport row sits under the canvas whenever a clip is open, so the
+                // playhead moves while keying in Develop and Film Lab too (Motion shows it always).
+                Transport {
+                    id: transportBar
+                    objectName: "transport"
+                    transport: window.transportBackend
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: implicitHeight
+                    visible: desk.workspace === 3 || (transport.loaded && (desk.workspace === 1 || desk.workspace === 2))
+                }
             }
             Rectangle { visible: stack.visible; Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
             StackLayout {
                 id: stack
                 objectName: "workspaceStack"
-                // Library, Microscope and Deliver bring their own controls and take the width.
-                visible: !window.collapsed && desk.workspace >= 1 && desk.workspace <= 3
+                // shell.PAGES: Library and Microscope bring their own controls and take the width;
+                // Deliver keeps the film page (Prints) beside the export settings.
+                visible: !window.collapsed && desk.workspace >= 1 && desk.workspace !== 4
                 currentIndex: desk.workspace
                 Layout.preferredWidth: Theme.adjustments
                 Layout.fillWidth: false
@@ -345,7 +360,7 @@ ApplicationWindow {
                 Adjustments { objectName: "filmLab"; title: "FILM LAB"; modules: ["Stock", "Expired", "Diffuse", "Prints"] }
                 Adjustments { objectName: "motionGrade"; title: "DEVELOP"; modules: ["Light", "Color", "Texture", "Optics"] }
                 Item {}  // Microscope: in the canvas
-                Item {}  // Deliver: in the canvas
+                Adjustments { objectName: "deliverFilm"; title: "FILM LAB"; modules: ["Prints", "Stock", "Expired", "Diffuse"] }
             }
         }
     }
