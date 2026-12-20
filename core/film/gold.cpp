@@ -206,6 +206,16 @@ Vec3 positive(const Vec3& density) {
     return v;
 }
 
+std::vector<float> scanTables() {
+    const Tables& t = tables();
+    std::vector<float> v(&t.dyes[0][0], &t.dyes[0][0] + bands * 3);
+    v.insert(v.end(), &t.scanner[0][0], &t.scanner[0][0] + bands * 3);
+    v.insert(v.end(), t.mid.begin(), t.mid.end());
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) v.push_back(float(t.inverse[i][j]));
+    return v;
+}
+
 float encode(float v) {
     float e = v <= .0031308f ? v * 12.92f : 1.055f * std::pow(std::max(v, 0.f), 1 / 2.4f) - .055f;
     return std::clamp(e, 0.f, 1.f);

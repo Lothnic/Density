@@ -1,8 +1,10 @@
 # Crystal engine
 
 Status: **Experimental**. No real film has been measured against it; real-film checks wait for scans.
-Code: `core/film/crystal.{h,cpp}` (CPU reference), C API `core/crystal_c.h` (`liblumencrystal`),
-tests `tests/test_crystal.cpp`, `tests/test_crystal_c.cpp`.
+Code: `core/film/crystal.{h,cpp}` (region render, measurements), `core/film/crystal.inc` (per-cell
+simulation shared by the CPU and the GPU), `core/film/crystal.comp` (Vulkan compute), C API
+`core/crystal_c.h` (`liblumencrystal`), tests `tests/test_crystal.cpp`, `tests/test_crystal_vk.cpp`,
+`tests/test_crystal_c.cpp`.
 
 ## Model
 
@@ -18,7 +20,7 @@ tests `tests/test_crystal.cpp`, `tests/test_crystal_c.cpp`.
    0.2-2 um), a shape class (cubic, or tabular with thickness = diameter / aspect) and a lognormal relative
    quantum efficiency (mean 1). Nothing is stored: cell (stock, seed, frame, layer, x, y, z) is hashed
    (splitmix64) and every crystal attribute is a counter on that key, so any region regenerates the
-   same crystals.
+   same crystals. The cell population is drawn by inversion against a per-layer Poisson table.
 4. **Latent image.** Expected absorbed photons = `h x photons x qe x projected area x efficiency`;
    the count is Poisson-sampled (inversion below 30, normal above); four or more hits make a latent
    image (the gold model's threshold).
@@ -69,7 +71,46 @@ in one global order). Inspection: crystals centred in a box (position, size, thi
 photons, hits, latent, developed), per-layer dye density, and a per-pixel developed bit mask.
 
 Cost is proportional to film area: about 0.75 crystals per um^2 per layer. A 36 mm frame has ~2e9
-crystals, so the CPU path is for microscope regions and measurement patches, not full frames.
+crystals, so the CPU path is for microscope regions and measurement patches, not full frames; the
+GPU path renders about 0.1 billion crystals per second on an RTX 4060 Laptop.
+
+## GPU (Vulkan compute)
+
+`renderRegion(..., device)` with `CrystalDevice::Auto` (default) runs `crystal.comp` when the Vulkan
+device has 64-bit integers, doubles and int64 buffer atomics (Vulkan 1.2), and the CPU otherwise
+(no driver, no device, a build without `LUMEN_VULKAN`). `Cpu` and `Vulkan` force one; `Vulkan` throws
+when it cannot run.
+
+- `crystal.inc` is the per-cell code (hash, crystal geometry, exposure lookup, latent image,
+  development, dye splat), included verbatim by `crystal.cpp` (inside `struct Kernel`) and by the shader.
+  Everything a count depends on is double precision with its own exp, log and cos (no library
+  calls), so both sides compute the same values up to rounding (FMA contraction): a decision differs
+  only if a uniform draw lands within ~1e-16 of its threshold. Dye weights use a float erf.
+- Pass 0: one invocation per 4 x 4 cell columns walks every crystal under them, one crystal per
+  loop step (empty cells skipped) so warps stay full. Dye density is added in 2^-32 units with int64
+  atomics: exact and independent of order, so GPU tiles agree with each other exactly too.
+  Pass 1: the gold scanner per output pixel, in float.
+- The GPU stops counting hits at four (it only needs latent or not). Crystals in the inspection box
+  are listed on the CPU in both modes, revisiting only the cells inside the box, so listings carry the
+  real hit counts.
+- `CrystalInspect::counts`: per layer, crystals / latent / developed centred in the output.
+
+Parity (`test_crystal_vk`, four regions: halation, microscope scale 8, push 2, mono at the frame
+corner): crystal counts, developed masks and box listings identical; dye density within 1.2e-6,
+sRGB within 1.1e-6.
+
+Benchmark (`test_crystal_vk bench`): a 256 x 256 region at 35 mm on a 6000 px frame (5.83 um pixels,
+7.2 million crystals centred in the region), colour stock, scale 1, mean of 10 runs including upload
+and readback.
+
+| Device | Time |
+|---|---|
+| NVIDIA GeForce RTX 4060 Laptop GPU (driver 580.196.07), Vulkan | 62 ms |
+| AMD Ryzen 7 7840HS, CPU path (one thread) | 1516 ms |
+
+About 25x. The CPU path is single-threaded: threads would need a fixed partition of the cells to keep
+tiles bit-identical. On the GPU most of the time goes to double-precision arithmetic (consumer GPUs
+run it at 1/64 rate); a float decision path would need the same guarantees without FMA contraction.
 
 ## Measurements
 

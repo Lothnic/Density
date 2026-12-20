@@ -46,4 +46,13 @@ private:
 #ifdef WITH_VULKAN
 std::string deviceName(bool hardware);
 void dispatch(float* host, int total, int start, int rgb, const std::vector<Params>& passes);
+// crystal.comp push constants: seed key and offsets into the buffer in elements of their type.
+struct CrystalPush {
+    uint64_t seedKey;
+    int planes, density, mask, counts, rgb, tables;
+};
+// Runs crystal.comp on host[bytes] in place: the cell pass over cellsX x cellsY cell columns, then
+// the scan over width x height. Throws when the device lacks 64-bit integers, doubles or int64 atomics.
+void crystalDispatch(void* host, size_t bytes, const CrystalPush& push, uint32_t cellsX, uint32_t cellsY,
+                     uint32_t width, uint32_t height);
 #endif

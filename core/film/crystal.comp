@@ -1,0 +1,121 @@
+#version 450
+// Crystal engine on the GPU (crystal.cpp renderRegion). Pass 0: one invocation per BLOCK x BLOCK
+// cell columns runs crystal.inc on every crystal under them, one crystal per loop step so a warp
+// stays busy, and adds dye density in 2^-32 units with int64 atomics (exact, order independent).
+// Pass 1: one invocation per output pixel runs the gold scanner.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_shader_atomic_int64 : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(constant_id = 0) const int PASS = 0;
+const int BLOCK = 4;  // crystalDispatch sizes pass 0 for this
+// One buffer, four views; offsets in push constants are in elements of the view's type.
+layout(binding = 0, std430) buffer Doubles { double dbuf[]; };
+layout(binding = 0, std430) buffer Floats { float fbuf[]; };
+layout(binding = 0, std430) buffer Words { uint ubuf[]; };
+layout(binding = 0, std430) buffer Longs { int64_t lbuf[]; };
+layout(push_constant) uniform Push { uint64_t seedKey; int planes, density, mask, counts, rgb, tables; } pc;
+
+#define D(x) x
+#define FREXP(x, e) frexp(x, e)
+#define BITS(u) packDouble2x32(unpack32(uint64_t(u)))
+#define HIT_CAP 4  // only latent (four hits) matters here; hit counts are listed on the CPU
+#define seedKey pc.seedKey
+double param(int i);
+float plane(int i);
+void deposit(int L, int i, int j, double v);
+void tally(int L, int i, int j, float x, float y, float z, float diameter, float thickness, double photons, int hits,
+           bool tabular, bool latent, bool developed);
+#include "crystal.inc"
+
+double param(int i) { return dbuf[i]; }
+float plane(int i) { return fbuf[pc.planes + i]; }
+void deposit(int L, int i, int j, double v) {
+    int ow = int(dbuf[C_OW]), oh = int(dbuf[C_OH]);
+    atomicAdd(lbuf[pc.density + (L * oh + j) * ow + i], int64_t(floor(v * 4294967296.LF + .5LF)));
+}
+void tally(int L, int i, int j, float x, float y, float z, float diameter, float thickness, double photons, int hits,
+           bool tabular, bool latent, bool developed) {
+    int ow = int(dbuf[C_OW]), oh = int(dbuf[C_OH]);
+    if (i < 0 || j < 0 || i >= ow || j >= oh) return;
+    atomicAdd(ubuf[pc.counts + L * 3], 1u);
+    if (latent) atomicAdd(ubuf[pc.counts + L * 3 + 1], 1u);
+    if (developed) {
+        atomicAdd(ubuf[pc.counts + L * 3 + 2], 1u);
+        atomicOr(ubuf[pc.mask + j * ow + i], 1u << L);
+    }
+}
+
+// gold::positive: dye densities through the scanner bands, cross-talk inversion, shoulder.
+float shoulder(float v) { return min(.78, v) + .22 * (1. - exp(-max(0., v - .78) / .22)); }
+float encode(float v) {
+    float e = v <= .0031308 ? v * 12.92 : 1.055 * pow(max(v, 0.), 1. / 2.4) - .055;
+    return clamp(e, 0., 1.);
+}
+vec3 positive(vec3 d) {
+    int dyes = pc.tables + 4, scanner = dyes + 93, mid = scanner + 93, inverse = mid + 3;
+    vec3 light = vec3(0.);
+    for (int i = 0; i < 31; ++i) {
+        float a = d.x * fbuf[dyes + i * 3] + d.y * fbuf[dyes + i * 3 + 1] + d.z * fbuf[dyes + i * 3 + 2];
+        light += exp(-a * 2.302585093) * vec3(fbuf[scanner + i * 3], fbuf[scanner + i * 3 + 1], fbuf[scanner + i * 3 + 2]);
+    }
+    vec3 s = -log2(max(light, vec3(1e-9))) * .30102999566;
+    const vec3 balance = vec3(1.045, 1., .94);
+    vec3 v;
+    for (int j = 0; j < 3; ++j) {
+        float e = 0.;
+        for (int i = 0; i < 3; ++i) e += (s[i] - fbuf[mid + i]) * fbuf[inverse + i * 3 + j];
+        v[j] = shoulder(.18 * exp2(e * 3.321928095) * balance[j]);
+    }
+    return v;
+}
+
+void cells(int x, int y) {
+    int x0 = int(dbuf[C_CX]) + x * BLOCK, y0 = int(dbuf[C_CY]) + y * BLOCK;
+    int x1 = min(x0 + BLOCK, int(dbuf[C_CX]) + int(dbuf[C_NX])), y1 = min(y0 + BLOCK, int(dbuf[C_CY]) + int(dbuf[C_NY]));
+    if (x0 >= x1 || y0 >= y1) return;
+    // Walk cells (L, cy, cx, cz) as a counter, skipping empty ones, so every step of the outer loop
+    // runs crystal() on all live invocations of a warp.
+    int L = 0, cx = x0, cy = y0, cz = int(dbuf[C_L(0) + L_BOTTOM]), k = 0;
+    uint64_t key0 = cellKey(L, cx, cy, cz);
+    int n = population(L, key0);
+    while (true) {
+        while (k == n) {
+            k = 0;
+            if (++cz == int(dbuf[C_L(L) + L_TOP])) {
+                if (++cx == x1) {
+                    cx = x0;
+                    if (++cy == y1) {
+                        cy = y0;
+                        if (++L == int(dbuf[C_LAYERS])) return;
+                    }
+                }
+                cz = int(dbuf[C_L(L) + L_BOTTOM]);
+            }
+            key0 = cellKey(L, cx, cy, cz);
+            n = population(L, key0);
+        }
+        crystal(L, cx, cy, cz, key0, k++);
+    }
+}
+
+void scan(int x, int y) {
+    int ow = int(dbuf[C_OW]), oh = int(dbuf[C_OH]), n = ow * oh, p = y * ow + x;
+    if (x >= ow || y >= oh) return;
+    vec3 dye = vec3(0.);
+    bool mono = fbuf[pc.tables] != 0.;
+    for (int L = 0; L < int(dbuf[C_LAYERS]); ++L) {
+        float v = float(double(lbuf[pc.density + L * n + p]) * 2.3283064365386962890625e-10LF);
+        if (mono) dye = v * vec3(fbuf[pc.tables + 1], fbuf[pc.tables + 2], fbuf[pc.tables + 3]);
+        else dye[int(dbuf[C_L(L) + L_DYE])] += v;
+    }
+    vec3 v = positive(dye);
+    if (mono) v = vec3(dot(v, vec3(.2126, .7152, .0722)));
+    for (int c = 0; c < 3; ++c) fbuf[pc.rgb + p * 3 + c] = encode(v[c]);
+}
+
+void main() {
+    if (PASS == 0) cells(int(gl_GlobalInvocationID.x), int(gl_GlobalInvocationID.y));
+    else scan(int(gl_GlobalInvocationID.x), int(gl_GlobalInvocationID.y));
+}

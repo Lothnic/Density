@@ -2,49 +2,76 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <bit>
+#include <cstring>
 #include <stdexcept>
 
-using gold::key;
-using gold::normal;
-using gold::uniform;
+#ifdef WITH_VULKAN
+#include "film.h"
+#endif
 
 namespace {
 constexpr double pi = 3.14159265358979323846;
+using std::abs;
+using std::clamp;
+using std::exp;
+using std::floor;
+using std::sqrt;
+using std::max;
+using std::min;
 constexpr int sampleCount = 4096;  // calibration sample per layer
 const float pan[3] = {.3f, .45f, .25f};          // panchromatic layer weights (1.0 catalogue.PAN)
 const float luma[3] = {.2126f, .7152f, .0722f};
 
-struct Shape { float x, y, z, diameter, thickness, area, volume, sensitivity; bool tabular; };
+// The per-cell simulation shared with crystal.comp. `param` reads the layout in crystal.inc.
+#define D(x) x
+#define FREXP(x, e) std::frexp(x, &e)
+#define HIT_CAP 200
+#define BITS(u) std::bit_cast<double>(uint64_t(u))
+struct Kernel {
+    const double* params = nullptr;
+    const float* planes = nullptr;
+    uint64_t seedKey = 0;
+    double* density = nullptr;  // layers x oh x ow
+    CrystalInspect* inspect = nullptr;
+    bool listOnly = false;  // only list crystals in inspect->box: no dye, counts or masks
+    double param(int i) const { return params[i]; }
+    float plane(int i) const { return planes[i]; }
+#include "film/crystal.inc"
+    void deposit(int L, int i, int j, double v) {
+        if (listOnly) return;
+        const int ow = int(params[C_OW]), oh = int(params[C_OH]);
+        density[(size_t(L) * oh + j) * ow + i] += v;
+    }
+    void tally(int L, int i, int j, float x, float y, float z, float diameter, float thickness, double photons,
+               int hits, bool tabular, bool latent, bool developed) {
+        if (!inspect) return;
+        const int ow = int(params[C_OW]), oh = int(params[C_OH]);
+        if (!listOnly && i >= 0 && j >= 0 && i < ow && j < oh) {
+            uint64_t* c = &inspect->counts[size_t(L) * 3];
+            c[0] += 1, c[1] += latent, c[2] += developed;
+            if (developed) inspect->developed[size_t(j) * ow + i] |= uint8_t(1u << L);
+        }
+        const float* box = inspect->box;
+        if (x >= box[0] && x < box[3] && y >= box[1] && y < box[4] && z >= box[2] && z < box[5]) {
+            if (inspect->crystals.size() < inspect->limit)
+                inspect->crystals.push_back({x, y, z, diameter, thickness, float(photons), uint16_t(std::min(hits, 65535)),
+                                             uint8_t(L), tabular, latent, developed});
+            ++inspect->total;
+        }
+    }
+};
+using Shape = Kernel::Shape;
 
-// Geometry of crystal k of a cell, from its own key: independent of exposure and of the region.
-Shape shape(const CrystalLayer& l, uint64_t ck, double cx, double cy, double cz) {
-    Shape s;
-    s.x = float(cx + uniform(ck, 0));
-    s.y = float(cy + uniform(ck, 1));
-    s.z = float(cz + uniform(ck, 2));
-    s.diameter = float(std::clamp(l.diameter * std::exp(l.spread * normal(ck, 2)), .2, 2.));
-    s.tabular = uniform(ck, 6) < l.tabular;
-    s.area = float(pi / 4 * s.diameter * s.diameter);  // projected area defines the ECD
-    s.thickness = s.tabular ? s.diameter / l.aspect : float(s.diameter * std::sqrt(pi) / 2);
-    s.volume = s.tabular ? s.area * s.thickness : s.thickness * s.thickness * s.thickness;
-    double sig = l.sensitivity;
-    s.sensitivity = float(std::exp(sig * normal(ck, 4) - sig * sig / 2));  // mean 1
-    return s;
+// One layer's block of crystal.inc parameters (from C_L(layer)); the CDF table is filled by setup().
+void layerParams(double* p, const CrystalLayer& l) {
+    p[L_DIAMETER] = l.diameter, p[L_SPREAD] = l.spread, p[L_TABULAR] = l.tabular, p[L_ASPECT] = l.aspect;
+    p[L_SENSITIVITY] = l.sensitivity, p[L_PHOTONS] = l.photons, p[L_QE] = l.qe, p[L_YIELD] = l.yield;
+    p[L_BOTTOM] = l.bottom, p[L_TOP] = l.top, p[L_DYE] = l.dye;
 }
 
 // P(at least four hits) for a Poisson mean, the latent-image threshold of gold_physics.
 double latentChance(double q) { return std::clamp(1 - std::exp(-q) * (1 + q * (1 + q * (.5 + q / 6))), 0., 1.); }
-
-int poisson(double lambda, uint64_t k, uint64_t counter) {
-    if (lambda >= 30) return std::max(0, int(std::lround(lambda + std::sqrt(lambda) * normal(k, counter + 1))));
-    double u = uniform(k, counter), p = std::exp(-lambda), c = p;
-    int n = 0;
-    while (u > c && n < 200) {
-        p *= lambda / ++n;
-        c += p;
-    }
-    return n;
-}
 
 struct Develop { double dev, pdev, fog, sigma, speed; };  // sigma: cloud per um of diameter
 
@@ -64,9 +91,13 @@ Develop develop(const CrystalStock& stock, const CrystalSettings& s) {
 }
 
 std::vector<Shape> sample(const CrystalStock& stock, int layer) {
+    std::vector<double> p(C_SIZE(1));
+    layerParams(&p[C_L(0)], stock.layers[layer]);
+    Kernel k;
+    k.params = p.data();
     std::vector<Shape> v(sampleCount);
-    uint64_t k = key(key(stock.id, 0xca11b) , uint64_t(layer));
-    for (int i = 0; i < sampleCount; ++i) v[i] = shape(stock.layers[layer], key(k, uint64_t(i)), 0, 0, 0);
+    uint64_t key = k.key(k.key(stock.id, 0xca11b), uint64_t(layer));
+    for (int i = 0; i < sampleCount; ++i) v[i] = k.shape(C_L(0), k.key(key, uint64_t(i)), 0, 0, 0);
     return v;
 }
 
@@ -86,89 +117,80 @@ double expected(const CrystalLayer& l, const std::vector<Shape>& v, double photo
     return l.yield * d.dev * l.fraction * (l.top - l.bottom) * sum / (meanVolume(v) * double(v.size()));
 }
 
-// Relative exposure of layer `layer` at a point (um, full-image coordinates).
-struct Field {
-    const std::vector<std::vector<float>>* planes = nullptr;  // per layer, w x h image pixels
-    int w = 0, h = 0;
-    double left = 0, top = 0, pitch = 1;  // um of the buffer's top-left corner, um per pixel
-    double constant = 0;
-    float at(int layer, double x, double y) const {
-        if (!planes) return float(constant);
-        double fx = std::clamp((x - left) / pitch - .5, 0., w - 1.), fy = std::clamp((y - top) / pitch - .5, 0., h - 1.);
-        int x0 = std::min(int(fx), w - 2 < 0 ? 0 : w - 2), y0 = std::min(int(fy), h - 2 < 0 ? 0 : h - 2);
-        int x1 = std::min(x0 + 1, w - 1), y1 = std::min(y0 + 1, h - 1);
-        float ax = float(fx - x0), ay = float(fy - y0);
-        const std::vector<float>& p = (*planes)[layer];
-        float a = p[size_t(y0) * w + x0] + (p[size_t(y0) * w + x1] - p[size_t(y0) * w + x0]) * ax;
-        float b = p[size_t(y1) * w + x0] + (p[size_t(y1) * w + x1] - p[size_t(y1) * w + x0]) * ax;
-        return a + (b - a) * ay;
-    }
-};
-
-// Develops every crystal whose dye cloud reaches the output grid and integrates the clouds into
-// per-layer dye density. Output pixel (i, j) covers [(gx + i) px, (gx + i + 1) px) in um.
-// Splatting visits cells in one global order, so overlapping regions sum identically.
-void simulate(const CrystalStock& stock, const Develop& d, uint64_t seedKey, int only, const Field& field,
-              long gx, long gy, double px, int ow, int oh, std::vector<double>& density, CrystalInspect* inspect) {
+// crystal.inc parameters for an ow x oh output grid at origin (gx, gy) output pixels of px um,
+// visiting every cell whose dye cloud can reach it. Exposure is constant until a caller sets C_BW.
+std::vector<double> setup(const CrystalStock& stock, const Develop& d, long gx, long gy, double px, int ow, int oh) {
+    const int layers = int(stock.layers.size());
+    std::vector<double> p(C_SIZE(layers));
     const double reach = 3 * d.sigma * 2;  // largest crystal
     const double x0 = gx * px, y0 = gy * px, x1 = (gx + ow) * px, y1 = (gy + oh) * px;
-    std::vector<double> wx, wy;
-    for (int L = 0; L < int(stock.layers.size()); ++L) {
-        if (only >= 0 && L != only) continue;
+    p[C_IPX] = 1 / px, p[C_PX] = px, p[C_GX] = double(gx), p[C_GY] = double(gy), p[C_OW] = ow, p[C_OH] = oh;
+    p[C_DEV] = d.dev, p[C_PDEV] = d.pdev, p[C_FOG] = d.fog, p[C_SIGMA] = d.sigma;
+    p[C_CX] = std::floor(x0 - reach) - 1, p[C_CY] = std::floor(y0 - reach) - 1;
+    p[C_NX] = std::floor(x1 + reach) - p[C_CX] + 1, p[C_NY] = std::floor(y1 + reach) - p[C_CY] + 1;
+    p[C_LAYERS] = layers;
+    for (int L = 0; L < layers; ++L) {
         const CrystalLayer& l = stock.layers[L];
         if (l.photons <= 0 || l.yield <= 0) throw std::logic_error("Crystal stock is not calibrated");
-        const double cellCount = l.fraction / meanVolume(sample(stock, L));  // crystals per um^3
-        const uint64_t layerKey = key(seedKey, uint64_t(L));
-        double* plane = &density[size_t(L) * ow * oh];
-        for (long cy = long(std::floor(y0 - reach)) - 1; cy <= long(std::floor(y1 + reach)); ++cy)
-            for (long cx = long(std::floor(x0 - reach)) - 1; cx <= long(std::floor(x1 + reach)); ++cx)
-                for (long cz = long(l.bottom); cz < long(l.top); ++cz) {
-                    uint64_t cell = key(key(key(layerKey, uint64_t(cx)), uint64_t(cy)), uint64_t(cz));
-                    int n = poisson(cellCount, cell, ~0ull - 2);
-                    for (int k = 0; k < n; ++k) {
-                        uint64_t ck = key(cell, uint64_t(k));
-                        Shape s = shape(l, ck, double(cx), double(cy), double(cz));
-                        double lambda = field.at(L, s.x, s.y) * l.photons * l.qe * s.area * s.sensitivity;
-                        int hits = poisson(lambda, ck, 10);
-                        bool latent = hits >= 4;
-                        bool developed = uniform(ck, 14) < (latent ? d.pdev : d.fog);
-                        if (inspect && s.x >= inspect->box[0] && s.x < inspect->box[3] && s.y >= inspect->box[1] &&
-                            s.y < inspect->box[4] && s.z >= inspect->box[2] && s.z < inspect->box[5]) {
-                            if (inspect->crystals.size() < inspect->limit)
-                                inspect->crystals.push_back({s.x, s.y, s.z, s.diameter, s.thickness, float(lambda),
-                                                             uint16_t(std::min(hits, 65535)), uint8_t(L), s.tabular,
-                                                             latent, developed});
-                            ++inspect->total;
-                        }
-                        if (!developed) continue;
-                        long ix = long(std::floor(s.x / px)) - gx, iy = long(std::floor(s.y / px)) - gy;
-                        if (inspect && !inspect->developed.empty() && ix >= 0 && iy >= 0 && ix < ow && iy < oh)
-                            inspect->developed[size_t(iy) * ow + ix] |= uint8_t(1u << L);
-                        // Gaussian dye cloud; its integral through depth is a 2D Gaussian of the same mass,
-                        // integrated exactly over each pixel with erf. Truncated at 3 sigma.
-                        double m = l.yield * s.volume * d.dev / (px * px);
-                        double sigma = d.sigma * s.diameter, root2 = sigma * std::sqrt(2.);
-                        long ax = std::max(long(std::floor((s.x - 3 * sigma) / px)), gx);
-                        long bx = std::min(long(std::floor((s.x + 3 * sigma) / px)), gx + ow - 1);
-                        long ay = std::max(long(std::floor((s.y - 3 * sigma) / px)), gy);
-                        long by = std::min(long(std::floor((s.y + 3 * sigma) / px)), gy + oh - 1);
-                        if (ax > bx || ay > by) continue;
-                        wx.resize(size_t(bx - ax + 1));
-                        wy.resize(size_t(by - ay + 1));
-                        for (long i = ax; i <= bx; ++i)
-                            wx[i - ax] = .5 * (std::erf(((i + 1) * px - s.x) / root2) - std::erf((i * px - s.x) / root2));
-                        for (long j = ay; j <= by; ++j)
-                            wy[j - ay] = .5 * (std::erf(((j + 1) * px - s.y) / root2) - std::erf((j * px - s.y) / root2));
-                        for (long j = ay; j <= by; ++j)
-                            for (long i = ax; i <= bx; ++i)
-                                plane[size_t(j - gy) * ow + (i - gx)] += m * wx[i - ax] * wy[j - ay];
-                    }
+        double* q = &p[C_L(L)];
+        layerParams(q, l);
+        q[L_COUNT] = l.fraction / meanVolume(sample(stock, L));  // crystals per um^3
+        // Cumulative Poisson table as poisson()'s inversion accumulates it.
+        double mass = Kernel{}.dexp(-q[L_COUNT]), sum = mass;
+        for (int n = 0; n < 16; ++n) {
+            q[L_CDF + n] = sum;
+            mass *= q[L_COUNT] / double(n + 1);
+            sum += mass;
+        }
+    }
+    return p;
+}
+
+// Develops every crystal whose dye cloud reaches the output grid and integrates the clouds into
+// per-layer dye density (layer `only`, or all when negative). Cells are visited in one global
+// order, so overlapping regions sum identically.
+void simulate(const std::vector<double>& p, const float* planes, uint64_t seedKey, int only, std::vector<double>& density,
+              CrystalInspect* inspect) {
+    Kernel k{p.data(), planes, seedKey, density.data(), inspect, false};
+    const int cx = int(p[C_CX]), cy = int(p[C_CY]), nx = int(p[C_NX]), ny = int(p[C_NY]);
+    for (int L = 0; L < int(p[C_LAYERS]); ++L) {
+        if (only >= 0 && L != only) continue;
+        const int bottom = int(p[C_L(L) + L_BOTTOM]), top = int(p[C_L(L) + L_TOP]);
+        for (int y = cy; y < cy + ny; ++y)
+            for (int x = cx; x < cx + nx; ++x)
+                for (int z = bottom; z < top; ++z) {
+                    const uint64_t key = k.cellKey(L, x, y, z);
+                    for (int i = 0, n = k.population(L, key); i < n; ++i) k.crystal(L, x, y, z, key, i);
+                }
+    }
+}
+
+// Lists the crystals centred in inspect->box as simulate() would, visiting only the cells inside it.
+void list(const std::vector<double>& p, const float* planes, uint64_t seedKey, CrystalInspect* inspect) {
+    Kernel k{p.data(), planes, seedKey, nullptr, inspect, true};
+    const float* box = inspect->box;
+    auto span = [&](int first, int count, double lo, double hi, int& a, int& b) {
+        a = int(std::max(double(first), std::floor(lo)));
+        b = int(std::min(double(first + count - 1), std::floor(hi)));
+    };
+    int x0, x1, y0, y1;
+    span(int(p[C_CX]), int(p[C_NX]), box[0], box[3], x0, x1);
+    span(int(p[C_CY]), int(p[C_NY]), box[1], box[4], y0, y1);
+    for (int L = 0; L < int(p[C_LAYERS]); ++L) {
+        const int bottom = int(p[C_L(L) + L_BOTTOM]), top = int(p[C_L(L) + L_TOP]);
+        int z0, z1;
+        span(bottom, top - bottom, box[2], box[5], z0, z1);
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x)
+                for (int z = z0; z <= z1; ++z) {
+                    const uint64_t key = k.cellKey(L, x, y, z);
+                    for (int i = 0, n = k.population(L, key); i < n; ++i) k.crystal(L, x, y, z, key, i);
                 }
     }
 }
 
 uint64_t seedKey(const CrystalStock& stock, uint32_t seed, int frame) {
-    return key(key(stock.id, seed), uint64_t(uint32_t(frame)));
+    return gold::key(gold::key(stock.id, seed), uint64_t(uint32_t(frame)));
 }
 }  // namespace
 
@@ -249,7 +271,8 @@ int crystalMargin(const CrystalStock& stock, const CrystalSettings& s, int fullW
 }
 
 Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t seed, int frame, int fullWidth,
-                   int fullHeight, const CrystalRegion& r, const Image& linear, CrystalInspect* inspect) {
+                   int fullHeight, const CrystalRegion& r, const Image& linear, CrystalInspect* inspect,
+                   CrystalDevice device) {
     const int bw = r.width + 2 * r.margin, bh = r.height + 2 * r.margin;
     if (r.width <= 0 || r.height <= 0 || r.margin < 0 || r.scale < 1 || fullWidth <= 0 || fullHeight <= 0)
         throw std::invalid_argument("Invalid crystal region");
@@ -274,37 +297,86 @@ Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t
         for (size_t i = 0; i < e.size(); ++i) e[i] += float(s.halo) * tint[i % 3] * spread[i];
     }
     const int layers = int(stock.layers.size());
-    std::vector<std::vector<float>> planes(layers, std::vector<float>(size_t(bw) * bh));
+    const size_t area = size_t(bw) * bh;
+    std::vector<float> planes(layers * area);
     for (int L = 0; L < layers; ++L)
-        for (size_t p = 0; p < planes[L].size(); ++p)
-            planes[L][p] = stock.mono ? e[p * 3] * pan[0] + e[p * 3 + 1] * pan[1] + e[p * 3 + 2] * pan[2]
-                                      : e[p * 3 + stock.layers[L].dye];
-    Field field;
-    field.planes = &planes;
-    field.w = bw;
-    field.h = bh;
-    field.left = (r.x - r.margin) * pitch;
-    field.top = (r.y - r.margin) * pitch;
-    field.pitch = pitch;
-
+        for (size_t p = 0; p < area; ++p)
+            planes[L * area + p] = stock.mono ? e[p * 3] * pan[0] + e[p * 3 + 1] * pan[1] + e[p * 3 + 2] * pan[2]
+                                              : e[p * 3 + stock.layers[L].dye];
     const int ow = r.width * r.scale, oh = r.height * r.scale;
-    std::vector<double> density(size_t(layers) * ow * oh);
+    const size_t n = size_t(ow) * oh;
+    std::vector<double> prm = setup(stock, d, long(r.x) * r.scale, long(r.y) * r.scale, px, ow, oh);
+    prm[C_LEFT] = (r.x - r.margin) * pitch, prm[C_TOP] = (r.y - r.margin) * pitch, prm[C_IPITCH] = 1 / pitch;
+    prm[C_BW] = bw, prm[C_BH] = bh;
+    for (int L = 0; L < layers; ++L) prm[C_L(L) + L_PLANE] = double(L * area);
     if (inspect) {
         inspect->crystals.clear();
         inspect->total = 0;
-        inspect->developed.assign(size_t(ow) * oh, 0);
+        inspect->developed.assign(n, 0);
+        inspect->counts.assign(size_t(layers) * 3, 0);
     }
-    simulate(stock, d, seedKey(stock, seed, frame), -1, field, long(r.x) * r.scale, long(r.y) * r.scale, px, ow, oh,
-             density, inspect);
-    if (inspect) inspect->density.assign(density.begin(), density.end());
-
-    // Scan: dye densities through the gold scanner and inversion. Mono silver is neutral: it is
-    // carried as the dye mix that gold renders as grey at the grey exposure, then reduced to luma.
+    // Mono silver is neutral: it is carried as the dye mix that gold renders as grey at the grey
+    // exposure, then reduced to luma.
     gold::Vec3 grey;
     float g = float(std::pow(10., gold::reference));
     gold::latent({g, g, g}, grey);
+
+    if (device != CrystalDevice::Cpu) {
+#ifdef WITH_VULKAN
+        // Buffer of crystal.comp: params (double), planes (float), density (int64, 2^-32 units),
+        // developed masks and per-layer counts (uint), sRGB (float), scan tables (float).
+        std::vector<float> tables{float(stock.mono), grey[0] / stock.layers[0].grey, grey[1] / stock.layers[0].grey,
+                                  grey[2] / stock.layers[0].grey};
+        std::vector<float> scan = gold::scanTables();
+        tables.insert(tables.end(), scan.begin(), scan.end());
+        size_t at = prm.size() * 8;
+        auto place = [&](size_t bytes, size_t unit) {
+            at = (at + 7) / 8 * 8;
+            size_t offset = at / unit;
+            at += bytes;
+            return int(offset);
+        };
+        CrystalPush push{};
+        push.seedKey = seedKey(stock, seed, frame);
+        push.planes = place(planes.size() * 4, 4);
+        push.density = place(layers * n * 8, 8);
+        push.mask = place(n * 4, 4);
+        push.counts = place(size_t(layers) * 3 * 4, 4);
+        push.rgb = place(n * 12, 4);
+        push.tables = place(tables.size() * 4, 4);
+        std::vector<uint64_t> buffer((at + 7) / 8);
+        char* bytes = reinterpret_cast<char*>(buffer.data());
+        std::memcpy(bytes, prm.data(), prm.size() * 8);
+        std::memcpy(bytes + push.planes * 4, planes.data(), planes.size() * 4);
+        std::memcpy(bytes + push.tables * 4, tables.data(), tables.size() * 4);
+        try {
+            crystalDispatch(bytes, buffer.size() * 8, push, uint32_t(prm[C_NX]), uint32_t(prm[C_NY]), uint32_t(ow),
+                            uint32_t(oh));
+            Image out(ow, oh);
+            std::memcpy(out.data.data(), bytes + push.rgb * 4, n * 12);
+            if (inspect) {
+                const int64_t* acc = reinterpret_cast<const int64_t*>(bytes) + push.density;
+                inspect->density.resize(layers * n);
+                for (size_t i = 0; i < layers * n; ++i) inspect->density[i] = float(double(acc[i]) * 0x1p-32);
+                const uint32_t* words = reinterpret_cast<const uint32_t*>(bytes);
+                for (size_t i = 0; i < n; ++i) inspect->developed[i] = uint8_t(words[push.mask + i]);
+                for (int i = 0; i < layers * 3; ++i) inspect->counts[i] = words[push.counts + i];
+                list(prm, planes.data(), push.seedKey, inspect);
+            }
+            return out;
+        } catch (const std::exception&) {
+            if (device == CrystalDevice::Vulkan) throw;
+        }
+#else
+        if (device == CrystalDevice::Vulkan) throw std::runtime_error("Vulkan disabled in this build");
+#endif
+    }
+
+    std::vector<double> density(layers * n);
+    simulate(prm, planes.data(), seedKey(stock, seed, frame), -1, density, inspect);
+    if (inspect) inspect->density.assign(density.begin(), density.end());
+    // Scan: dye densities through the gold scanner and inversion.
     Image out(ow, oh);
-    const size_t n = size_t(ow) * oh;
     for (size_t p = 0; p < n; ++p) {
         gold::Vec3 dye{};
         if (stock.mono)
@@ -327,9 +399,9 @@ std::vector<float> densityPatch(const CrystalStock& stock, int layer, double h, 
                                 double pixel, const CrystalSettings& s) {
     int n = int(std::lround(side / pixel));
     std::vector<double> density(stock.layers.size() * size_t(n) * n);
-    Field field;
-    field.constant = h;
-    simulate(stock, develop(stock, s), seedKey(stock, seed, 0), layer, field, 0, 0, pixel, n, n, density, nullptr);
+    std::vector<double> prm = setup(stock, develop(stock, s), 0, 0, pixel, n, n);
+    prm[C_CONSTANT] = h;
+    simulate(prm, nullptr, seedKey(stock, seed, 0), layer, density, nullptr);
     return std::vector<float>(density.begin() + size_t(layer) * n * n, density.begin() + size_t(layer + 1) * n * n);
 }
 

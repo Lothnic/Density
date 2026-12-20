@@ -69,7 +69,13 @@ struct CrystalInspect {
     size_t total = 0;
     std::vector<float> density;    // layers x outHeight x outWidth dye density above base (fog included)
     std::vector<uint8_t> developed;  // outHeight x outWidth, bit L set when a developed crystal of layer L is centred there
+    std::vector<uint64_t> counts;    // per layer: crystals, latent, developed, centred in the output
 };
+
+// Where renderRegion runs. Auto: Vulkan compute (crystal.comp) when a device with 64-bit integer,
+// float and atomic support is present, else the CPU. Crystals in the inspection box are listed on
+// the CPU either way (only the cells inside the box are revisited).
+enum class CrystalDevice { Auto, Cpu, Vulkan };
 
 // Margin (image pixels) a region needs so that its pixels equal the full-frame render.
 int crystalMargin(const CrystalStock& stock, const CrystalSettings& s, int fullWidth, int fullHeight);
@@ -78,7 +84,7 @@ int crystalMargin(const CrystalStock& stock, const CrystalSettings& s, int fullW
 // (width + 2 margin) x (height + 2 margin).
 Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t seed, int frame,
                    int fullWidth, int fullHeight, const CrystalRegion& r, const Image& linear,
-                   CrystalInspect* inspect = nullptr);
+                   CrystalInspect* inspect = nullptr, CrystalDevice device = CrystalDevice::Auto);
 
 // Datasheet-style measurements on a uniformly exposed patch of one layer.
 // Expected (not sampled) dye density at relative exposure h, from the calibration sample.
