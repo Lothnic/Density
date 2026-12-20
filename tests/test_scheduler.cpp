@@ -80,6 +80,15 @@ int main() {
         Renderer automatic;
         std::printf("  auto device: %s\n", automatic.device().c_str());
         CHECK(!automatic.device().empty());
+        // On Vulkan the preview runs the ported stages on one resident frame, as Graph::run does: same
+        // bits as the Vulkan graph, not the CPU graph's.
+        if (renderBackend() == Backend::Vulkan) {
+            const Image in = loadReference("tests/ref/graph/input").image;
+            const Settings bloom = Settings().with("Exposure", 10).with("Bloom", 40).with("Vignette", 30);
+            const Image vk = encode(Graph(Backend::Vulkan).run(in, bloom, {}), true);
+            CHECK(equal(automatic.render({in, bloom}, true), vk));
+            CHECK(!equal(vk, encode(Graph().run(in, bloom, {}), true)));
+        }
     }
 
     Renderer r(BackendChoice::Cpu);

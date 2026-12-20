@@ -10,7 +10,9 @@
 #include <unordered_map>
 namespace {
 using namespace std;
+bool lost=false;  // VK_ERROR_DEVICE_LOST seen: gpu() builds a new device next time
 void check(VkResult r){
+    lost|=r==VK_ERROR_DEVICE_LOST;
     if(r!=VK_SUCCESS)throw runtime_error("Vulkan status "+to_string(r));
 }
 struct Buffer {
@@ -289,6 +291,7 @@ GPU& gpu(){
     static string error;
     auto& g=holder();
     if(!error.empty())throw runtime_error(error);
+    if(lost)g.reset(),lost=false;
     if(!g){
         try{
             auto result=make_unique<GPU>();
@@ -315,7 +318,7 @@ void crystalDispatch(void* host,size_t bytes,const CrystalPush& push,uint32_t ce
 
 GpuFrame::GpuFrame(Image& host):host(host){
     std::lock_guard lock(renderLock);
-    gpu();
+    limit=gpu().limit;
 }
 void GpuFrame::pass(Pass p){ops.push_back({std::move(p)});}
 void GpuFrame::film(std::vector<float> tables,int off,std::vector<Tile> tiles){

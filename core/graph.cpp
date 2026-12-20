@@ -1,7 +1,6 @@
 #include "graph.h"
 #include <algorithm>
 #include <iterator>
-#include <optional>
 #include "colour.h"
 #include "gpu.h"
 #include "tone.h"
@@ -39,17 +38,27 @@ Graph::Graph(Backend backend) : backend(backend) {
 Image Graph::run(const Image& in, const Settings& grade, const FrameInfo& f) const {
     const Settings s = grade.effective();
     if (s.isDefault()) return in;  // 1.0: if p==defaults: return im.copy()
-    Image x = in;
     static const char* const raw[] = {"RAW exposure", "RAW temp", "RAW tint"};  // rawdev.KEYS
-    if (in.redevelop && std::any_of(std::begin(raw), std::end(raw), [&](const char* k) { return s.number(k) != 0; }))
-        x = in.redevelop(in.width, in.height, s);
+    Image developed;
+    const bool redevelop = in.redevelop && std::any_of(std::begin(raw), std::end(raw), [&](const char* k) { return s.number(k) != 0; });
+    if (redevelop) developed = in.redevelop(in.width, in.height, s);
+    const Image& x = redevelop ? developed : in;
     // Vulkan (docs/gpu.md): consecutive GPU stages queue on one device-resident frame; the frame is
-    // downloaded before the next CPU stage and at the end. No device: every stage runs apply().
-    std::optional<GpuFrame> gpu;
+    // downloaded before the next CPU stage and at the end. No device, or any failure on the device
+    // (storage range, memory, device lost): the whole graph runs again with apply().
     if (backend == Backend::Vulkan) try {
-        gpu.emplace(x);
+        Image y = x;
+        GpuFrame gpu(y);  // holds y by reference: pass() works on y in place
+        pass(y, s, f, &gpu);
+        return y;
     } catch (const std::exception&) {
     }
+    Image y = x;
+    pass(y, s, f, nullptr);
+    return y;
+}
+
+void Graph::pass(Image& x, const Settings& s, const FrameInfo& f, GpuFrame* gpu) const {
     for (const auto& stage : list) {
         if (gpu && stage->gpu(*gpu, s, f)) continue;
         if (gpu) gpu->finish();
@@ -57,5 +66,4 @@ Image Graph::run(const Image& in, const Settings& grade, const FrameInfo& f) con
         if (stage->name() == "tube" && s.integer("Renderer") == 2) break;  // 1.0 returns the tube read
     }
     if (gpu) gpu->finish();
-    return x;
 }

@@ -48,3 +48,8 @@ foreach(src ${gpu_tests})
   target_link_libraries(test_${name} PRIVATE lumencore2)
   add_test(NAME ${name} COMMAND test_${name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endforeach()
+# The same checks on llvmpipe (small storage range) and with no Vulkan device.
+add_test(NAME gpu_fallback_lvp COMMAND test_gpu_fallback WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(gpu_fallback_lvp PROPERTIES ENVIRONMENT VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json)
+add_test(NAME gpu_fallback_none COMMAND test_gpu_fallback WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(gpu_fallback_none PROPERTIES ENVIRONMENT VK_DRIVER_FILES=/nonexistent.json)

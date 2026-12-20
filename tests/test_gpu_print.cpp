@@ -72,6 +72,14 @@ int main() {
     CHECK(sampled(levels(Graph(Backend::Vulkan).run(frame, look, {}).data, Graph().run(frame, look, {}).data,
                          "graph, aged darkroom + grain")));
 
+    // Deterministic graph split by a CPU stage: tone and age on the device, the projector's sharpen on the
+    // CPU, saturation re-uploading the frame and its luma. Every part deterministic: the tight bound.
+    const Settings split = ref("projector").with("Exposure", 10).with("Contrast", 20).with("Years", 20).with("Saturation", 30);
+    const Image gs = Graph(Backend::Vulkan).run(frame, split, {}), cs = Graph().run(frame, split, {});
+    CHECK(deterministic(levels(gs.data, cs.data, "graph, tone | projector | sat")));
+    CHECK(gs.luma.size() == cs.luma.size());
+    if (!cs.luma.empty()) CHECK(deterministic(levels(gs.luma, cs.luma, "  luma")));
+
     std::puts("1920x1080, ms: CPU apply / Vulkan (one upload, stage, one download)");
     const Image hd = testFrame(1920, 1080);
     struct Timing { const char* name; const Stage& stage; Settings s; } timings[] = {

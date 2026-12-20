@@ -17,6 +17,7 @@
 #include <thread>
 #include <unordered_map>
 #include "frames.h"
+#include "gpu.h"
 #include "print.h"
 
 namespace {
@@ -165,8 +166,7 @@ struct Renderer::State {
             std::lock_guard lock(graphLock);
             g = graph, onVulkan = vulkan;
         }
-        const auto& list = g->stages();
-        const size_t n = list.size();
+        const size_t n = g->stages().size();
         std::vector<uint64_t> keys(n);
         std::shared_ptr<const Image> x;
         size_t start = 0;
@@ -185,7 +185,7 @@ struct Renderer::State {
             }
             std::vector<uint64_t> part(n, 0);
             std::map<std::string, size_t> position;
-            for (size_t i = 0; i < n; ++i) position.emplace(list[i]->name(), i);
+            for (size_t i = 0; i < n; ++i) position.emplace(g->stages()[i]->name(), i);
             auto stageOf = [&](const std::string& key) {
                 auto r = firstReader().find(key);
                 if (r == firstReader().end()) return size_t(0);
@@ -215,14 +215,24 @@ struct Renderer::State {
         for (size_t i = start; i < n; ++i) {
             if (ticket && ticket != generation) throw Cancelled{};
             std::shared_ptr<const Image> y;
-            try {
-                y = std::make_shared<const Image>(list[i]->apply(*x, s, f));
+            // Vulkan: stage i and the GPU stages after it share one resident frame (as Graph::run); only
+            // the last one's output is cached. A failed frame under Auto switches to the CPU for good.
+            if (onVulkan) try {
+                Image work = *x;
+                GpuFrame frame(work);
+                size_t j = i;
+                while (j < n && g->stages()[j]->gpu(frame, s, f)) ++j;
+                if (j > i) {
+                    frame.finish();
+                    y = std::make_shared<const Image>(std::move(work));
+                    i = j - 1;
+                }
             } catch (const std::exception& e) {
-                if (!(onVulkan && choice == BackendChoice::Auto && list[i]->name() == "film")) throw;
+                if (choice != BackendChoice::Auto) throw;
                 g = fallBack(e);
                 onVulkan = false, cached = false;  // keys hold the Vulkan flag; this run stays uncached
-                y = std::make_shared<const Image>(g->stages()[i]->apply(*x, s, f));
             }
+            if (!y) y = std::make_shared<const Image>(g->stages()[i]->apply(*x, s, f));
             if (cached && same(*y, *x)) y = x;  // shares cache memory; uncached runs skip the compare
             if (cached) store(keys[i], y);
             x = std::move(y);

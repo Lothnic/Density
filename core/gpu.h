@@ -16,6 +16,7 @@ public:
     int width() const { return host.width; }
     int height() const { return host.height; }
     bool empty() const { return ops.empty(); }
+    size_t range() const { return limit; }  // the device's maxStorageBufferRange, bytes
     // Runs the queue: host.data holds the result, host.luma too when a pass wrote it. Empty queue: no-op.
     void finish();
 
@@ -55,6 +56,7 @@ private:
         int off = 0;
     };
     Image& host;
+    size_t limit = 0;
     std::vector<Op> ops;
 };
 

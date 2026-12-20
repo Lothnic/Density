@@ -277,15 +277,13 @@ Image FilmStage::apply(Image in,const Settings& s,const FrameInfo& f) const {
     Options o;
     Lut lut;
     if(!options(s,f,tile,o,lut))return in;
-    if(backend==Backend::Vulkan){
-#ifdef WITH_VULKAN
+    // Vulkan, or the CPU when there is no device or the frame fails (Graph::run falls back the same way).
+    if(backend==Backend::Vulkan)try{
         GpuFrame g(in);
         gpu(g,s,f);
         g.finish();
         return in;
-#else
-        throw runtime_error("Vulkan disabled in this build");
-#endif
+    }catch(const exception&){
     }
     o.backend=1;
     Image out(in.width,in.height);
@@ -304,9 +302,11 @@ bool FilmStage::gpu(GpuFrame& g,const Settings& s,const FrameInfo& f) const {
     const int w=g.width(),h=g.height();
     validate(o,w,h,lut.edge,lut.rgb.data());
     Plan plan(o,longSide(f,w,h),lut.rgb.data(),lut.edge);
-    // ponytail: up to 4 MP the frame is one tile (one dispatch per pass, ~60 MB scratch per MP);
-    // larger frames keep the CPU's tiles. Same output either way: borders cover every kernel.
-    const int t=size_t(w)*h<=(size_t(1)<<22)?max(w,h):o.tile;
+    // ponytail: up to 4 MP the frame is one tile (one dispatch per pass, ~60 MB scratch per MP) when its
+    // scratch fits the device's storage range; otherwise the CPU's tiles. Same output either way: borders
+    // cover every kernel.
+    const size_t whole=4*(size_t(w)*h*3*planes(plan)+plan.tables.size());
+    const int t=size_t(w)*h<=(size_t(1)<<22) && whole<=g.range()?max(w,h):o.tile;
     vector<GpuFrame::Tile> list;
     int most=0;
     tiles(w,h,t,plan.border,[&](int x,int y,int tw,int th,int x0,int y0,int W,int H){

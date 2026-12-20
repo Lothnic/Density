@@ -66,7 +66,10 @@ plus the encode, about 30 ms.
   the frame unchanged. It returns false when the stage needs the CPU.
 - `Graph::run` on `Backend::Vulkan` gives each stage the frame. When a stage returns false, the graph
   calls `finish()` (download) and runs `apply()` on the CPU. The next GPU stage uploads again. With no
-  device, every stage runs `apply()` as before.
+  device, or when the device fails the frame (storage range, memory, device lost), the whole graph runs
+  again with `apply()`. After `VK_ERROR_DEVICE_LOST` the next frame builds a new device.
+- `Renderer::stages` (the app's cached preview) does the same per run of GPU stages: one resident frame,
+  whose output is cached under the run's last stage. A failure under Auto switches to the CPU for good.
 - `finish()` (core/vulkan.cpp) runs once per segment. It copies the frame, `Image::luma` when set, and
   every pass's tables into one staging buffer. It records every pass into one command buffer with a full
   barrier between passes, submits once, waits, and copies the frame back. When a pass wrote luma, it
@@ -75,12 +78,12 @@ plus the encode, about 30 ms.
   tables, and the film scratch. Pipelines are cached by SPIR-V pointer. Descriptor sets come from a
   pool that is reset each frame. One generic layout serves every stage shader: four storage buffers and
   128 bytes of push constants.
-- Film stage: `FilmStage::gpu` builds the same `Plan` and tiles. Up to 4 MP the frame is one tile;
-  larger frames keep the CPU's `o.tile` tiles. The output is the same either way, because tile borders
+- Film stage: `FilmStage::gpu` builds the same `Plan` and tiles. Up to 4 MP the frame is one tile when
+  its scratch fits `maxStorageBufferRange`; otherwise, and for larger frames, it keeps the CPU's `o.tile` tiles. The output is the same either way, because tile borders
   cover every kernel. Each tile copies its window into the scratch buffer on the device, runs
   `film.comp`'s passes, and copies its interior into the other RGB buffer. All tiles go in the frame's one
-  command buffer. `FilmStage::apply` on Vulkan runs a one-stage frame, which the scheduler's cached path
-  and `test_native` use. The old per-tile `dispatch()` is gone. The crystal engine keeps its own path.
+  command buffer. `FilmStage::apply` on Vulkan runs a one-stage frame (`test_native` uses it), and
+  the CPU when that fails. The old per-tile `dispatch()` is gone. The crystal engine keeps its own path.
 - Tone: `tone.comp` modes. 0 is exposure through flash, and writes luma. 1 is the analogize vertical blur
   into binding 1. 2 is the horizontal blur and mix, then contrast/fade, curves and HSL. 3 is saturation.
   The host builds the curve tables and the HSL wheel with the CPU's own code (`curveTable`, `hslWheel`).
@@ -90,8 +93,6 @@ plus the encode, about 30 ms.
 Not done (with reasons):
 - 8-bit encode on the device would make the download a quarter of the size (about 2-3 ms at 1080p). The
   viewer calls `encode` outside the graph; add it when the graph's output is consumed as 8-bit.
-- `Renderer::stages` (scheduler stage cache) still calls stages one at a time with `apply()`, so the
-  ported tone runs on the CPU there; the film stage runs as a one-stage frame.
 - A device without `shaderInt64`/`shaderFloat64` still works for the stage shaders; only crystal needs them.
 
 ## Contract: porting a stage
