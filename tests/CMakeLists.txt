@@ -13,3 +13,7 @@ target_link_libraries(test_api PRIVATE lumenapi)
 add_test(NAME api COMMAND test_api WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_test(NAME cli_version COMMAND lumen-cli --version)
 set_tests_properties(cli_version PROPERTIES PASS_REGULAR_EXPRESSION "^lumen-cli 2\\.0\\.0")
+# export lane; export_media_stub.cpp stands in (weakly) for the media and keyframes lanes until they merge.
+add_executable(test_export test_export.cpp export_media_stub.cpp)
+target_link_libraries(test_export PRIVATE lumenexport)
+add_test(NAME export COMMAND test_export WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})

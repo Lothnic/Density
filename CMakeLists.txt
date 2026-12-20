@@ -34,6 +34,13 @@ add_subdirectory(core)
 add_library(lumenapi INTERFACE)
 target_include_directories(lumenapi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/api)
 target_link_libraries(lumenapi INTERFACE lumencore2 nlohmann_json::nlohmann_json SQLite::SQLite3)
+# export lane: stills, sequences and movies (FFmpeg libraries through pkg-config).
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(EXPORTAV REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil libswscale libswresample libwebpmux libwebp)
+add_library(lumenexport STATIC api/export.cpp)
+target_include_directories(lumenexport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/api)
+target_link_libraries(lumenexport PUBLIC lumencore2 PkgConfig::EXPORTAV)
+target_link_libraries(lumenapi INTERFACE lumenexport)
 
 add_subdirectory(cli)
 add_subdirectory(tests)
