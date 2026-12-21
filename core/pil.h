@@ -24,6 +24,9 @@ Image toImage(const Plane& p);    // /255
 Plane gaussianBlur(const Plane& in, double radius);  // ImageFilter.GaussianBlur
 // Image.resize(size, filter, box); box = {x0,y0,x1,y1}, or empty for the whole image.
 Plane resize(const Plane& in, int w, int h, Filter f, std::vector<double> box = {});
+// 8-bit bilinear coefficients for a device resample. Per destination coordinate:
+// first source index, tap count, then padded 22-bit fixed-point weights, all exactly representable.
+std::vector<float> bilinearTable(int src, int dst);
 // Mode "F" resize of one float channel (lab.resize, tube downscale).
 std::vector<float> resize(const std::vector<float>& in, int iw, int ih, int w, int h, Filter f);
 // ImageDraw with fill only; coordinates as passed from Python (floats).

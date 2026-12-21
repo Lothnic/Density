@@ -9,6 +9,7 @@ class Graph {
 public:
     explicit Graph(Backend backend = Backend::Cpu);
     Image run(const Image& in, const Settings& s, const FrameInfo& f) const;
+    Backend selectedBackend() const { return backend; }
     const std::vector<std::unique_ptr<Stage>>& stages() const { return list; }
 
 private:

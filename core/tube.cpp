@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include "frames.h"
+#include "gpu.h"
+#ifdef WITH_VULKAN
+#include "tube_comp.h"
+#endif
 
 namespace {
 // scipy convolve1d along rows, mode "nearest", symmetric weights centred on the middle tap.
@@ -19,27 +23,103 @@ std::vector<float> rows(const std::vector<float>& v, int w, int h, std::initiali
             }
     return out;
 }
+
+// The temporal constants are computed once on the host, identically for both backends.
+// All fields are 32-bit scalars to match tube.comp's push constant layout.
+struct Read {
+    int count;
+    float fdt, dt30, ev, capture, beam, fatigueDecay, qDecay, fat, rate[3];
+};
+
+Read parameters(const Settings& p, double dt) {
+    // One full read per source sample. Integrate long frame intervals in substeps.
+    const int count = std::max(1, int(std::nearbyint(30 * dt)));
+    dt = std::max(.001, std::min(.2, dt / count));
+    const double r = p.number("Traps") / 100;
+    const float tauBase = float(.028 + r * 1.2), tauMul[3] = {1.18f, .82f, 1.04f};
+    Read v{count, float(dt), float(dt * 30), float(std::pow(2.0, p.number("Tube EV") / 10)),
+           float(.04 + .47 * r), float((.78 + .015 * p.number("Beam")) * dt * 30),
+           float(std::exp(-dt / 3.5)), float(std::exp(-dt / .85)), float(p.number("Fatigue")), {}};
+    for (int c = 0; c < 3; ++c) v.rate[c] = 1 - std::exp(-v.fdt / (tauBase * tauMul[c]));
+    return v;
+}
+
+std::pair<int, int> targetSize(int w, int h) {
+    // Constant target sampling density at different video export sizes.
+    const double scale = std::min(1.0, 960.0 / std::max(w, h));
+    return {std::max(1, int(std::nearbyint(w * scale))), std::max(1, int(std::nearbyint(h * scale)))};
+}
+
+#ifdef WITH_VULKAN
+// The target is a packed prefix of each RGB buffer. Every pass reads the previous
+// pass's width and writes the new one. Two complete resize axes preserve Pillow rounding.
+bool queueTube(GpuFrame& g, const Read& read, std::vector<float>* state) {
+    const int W = g.width(), H = g.height();
+    if (W < 1 || H < 1 || size_t(W) * H > g.range() / 12 || (state && state->size() > g.range() / 4))
+        return false;
+    const auto [w, h] = targetSize(W, H);
+    struct Push {
+        int mode, w, h, srcW, stride, carry;
+        Read read;
+    };
+    auto dispatch = [&](Push p, std::vector<float> table = {}, std::vector<float>* feedback = nullptr) {
+        g.pass(tube_comp, sizeof(tube_comp), p, (p.w + 15) / 16, (p.h + 15) / 16,
+               std::move(table), true, false, feedback);
+    };
+    auto resize = [&](int iw, int ih, int ow, int oh) {
+        if (iw != ow) {
+            auto table = pil::bilinearTable(iw, ow);
+            const int stride = int(table.size() / ow);
+            dispatch({0, ow, ih, iw, stride, 0, {}}, std::move(table));
+        }
+        if (ih != oh) {
+            auto table = pil::bilinearTable(ih, oh);
+            const int stride = int(table.size() / oh);
+            dispatch({1, ow, oh, ow, stride, 0, {}}, std::move(table));
+        }
+    };
+    resize(W, H, w, h);
+    dispatch({2, w, h, w, 0, state != nullptr, read}, {}, state);
+    dispatch({3, w, h, w, 0, 0, {}});
+    resize(w, h, W, H);
+    return true;
+}
+#endif
 }  // namespace
 
-Image Tube::read(const Image& in, const Settings& p, double dt) {
+Image Tube::read(const Image& in, const Settings& p, double dt, Backend backend) {
+    const int W = in.width, H = in.height;
+    if (W <= 0 || H <= 0) return in;
+    const auto [w, h] = targetSize(W, H);
+    const size_t n = size_t(w) * h;
+    if (w != width || h != height) {
+        state.assign(n * 7, 0);
+        width = w;
+        height = h;
+    }
+    const Read read = parameters(p, dt);
+#ifdef WITH_VULKAN
+    if (backend == Backend::Vulkan) try {
+        Image out;
+        GpuFrame frame(out, &in);
+        if (queueTube(frame, read, &state)) {
+            frame.finish();
+            last = Backend::Vulkan;
+            return out;
+        }
+    } catch (const std::exception&) {
+        // finish() has not committed the new target. Retry this sample exactly once on the CPU.
+    }
+#endif
+    last = Backend::Cpu;
+    const auto& [count, fdt, dt30, ev, capture, beam, fatigueDecay, qDecay, fat, rate] = read;
+    const float mdt = -fdt, fatMul[3] = {.06f, .63f, .015f};
+    float* q = state.data();
+    float* trap = q + n * 3;
+    float* fatigue = trap + n * 3;
     Plane src = pil::fromImage(in);
-    int W = src.w, H = src.h;
-    // Constant target sampling density at different video export sizes.
-    double scale = std::min(1.0, 960.0 / std::max(W, H));
-    if (scale < 1) src = pil::resize(src, std::max(1, int(std::nearbyint(W * scale))), std::max(1, int(std::nearbyint(H * scale))), pil::Bilinear);
-    int w = src.w, h = src.h;
-    size_t n = size_t(w) * h;
-    if (q.size() != n * 3) q.assign(n * 3, 0), trap.assign(n * 3, 0), fatigue.assign(n, 0);
-    // One full read per source sample. Integrate long frame intervals in substeps.
-    int count = std::max(1, int(std::nearbyint(30 * dt)));
-    dt = std::max(.001, std::min(.2, dt / count));
-    double r = p.number("Traps") / 100;
-    const float tauMul[3] = {1.18f, .82f, 1.04f}, fatMul[3] = {.06f, .63f, .015f};
-    float ev = float(std::pow(2.0, p.number("Tube EV") / 10)), dt30 = float(dt * 30), tauBase = float(.028 + r * 1.2);
-    float capture = float(.04 + .47 * r), beam = float((.78 + .015 * p.number("Beam")) * dt * 30);
-    float fatigueDecay = float(std::exp(-dt / 3.5)), qDecay = float(std::exp(-dt / .85)), mdt = float(-dt), fdt = float(dt);
-    float fat = float(p.number("Fatigue")), rate[3];
-    for (int c = 0; c < 3; ++c) rate[c] = 1 - std::exp(mdt / (tauBase * tauMul[c]));
+    const bool rescale = w != W || h != H;
+    if (rescale) src = pil::resize(src, w, h, pil::Bilinear);
     std::vector<float> v(n * 3);
     for (size_t i = 0; i < n; ++i) {
         float incoming[3], signal[3], dmax = -1e30f;
@@ -76,14 +156,18 @@ Image Tube::read(const Image& in, const Settings& p, double dt) {
         for (int c = 0; c < 3; ++c)
             out.v[i * 3 + c] = uint8_t(std::clamp(((slow[i * 3 + c] + luma) * 1.22f - .012f) * 255 + .5f, 0.f, 255.f));
     }
-    return pil::toImage(scale < 1 ? pil::resize(out, W, H, pil::Bilinear) : out);
+    return pil::toImage(rescale ? pil::resize(out, W, H, pil::Bilinear) : out);
 }
 
-// Renderer 2 stays on the CPU (docs/gpu.md, renderers): Graph::run ends after the tube's apply(), so a
-// queued tube would be followed by the later stages; frames over 960 px need Pillow's resample
-// coefficients, private to pil.cpp; export and playback read through a host Tube outside the graph.
-// Outside Renderer 2 the device-resident frame is left alone.
-bool TubeStage::gpu(GpuFrame&, const Settings& s, const FrameInfo&) const { return s.integer("Renderer") != 2; }
+// A single still has a fresh target. No history upload or readback is needed.
+bool TubeStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo&) const {
+    if (s.integer("Renderer") != 2) return true;
+#ifdef WITH_VULKAN
+    return queueTube(g, parameters(s, 1. / 30), nullptr);
+#else
+    return false;
+#endif
+}
 
 Image TubeStage::apply(Image in, const Settings& s, const FrameInfo&) const {
     if (s.integer("Renderer") != 2) return in;

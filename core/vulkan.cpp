@@ -346,7 +346,7 @@ void GpuFrame::finish(){
     vector<VkDeviceSize> at,dst;
     VkDeviceSize end=rgb+lum,auxEnd=0,scratchEnd=0;
     for(const auto& op:ops){
-        const VkDeviceSize bytes=4*op.pass.tables.size();
+        const VkDeviceSize bytes=4*op.pass.payload().size();
         end=up(end);at.push_back(end);end+=bytes;
         if(op.tiles.empty()){auxEnd=up(auxEnd);dst.push_back(auxEnd);auxEnd+=max<VkDeviceSize>(bytes,4);}
         else {dst.push_back(4ull*op.off);scratchEnd=max<VkDeviceSize>(scratchEnd,4ull*op.off+bytes);}
@@ -361,7 +361,10 @@ void GpuFrame::finish(){
     char* m=static_cast<char*>(g.hostMapped);
     memcpy(m,in.data.data(),rgb);
     if(lumaIn)memcpy(m+rgb,in.luma.data(),lum);
-    for(size_t i=0;i<ops.size();++i)memcpy(m+at[i],ops[i].pass.tables.data(),4*ops[i].pass.tables.size());
+    for(size_t i=0;i<ops.size();++i){
+        const auto& data=ops[i].pass.payload();
+        if(!data.empty())memcpy(m+at[i],data.data(),4*data.size());
+    }
 
     check(vkResetDescriptorPool(g.d,g.framePool,0));
     check(vkResetCommandBuffer(g.cb,0));
@@ -375,7 +378,7 @@ void GpuFrame::finish(){
     copyBuf(g.host.buf.b,g.rgb[0].buf.b,0,0,rgb);
     if(lumaIn)copyBuf(g.host.buf.b,g.luma.buf.b,rgb,0,lum);
     for(size_t i=0;i<ops.size();++i)
-        copyBuf(g.host.buf.b,ops[i].tiles.empty()?g.aux.buf.b:g.scratch.buf.b,at[i],dst[i],4*ops[i].pass.tables.size());
+        copyBuf(g.host.buf.b,ops[i].tiles.empty()?g.aux.buf.b:g.scratch.buf.b,at[i],dst[i],4*ops[i].pass.payload().size());
     g.full();
     int cur=0;
     for(size_t i=0;i<ops.size();++i){
@@ -384,7 +387,7 @@ void GpuFrame::finish(){
         vkCmdBindPipeline(g.cb,VK_PIPELINE_BIND_POINT_COMPUTE,g.pipeline(p.code,p.bytes));
         if(op.tiles.empty()){
             VkDescriptorSet set=g.bind({{g.rgb[cur].buf.b,0,rgb},{g.rgb[1-cur].buf.b,0,rgb},{g.luma.buf.b,0,lum},
-                                        {g.aux.buf.b,dst[i],max<VkDeviceSize>(4*p.tables.size(),4)}});
+                                        {g.aux.buf.b,dst[i],max<VkDeviceSize>(4*p.payload().size(),4)}});
             vkCmdBindDescriptorSets(g.cb,VK_PIPELINE_BIND_POINT_COMPUTE,g.frameLayout,0,1,&set,0,nullptr);
             if(!p.push.empty())
                 vkCmdPushConstants(g.cb,g.frameLayout,VK_SHADER_STAGE_COMPUTE_BIT,0,uint(p.push.size()),p.push.data());
@@ -418,13 +421,14 @@ void GpuFrame::finish(){
     }
     copyBuf(g.rgb[cur].buf.b,g.host.buf.b,0,0,rgb);
     if(lumaOut)copyBuf(g.luma.buf.b,g.host.buf.b,0,rgb,lum);
+    for(size_t i=0;i<ops.size();++i)if(auto* state=ops[i].pass.feedback)
+        copyBuf(g.aux.buf.b,g.host.buf.b,dst[i],at[i],4*state->size());
     g.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT);
     check(vkEndCommandBuffer(g.cb));
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.commandBufferCount=1;submit.pCommandBuffers=&g.cb;
     check(vkQueueSubmit(g.queue,1,&submit,VK_NULL_HANDLE));
     check(vkQueueWaitIdle(g.queue));
-    ops.clear();
     const float* f=reinterpret_cast<const float*>(m);
     if(src){
         host.width=src->width,host.height=src->height,host.redevelop=src->redevelop;
@@ -442,4 +446,8 @@ void GpuFrame::finish(){
         src=nullptr;
     } else memcpy(host.data.data(),m,rgb);
     if(lumaOut)host.luma.assign(f+3*px,f+4*px);
+    // Commit only after the image is complete; a failed frame can retry with the previous charge.
+    for(size_t i=0;i<ops.size();++i)if(auto* state=ops[i].pass.feedback)
+        memcpy(state->data(),m+at[i],4*state->size());
+    ops.clear();
 }

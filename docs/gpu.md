@@ -362,12 +362,23 @@ Times, ms (median of 21 runs after warm-up, load average 2-3). The GPU times inc
 A Vulkan graph with Renderer 1 now takes 12.5 ms at 1080p (it was 1.1-1.3 s). With halation, the graph
 takes 105-170 ms, because the optics stage's Renderer 1 halation still runs on the CPU (optics lane).
 
-**Tube (Renderer 2): stays on the CPU.** `TubeStage::gpu` still declines Renderer 2, for three reasons:
-- `Graph::run` ends after the tube's `apply()`. A tube queued on the device would be followed by tone and
-  the stages after it, so the graph would need a change to stop after a GPU tube (foundation).
-- Frames over 960 px are resized down and up with Pillow's 8-bit bilinear resample, which needs the
-  coefficients that are private to `pil.cpp` (texture lane).
-- Export and playback read through a host `Tube` that carries its charge between frames outside the
-  graph. Only stills take the in-graph path.
-The CPU tube costs 66 ms at 720p and 100 ms at 1080p, and it is the last stage of its graph. If the first
-two blockers are removed, the port is a per-pixel physics pass plus a row pass.
+### Tube (Renderer 2)
+
+The graph returns the Tube result immediately after the CPU or Vulkan read. No tone or film stages
+follow it. A still starts with an empty target. Playback and video export maintain one target per
+stream. The CPU and `tube.comp` share the same temporal constants, substep count and state layout.
+
+- The target is at most 960 pixels on the long side. Larger frames are reduced and restored with
+  separable passes using the CPU resampler’s 22-bit bilinear coefficients. Both axes preserve the
+  8-bit rounding of the original pipeline.
+- The first target pass integrates incident light and updates three channels of trapped and residual
+  charge, fatigue and beam-limited readout. The next pass convolves the horizontal luma and chroma
+  apertures. CPU and GPU both reset history if the target dimensions change.
+- Binding 3 carries seven floats per target pixel for motion. The host keeps the previous state until
+  the frame has completed and its output is ready. A failed dispatch can retry the same frame on the
+  CPU without advancing charge twice. The extra upload and readback amount to about 14 MB each for
+  a 960 × 540 target. Stills skip this transfer.
+- `gpu_tube` checks resize, cadence changes, history, backend transitions and geometry resets.
+  `gpu_tube_none` also checks fallback with no Vulkan device. On software Vulkan (llvmpipe), measured
+  maximum error was one 8-bit level and mean error was below 0.005 levels for each case. The earlier
+  RTX 4060 benchmarks predate this port. Hardware performance remains unmeasured.

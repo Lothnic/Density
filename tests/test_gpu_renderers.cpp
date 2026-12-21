@@ -1,4 +1,4 @@
-// Renderer 1 (gold.comp) on Vulkan against its CPU path; Renderer 2 (tube) stays on the CPU. Skips without a device.
+// Renderer 1 (gold.comp) on Vulkan against its CPU path; Renderer 2 must stop the graph. Skips without a device.
 #include <string>
 #include "film/gold.h"
 #include "frames.h"
@@ -43,8 +43,9 @@ int main() {
     const Settings look = every.with("Contrast", 20).with("Warmth", 15);
     CHECK(sampled(levels(Graph(Backend::Vulkan).run(frame, look, {}).data, Graph().run(frame, look, {}).data,
                          "graph, Renderer 1")));
-    // Renderer 2: the tube read ends the graph on the CPU (TubeStage::gpu declines).
-    const Settings tube = Settings().with("Renderer", 2).with("Traps", 80).with("Fatigue", 70);
-    CHECK(Graph(Backend::Vulkan).run(chart, tube, {}).data == TubeStage().apply(chart, tube, {}).data);
+    // Renderer 2 must return immediately after TubeStage even when it queues on Vulkan.
+    const Settings tube = Settings().with("Renderer", 2).with("Traps", 80).with("Fatigue", 70)
+                                    .with("Exposure", -15).with("Contrast", 50);
+    CHECK(Graph(Backend::Vulkan).run(chart, tube, {}).data == onGpu(TubeStage(), chart, tube, {}).data);
     std::puts("PASS gpu_renderers");
 }

@@ -130,6 +130,20 @@ static Coeffs precompute(int inSize, float in0, float in1, int outSize, Filter f
     return c;
 }
 
+std::vector<float> bilinearTable(int src, int dst) {
+    const Coeffs c = precompute(src, 0, float(src), dst, Bilinear);
+    const int stride = 2 + c.ksize;
+    std::vector<float> out(size_t(dst) * stride);
+    for (int i = 0; i < dst; ++i) {
+        float* row = &out[size_t(i) * stride];
+        row[0] = float(c.bounds[i * 2]);
+        row[1] = float(c.bounds[i * 2 + 1]);
+        for (int j = 0; j < c.ksize; ++j)
+            row[j + 2] = float(int(.5 + c.k[size_t(i) * c.ksize + j] * (1 << 22)));
+    }
+    return out;
+}
+
 // Generic two-pass driver: T is uint8_t (fixed point, Resample 8bpc) or float (32bpc).
 template <class T>
 static std::vector<T> resample(const std::vector<T>& src, int iw, int ih, int ch, int w, int h, Filter f,

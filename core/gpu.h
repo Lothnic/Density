@@ -32,14 +32,18 @@ public:
         uint32_t groups[3] = {1, 1, 1};
         std::vector<float> tables;
         bool swap = false, luma = false;
+        // For a stateful pass, binding 3 reads and writes this buffer instead of tables.
+        // Caller keeps it alive through finish(). It is updated only on successful return.
+        std::vector<float>* feedback = nullptr;
+        const std::vector<float>& payload() const { return feedback ? *feedback : tables; }
     };
     void pass(Pass p);
     template <class P>
     void pass(const uint32_t* code, size_t bytes, const P& push, uint32_t gx, uint32_t gy, std::vector<float> tables = {},
-              bool swap = false, bool luma = false) {
+              bool swap = false, bool luma = false, std::vector<float>* feedback = nullptr) {
         static_assert(sizeof(P) <= 128);
         const auto* b = reinterpret_cast<const uint8_t*>(&push);
-        pass(Pass{code, bytes, {b, b + sizeof(P)}, {gx, gy, 1}, std::move(tables), swap, luma});
+        pass(Pass{code, bytes, {b, b + sizeof(P)}, {gx, gy, 1}, std::move(tables), swap, luma, feedback});
     }
 
     // Film stage (core/film.cpp): `tables` go to scratch offset `off` (floats); each tile copies its

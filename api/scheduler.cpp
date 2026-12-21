@@ -256,7 +256,7 @@ struct Renderer::State {
             double dt = tube ? r.seconds - stamp : 0;
             if (!tube || tubeClip != r.clip || !(0 < dt && dt < .25)) tube.emplace(), dt = 1. / 30;
             tubeClip = r.clip, stamp = r.seconds;
-            return encode(tube->read(x, s, dt), precise);
+            return encode(tube->read(x, s, dt, g->selectedBackend()), precise);
         }
         {
             std::lock_guard lock(tubeLock);

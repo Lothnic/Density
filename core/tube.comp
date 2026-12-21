@@ -1,0 +1,98 @@
+#version 450
+// Three photoconductive targets. Modes 0/1 are the horizontal/vertical bilinear resample,
+// 2 integrates charge & reads the target, 3 applies the horizontal luma and chroma apertures.
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0,std430) readonly buffer Frame { float rgb[]; };
+layout(binding=1,std430) writeonly buffer Output { float result[]; };
+layout(binding=3,std430) buffer Aux { float aux[]; };
+layout(push_constant) uniform Push {
+    int mode, w, h, srcW, stride, carry;
+    int steps;
+    float dt, dt30, ev, capture, beam, fatigueDecay, qDecay, fat, red, green, blue;
+} p;
+
+vec3 loadRgb(int i) {
+    return vec3(rgb[3*i], rgb[3*i+1], rgb[3*i+2]);
+}
+void storeRgb(int i, vec3 v) {
+    result[3*i]=v.r; result[3*i+1]=v.g; result[3*i+2]=v.b;
+}
+ivec3 level(vec3 v) {
+    precise vec3 t=v*255.+.5;
+    return ivec3(clamp(t,0.,255.));
+}
+vec3 normalise(ivec3 v) {
+    vec3 q=vec3(v)/255.;
+    return q+fma(-q,vec3(255.),vec3(v))/255.;
+}
+
+// Keep quantisation between axes and Pillow's 22-bit weights. Downsampled pixels occupy the
+// contiguous prefix of the full frame, so the pass queue never needs a second image geometry.
+vec3 resample(int x, int y) {
+    int pos=(p.mode==0?x:y)*p.stride;
+    int first=int(aux[pos]), count=int(aux[pos+1]);
+    ivec3 sum=ivec3(1<<21);
+    for (int k=0;k<count;k++) {
+        int i=(p.mode==0 ? y*p.srcW+first+k : (first+k)*p.srcW+x);
+        sum+=level(loadRgb(i))*int(aux[pos+2+k]);
+    }
+    return normalise(clamp(sum>>22,0,255));
+}
+
+vec3 readTarget(int i) {
+    int n=p.w*p.h, base=3*i;
+    precise vec3 q=vec3(0.), trap=vec3(0.);
+    precise float fatigue=0.;
+    if (p.carry!=0) {
+        for(int c=0;c<3;c++) {
+            q[c]=aux[base+c];
+            trap[c]=aux[3*n+base+c];
+        }
+        fatigue=aux[6*n+i];
+    }
+    precise vec3 x=normalise(level(loadRgb(i)));
+    precise vec3 light=x*(x*(.305306011*x+.682171111)+.012522878)*p.ev;
+    precise vec3 drive=light+3.5*max(light-.70,0.);
+    precise vec3 incoming=drive*p.dt30;
+    precise float stress=p.dt*max(max(max(drive.r,drive.g),drive.b)-1.1,0.)*p.fat*.0325;
+    precise vec3 signal=vec3(0.);
+    for (int j=0;j<p.steps;j++) {
+        fatigue=clamp(fatigue*p.fatigueDecay+stress,0.,1.);
+        precise vec3 released=trap*vec3(p.red,p.green,p.blue);
+        precise vec3 captured=min(incoming*p.capture,max(6.-trap+released,0.));
+        trap+=captured-released;
+        precise vec3 charge=q*p.qDecay+incoming-captured+released;
+        precise vec3 removal=1.-exp(-p.dt*(55.+90.*min(charge,1.)));
+        signal=min(charge*removal,vec3(p.beam));
+        q=clamp(charge-signal,0.,4.);
+    }
+    if (p.carry!=0) {
+        for(int c=0;c<3;c++) {
+            aux[base+c]=q[c];
+            aux[3*n+base+c]=trap[c];
+        }
+        aux[6*n+i]=fatigue;
+    }
+    precise vec3 sg=signal/p.dt30*(1.-fatigue*vec3(.06,.63,.015));
+    return sqrt(sg/(sg+.82));
+}
+
+vec3 aperture(int x, int y) {
+    int row=y*p.w;
+    vec3 v=loadRgb(row+x);
+    precise vec3 fast=.15*loadRgb(row+max(x-1,0))+.7*v+.15*loadRgb(row+min(x+1,p.w-1));
+    precise vec3 slow=.25*loadRgb(row+max(x-2,0))+.5*v+.25*loadRgb(row+min(x+2,p.w-1));
+    precise vec3 delta=fast-slow;
+    precise float luma=delta.r*.299+delta.g*.587+delta.b*.114;
+    precise vec3 outRgb=(slow+luma)*1.22-.012;
+    return normalise(level(outRgb));
+}
+
+void main() {
+    int x=int(gl_GlobalInvocationID.x), y=int(gl_GlobalInvocationID.y);
+    if (x>=p.w || y>=p.h) return;
+    int i=y*p.w+x;
+    if (p.mode<2) storeRgb(i,resample(x,y));
+    else if (p.mode==2) storeRgb(i,readTarget(i));
+    else storeRgb(i,aperture(x,y));
+}

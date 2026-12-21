@@ -60,9 +60,10 @@ Image Graph::run(const Image& in, const Settings& grade, const FrameInfo& f) con
 
 void Graph::pass(Image& x, const Settings& s, const FrameInfo& f, GpuFrame* gpu) const {
     for (const auto& stage : list) {
-        if (gpu && stage->gpu(*gpu, s, f)) continue;
-        if (gpu) gpu->finish();
-        x = stage->apply(std::move(x), s, f);
+        if (!gpu || !stage->gpu(*gpu, s, f)) {
+            if (gpu) gpu->finish();
+            x = stage->apply(std::move(x), s, f);
+        }
         if (stage->name() == "tube" && s.integer("Renderer") == 2) break;  // 1.0 returns the tube read
     }
     if (gpu) gpu->finish();

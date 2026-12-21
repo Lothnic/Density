@@ -7,7 +7,7 @@
 #include <initializer_list>
 #include <vector>
 #include "pil.h"
-#include "stage.h"
+#include "film.h"
 
 namespace rnd {
 uint64_t key(std::initializer_list<int64_t> parts);
@@ -63,14 +63,17 @@ public:
 // Input is display sRGB (1.0 converts the input space first; the colour stage owns that).
 class Tube {
 public:
-    Image read(const Image& in, const Settings& s, double dt = 1.0 / 30);
+    Image read(const Image& in, const Settings& s, double dt = 1.0 / 30, Backend backend = Backend::Cpu);
+    Backend lastBackend() const { return last; }
 private:
-    std::vector<float> q, trap, fatigue;
+    Backend last = Backend::Cpu;
+    int width = 0, height = 0;
+    std::vector<float> state;  // q RGB, traps RGB, fatigue Y, identical layout on CPU and Vulkan
 };
 // Renderer 2 as engine.render runs it: a fresh target, one read. Graph returns its output.
 class TubeStage : public Stage {
 public:
     std::string name() const override { return "tube"; }
     Image apply(Image in, const Settings& s, const FrameInfo& f) const override;
-    bool gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const override;  // idle grades only (docs/gpu.md)
+    bool gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const override;
 };

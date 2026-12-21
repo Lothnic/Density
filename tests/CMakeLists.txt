@@ -53,3 +53,5 @@ add_test(NAME gpu_fallback_lvp COMMAND test_gpu_fallback WORKING_DIRECTORY ${PRO
 set_tests_properties(gpu_fallback_lvp PROPERTIES ENVIRONMENT VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json)
 add_test(NAME gpu_fallback_none COMMAND test_gpu_fallback WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(gpu_fallback_none PROPERTIES ENVIRONMENT VK_DRIVER_FILES=/nonexistent.json)
+add_test(NAME gpu_tube_none COMMAND test_gpu_tube WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(gpu_tube_none PROPERTIES ENVIRONMENT VK_DRIVER_FILES=/nonexistent.json)

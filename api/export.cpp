@@ -457,7 +457,11 @@ std::string backendLabel(BackendChoice b) {
 }
 
 std::string deviceLabel(BackendChoice b, const Settings& s) {
-    if (int r = s.integer("Renderer")) return r == 2 ? "Tube · CPU" : "Physical · CPU";
+    if (s.integer("Renderer") == 2) {
+        const std::string name = backendLabel(b);
+        return name == cpuLabel ? "Tube · CPU" : "Tube · " + name;
+    }
+    if (s.integer("Renderer") == 1) return "Physical · CPU";
     return backendLabel(b);
 }
 
@@ -492,7 +496,7 @@ struct Render {
         if (p.integer("Renderer") == 2) tube = std::make_unique<Tube>();
     }
     Image operator()(const Image& im, const Settings& q, int exposure, double dt, bool precise) {
-        if (tube) return finish(tube->read(InputSpaceStage().apply(im, q, {}), q, dt), false);
+        if (tube) return finish(tube->read(InputSpaceStage().apply(im, q, {}), q, dt, graph.selectedBackend()), false);
         FrameInfo f;
         f.frame = exposure;
         return finish(graph.run(im, q, f), precise);

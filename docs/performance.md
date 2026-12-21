@@ -79,15 +79,13 @@ Tried and dropped: OpenMP chunked `memcpy` to and from the staging buffer (2.1 -
 On Vulkan, one `Graph::run` is one upload, one command buffer and one download unless a stage declines.
 On the device: input space (colour/OCIO chain), tone (exposure .. flash, analogize, contrast, fade,
 curves, HSL, saturation), optics (vintage lens, mist, straylight, bloom, vignette, acutance), age, gold
-(Renderer 1), the film stage (halation, physical grain, stock cube), damage, prints and viewing modes,
+(Renderer 1), Tube (Renderer 2), the film stage (halation, physical grain, stock cube), damage, prints and viewing modes,
 classic grain, dust, scratches, weave. Their parity tests and bounds are in `docs/gpu.md`.
 
 Still on the CPU (the graph downloads, runs `apply`, and uploads again for the next GPU stage):
 - Frames (`FrameStage`): a chain of Pillow operations (rounded rectangles, box blurs, Lanczos and bicubic
   resizes, line drawing) that each need an exact port of libImaging; it is the last stage, so it costs
   one download plus its CPU time.
-- Tube (Renderer 2): `Graph::run` must stop after it, its Pillow resize coefficients are private to
-  `pil.cpp`, and playback and export carry its charge in a host `Tube` outside the graph.
 - Grades the device path cannot hold in its two RGB buffers: Renderer 1's Python halation in optics,
   mist blurred at full size, the projector with Sharpen, `lab.blur` copies that do not fit, gold's
   discrete sites with grain, and White point equal to Black point (NaN). See `docs/gpu.md` per lane.
