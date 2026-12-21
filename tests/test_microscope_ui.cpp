@@ -41,11 +41,9 @@ int main(int argc, char** argv) {
     QQuickWindow window;
     auto* item = qobject_cast<QQuickItem*>(root.get());
     item->setParentItem(window.contentItem());  // a parentless item cannot be shown again once hidden
-    if (!grab.isEmpty()) {
-        window.resize(1280, 720);
-        item->setSize(window.size());
-        window.show();
-    }
+    window.resize(1280, 720);
+    item->setSize(window.size());
+    if (!grab.isEmpty()) window.show();
     auto* b = engine.singletonInstance<MicroscopeBackend*>("Lumen", "MicroscopeBackend");
     CHECK(b && b->fullWidth() == 1600 && b->fullHeight() == 1100);
 
@@ -60,6 +58,41 @@ int main(int argc, char** argv) {
     CHECK(provider && provider->requestImage("1", &size, {}).size() == QSize(256, 256) && size == QSize(256, 256));
     auto* kind = root->findChild<QObject*>("sampleKind");
     CHECK(kind && kind->property("text").toString().startsWith("Rendered sample"));
+
+    // The frame and sample have independent display transforms. Neither resamples the film.
+    for (auto* i : root->findChildren<QQuickItem*>()) i->ensurePolished();
+    auto pane = [&](const char* name) {
+        auto* p = root->findChild<QQuickItem*>(name);
+        CHECK(p && p->width() > 0 && p->height() > 0);
+        return p;
+    };
+    auto click = [&](const char* name) { CHECK(QMetaObject::invokeMethod(pane(name), "click")); };
+    auto zoom = [](QQuickItem* p) { return p->property("zoom").toDouble(); };
+    auto* frame = pane("framePane");
+    auto* detail = pane("detailPane");
+    const auto original = b->imageUrl();
+    const double fitWidth = frame->property("drawWidth").toDouble();
+    const double x = frame->property("offsetX").toDouble() + fitWidth * .25, y = frame->height() * .5;
+    CHECK(QMetaObject::invokeMethod(frame, "zoomAt", Q_ARG(QVariant, 4.), Q_ARG(QVariant, x), Q_ARG(QVariant, y)));
+    CHECK(zoom(frame) == 4 && zoom(detail) == 1);
+    CHECK(QMetaObject::invokeMethod(frame, "pan", Q_ARG(QVariant, -fitWidth / 2), Q_ARG(QVariant, 0.)));
+    click("detailIn");
+    CHECK(zoom(frame) == 4 && zoom(detail) == 2);
+    CHECK(b->magnification() == 16 && b->imageUrl() == original && !b->busy());
+    auto* bar = pane("micronBar");
+    const double microns = pane("scaleBar")->property("lengthUm").toDouble();
+    CHECK(std::fabs(bar->width() * b->umPerPixel() / detail->property("ratio").toDouble() - microns) < 1e-6);
+    CHECK(bar->width() <= detail->width() / 4 + 1e-6);
+    click("detailFit");
+    CHECK(zoom(detail) == 1);
+    // At the same anchor, half a fitted width of pan at 4× advances from 25% to 37.5%.
+    CHECK(QMetaObject::invokeMethod(frame, "selectAt", Q_ARG(QVariant, x), Q_ARG(QVariant, y)));
+    CHECK(b->region() == QRect(592, 542, 16, 16));
+    auto* locator = pane("locator");
+    CHECK(std::fabs(locator->x() + locator->width() / 2 - x) < 1e-5);
+    click("frameFit");
+    CHECK(zoom(frame) == 1);
+    waitIdle(b);
 
     // Picking: fractions of the frame, clamped to it.
     b->pick(0, 0);
@@ -124,6 +157,10 @@ int main(int argc, char** argv) {
     b->setMode("Crystals");
     waitIdle(b);
     CHECK(b->boxSize() == QVector3D(8, 8, 11));
+    click("detailIn");
+    CHECK(zoom(pane("crystalPane")) == 2 && zoom(detail) == 1 && !b->busy());
+    click("detailFit");
+    CHECK(zoom(pane("crystalPane")) == 1);
     const int all = b->instanceCount();
     Probe probe;
     probe.setBackend(b);

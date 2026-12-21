@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick3D
-import QtQuick3D.Helpers
 import Lumen
 
 // Microscope workspace: click the frame to pick a region; the crystal engine renders it with the
@@ -26,52 +25,197 @@ Rectangle {
 
     component Caption: Label { color: Theme.muted; font.pixelSize: 12 }
 
+    // Zoom is relative to Fit. Storing the focus in image coordinates keeps the selected
+    // detail in place across resizes. Only an explicit pick requests new crystal samples.
+    component ZoomPane: Item {
+        id: pane
+        clip: true
+        property bool picking: false
+        property bool orbit: false
+        property real sourceWidth: width
+        property real sourceHeight: height
+        property real zoom: 1
+        property real focusX: .5
+        property real focusY: .5
+        property real pitch: -30
+        property real yaw: 35
+        readonly property real ratio: zoom * Math.min(width / Math.max(1, sourceWidth), height / Math.max(1, sourceHeight))
+        readonly property real drawWidth: sourceWidth * ratio
+        readonly property real drawHeight: sourceHeight * ratio
+        readonly property real offsetX: width / 2 - bounded(focusX, width, drawWidth) * drawWidth
+        readonly property real offsetY: height / 2 - bounded(focusY, height, drawHeight) * drawHeight
+        signal picked(real u, real v)
+
+        function bounded(value, viewport, size) {
+            if (size <= viewport) return .5
+            const edge = viewport / (2 * size)
+            return Math.max(edge, Math.min(1 - edge, value))
+        }
+        function fit() {
+            zoom = 1
+            focusX = focusY = .5
+            pitch = -30
+            yaw = 35
+        }
+        function zoomAt(factor, px, py) {
+            if (drawWidth <= 0 || drawHeight <= 0) return
+            const u = (px - offsetX) / drawWidth, v = (py - offsetY) / drawHeight
+            zoom = Math.max(1, Math.min(32, zoom * factor))
+            focusX = bounded(u + (width / 2 - px) / drawWidth, width, drawWidth)
+            focusY = bounded(v + (height / 2 - py) / drawHeight, height, drawHeight)
+        }
+        function pan(dx, dy) {
+            if (drawWidth <= 0 || drawHeight <= 0) return
+            focusX = bounded((width / 2 - offsetX - dx) / drawWidth, width, drawWidth)
+            focusY = bounded((height / 2 - offsetY - dy) / drawHeight, height, drawHeight)
+        }
+        function selectAt(px, py) {
+            if (!picking || drawWidth <= 0 || drawHeight <= 0) return
+            const u = (px - offsetX) / drawWidth, v = (py - offsetY) / drawHeight
+            if (u >= 0 && v >= 0 && u <= 1 && v <= 1) picked(u, v)
+        }
+        MouseArea {
+            id: gestures
+            objectName: pane.picking ? "framePicker" : pane.objectName + "Gestures"
+            anchors.fill: parent
+            z: 2
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+            cursorShape: dragging ? Qt.ClosedHandCursor : pane.picking ? Qt.CrossCursor
+                       : pane.orbit || pane.zoom > 1 ? Qt.OpenHandCursor : Qt.ArrowCursor
+            property bool dragging: false
+            property bool rotating: false
+            property point last
+            onPressed: m => {
+                dragging = false
+                rotating = pane.orbit && m.button === Qt.LeftButton && !(m.modifiers & Qt.ControlModifier)
+                last = Qt.point(m.x, m.y)
+            }
+            onPositionChanged: m => {
+                if (!pressed) return
+                const dx = m.x - last.x, dy = m.y - last.y
+                if (!dragging && Math.hypot(dx, dy) < Qt.styleHints.startDragDistance) return
+                dragging = true
+                if (rotating) {
+                    pane.pitch = Math.max(-90, Math.min(90, pane.pitch - dy * .4))
+                    pane.yaw -= dx * .4
+                } else pane.pan(dx, dy)
+                last = Qt.point(m.x, m.y)
+            }
+            onReleased: m => {
+                if (!dragging && m.button === Qt.LeftButton) pane.selectAt(m.x, m.y)
+                dragging = false
+            }
+            onCanceled: dragging = false
+            onDoubleClicked: m => {
+                if (!pane.picking) {
+                    if (pane.zoom === 1) pane.zoomAt(2, m.x, m.y)
+                    else pane.fit()
+                }
+            }
+            onWheel: w => {
+                const steps = w.angleDelta.y ? w.angleDelta.y / 360 : w.pixelDelta.y / 240
+                pane.zoomAt(Math.pow(2, steps), w.x, w.y)
+                w.accepted = true
+            }
+        }
+        PinchHandler {
+            target: null
+            onScaleChanged: delta => pane.zoomAt(delta, centroid.position.x, centroid.position.y)
+            onTranslationChanged: delta => pane.pan(delta.x, delta.y)
+        }
+    }
+
+    component ZoomBar: RowLayout {
+        id: bar
+        required property ZoomPane pane
+        required property string name
+        Layout.fillWidth: true
+        spacing: 4
+        PanelButton {
+            objectName: bar.name + "Fit"
+            text: "Fit"
+            Accessible.name: "Fit " + bar.name
+            Layout.preferredWidth: 50
+            onClicked: bar.pane.fit()
+        }
+        PanelButton {
+            objectName: bar.name + "Out"
+            text: "−"
+            Accessible.name: "Zoom out " + bar.name
+            Layout.preferredWidth: 40
+            enabled: bar.pane.zoom > 1
+            onClicked: bar.pane.zoomAt(.5, bar.pane.width / 2, bar.pane.height / 2)
+        }
+        Caption {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            text: Number(bar.pane.zoom.toFixed(2)) + "×"
+            font.family: Theme.mono
+        }
+        PanelButton {
+            objectName: bar.name + "In"
+            text: "+"
+            Accessible.name: "Zoom in " + bar.name
+            Layout.preferredWidth: 40
+            enabled: bar.pane.zoom < 32
+            onClicked: bar.pane.zoomAt(2, bar.pane.width / 2, bar.pane.height / 2)
+        }
+    }
+
+    // A video seek refreshes the same source. Reset only for different media.
+    property string currentSource: backend.source
+    onCurrentSourceChanged: {
+        framePane.fit()
+        detailPane.fit()
+        crystalPane.fit()
+    }
+    onViewChanged: crystalPane.fit()
+
     RowLayout {
         anchors.fill: parent
         anchors.margins: 8
         spacing: 8
 
-        // Full frame: click picks the region, the amber box locates it.
+        // Full frame: click picks the region, the salmon box locates it.
         ColumnLayout {
             Layout.preferredWidth: 280
             Layout.maximumWidth: 280
             Layout.fillWidth: false
             Layout.fillHeight: true
-            Caption { text: "Frame · click to inspect" }
-            Item {
+            Caption { text: "Frame · click to inspect · drag to pan" }
+            ZoomPane {
+                id: framePane
+                objectName: "framePane"
                 Layout.fillWidth: true
-                Layout.preferredHeight: frame.paintedHeight > 0 ? frame.paintedHeight : 190
+                Layout.preferredHeight: Math.min(300, 280 * sourceHeight / Math.max(1, sourceWidth))
+                sourceWidth: backend.fullWidth
+                sourceHeight: backend.fullHeight
+                picking: true
+                onPicked: (u, v) => backend.pick(u, v)
                 Image {
                     id: frame
                     objectName: "microscopeFrame"
-                    anchors.fill: parent
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
+                    x: framePane.offsetX
+                    y: framePane.offsetY
+                    width: framePane.drawWidth
+                    height: framePane.drawHeight
+                    smooth: framePane.ratio < 1
                     source: backend.frameUrl
                     cache: false
                 }
                 Rectangle {
                     objectName: "locator"
-                    readonly property real k: frame.paintedWidth / Math.max(1, backend.fullWidth)
-                    x: (frame.width - frame.paintedWidth) / 2 + backend.region.x * k - 2
-                    y: (frame.height - frame.paintedHeight) / 2 + backend.region.y * k - 2
-                    width: Math.max(4, backend.region.width * k) + 4
-                    height: Math.max(4, backend.region.height * k) + 4
+                    x: frame.x + (backend.region.x + backend.region.width / 2) * framePane.ratio - width / 2
+                    y: frame.y + (backend.region.y + backend.region.height / 2) * framePane.ratio - height / 2
+                    width: Math.max(4, backend.region.width * framePane.ratio) + 4
+                    height: Math.max(4, backend.region.height * framePane.ratio) + 4
                     color: "transparent"
-                    border.color: Theme.accent
+                    border.color: Theme.secondary
                     border.width: 2
                     visible: backend.region.width > 0
                 }
-                MouseArea {
-                    objectName: "framePicker"
-                    anchors.fill: parent
-                    cursorShape: Qt.CrossCursor
-                    onClicked: mouse => {
-                        const ox = (frame.width - frame.paintedWidth) / 2, oy = (frame.height - frame.paintedHeight) / 2
-                        backend.pick((mouse.x - ox) / frame.paintedWidth, (mouse.y - oy) / frame.paintedHeight)
-                    }
-                }
             }
+            ZoomBar { name: "frame"; pane: framePane }
             Caption {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
@@ -86,16 +230,25 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: Theme.canvas
-            Image {
-                id: sample
-                objectName: "microscopeImage"
+            ZoomPane {
+                id: detailPane
+                objectName: "detailPane"
                 anchors.fill: parent
                 anchors.margins: 8
                 visible: !backend.threeD
-                fillMode: Image.PreserveAspectFit
-                smooth: false
-                cache: false
-                source: backend.imageUrl
+                sourceWidth: Math.max(0, sample.sourceSize.width)
+                sourceHeight: Math.max(0, sample.sourceSize.height)
+                Image {
+                    id: sample
+                    objectName: "microscopeImage"
+                    x: detailPane.offsetX
+                    y: detailPane.offsetY
+                    width: detailPane.drawWidth
+                    height: detailPane.drawHeight
+                    smooth: false
+                    cache: false
+                    source: backend.imageUrl
+                }
             }
             Loader {
                 id: scene
@@ -109,13 +262,17 @@ Rectangle {
                     Node {
                         id: origin
                         eulerRotation: root.view === "Top" ? Qt.vector3d(-90, 0, 0)
-                                     : root.view === "Side" ? Qt.vector3d(0, 0, 0) : Qt.vector3d(-30, 35, 0)
-                        PerspectiveCamera { id: camera; z: Math.max(150, 1.6 * view3d.box.length()) }
-                    }
-                    OrbitCameraController {
-                        origin: origin
-                        camera: camera
-                        enabled: root.view === "Orbit"
+                                     : root.view === "Side" ? Qt.vector3d(0, 0, 0)
+                                     : Qt.vector3d(crystalPane.pitch, crystalPane.yaw, 0)
+                        // Narrow the field of view rather than flying through the front crystals.
+                        PerspectiveCamera {
+                            z: Math.max(150, 1.6 * view3d.box.length() * Math.max(1, view3d.height / Math.max(1, view3d.width)))
+                            readonly property real tangent: Math.tan(Math.PI / 6) / crystalPane.zoom
+                            readonly property real units: 2 * z * tangent / Math.max(1, view3d.height)
+                            fieldOfView: 360 / Math.PI * Math.atan(tangent)
+                            x: ((crystalPane.width - crystalPane.drawWidth) / 2 - crystalPane.offsetX) * units
+                            y: (crystalPane.offsetY - (crystalPane.height - crystalPane.drawHeight) / 2) * units
+                        }
                     }
                     DirectionalLight { eulerRotation: Qt.vector3d(-50, 30, 0); ambientColor: Qt.rgba(.35, .35, .35, 1) }
                     Model {
@@ -132,6 +289,13 @@ Rectangle {
                     }
                 }
             }
+            ZoomPane {
+                id: crystalPane
+                objectName: "crystalPane"
+                anchors.fill: parent
+                visible: backend.threeD
+                orbit: root.view === "Orbit"
+            }
             // Badge: what the view shows, rendered sample or illustrative geometry.
             Label {
                 objectName: "sampleKind"
@@ -146,22 +310,35 @@ Rectangle {
             }
             // um scale bar (2D: bar over the painted image; 3D: the amber bar in the scene).
             Column {
+                id: scaleBar
                 objectName: "scaleBar"
                 anchors { left: parent.left; bottom: parent.bottom; margins: 16 }
                 spacing: 4
+                // Choose a 1, 2, 5 × 10^n length that stays readable even at maximum zoom.
+                readonly property real pixelsPerUm: backend.umPerPixel > 0 ? detailPane.ratio / backend.umPerPixel : 0
+                readonly property real lengthUm: {
+                    if (pixelsPerUm <= 0) return 0
+                    const target = Math.min(backend.scaleBarUm, detailPane.width / (4 * pixelsPerUm))
+                    if (target <= 0) return 0
+                    const unit = Math.pow(10, Math.floor(Math.log10(target)))
+                    return Number(((target >= 5 * unit ? 5 : target >= 2 * unit ? 2 : 1) * unit).toPrecision(3))
+                }
                 Rectangle {
+                    objectName: "micronBar"
                     visible: !backend.threeD && sample.status === Image.Ready
-                    width: backend.umPerPixel > 0 ? backend.scaleBarUm / backend.umPerPixel * sample.paintedWidth / Math.max(1, sample.sourceSize.width) : 0
+                    width: scaleBar.lengthUm * scaleBar.pixelsPerUm
                     height: 3
-                    color: Theme.accent
+                    color: Theme.secondary
                 }
                 Label {
-                    color: Theme.text
+                    color: Theme.canvasText
+                    background: Rectangle { color: Qt.alpha(Theme.canvas, .88) }
+                    padding: 4
                     font.family: Theme.mono
                     font.pixelSize: 12
                     text: backend.threeD ? (backend.boxSize.x >= 20 ? "10 µm" : "2 µm") + "   box " + backend.boxSize.x.toFixed(0) + " × "
                                            + backend.boxSize.y.toFixed(0) + " × " + backend.boxSize.z.toFixed(0) + " µm"
-                                         : backend.scaleBarUm + " µm   ·   " + backend.magnification + "×  ("
+                                         : scaleBar.lengthUm + " µm   ·   " + backend.magnification + "× sample  ("
                                            + backend.umPerPixel.toFixed(3) + " µm/px)"
                 }
             }
@@ -190,7 +367,7 @@ Rectangle {
                 currentIndex: backend.modes.indexOf(backend.mode)
                 onActivated: i => backend.mode = backend.modes[i]
             }
-            Caption { text: "Magnification" }
+            Caption { text: "Sample magnification" }
             ComboBox {
                 objectName: "magnification"
                 Accessible.name: "Magnification"
@@ -198,6 +375,11 @@ Rectangle {
                 model: backend.magnifications.map(m => m + "×")
                 currentIndex: backend.magnifications.indexOf(backend.magnification)
                 onActivated: i => backend.magnification = backend.magnifications[i]
+            }
+            Caption { text: "Display zoom · scroll or pinch" }
+            ZoomBar { name: "detail"; pane: backend.threeD ? crystalPane : detailPane }
+            Caption {
+                text: crystalPane.visible && crystalPane.orbit ? "Drag to rotate · Ctrl-drag to pan" : "Drag to pan · double-click to toggle"
             }
             Caption { text: "Layer" }
             ComboBox {
