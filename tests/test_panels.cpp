@@ -16,11 +16,16 @@
 #include "check.h"
 #include "stocks_user.h"
 
-static QQuickItem* find(QQuickItem* root, const QString& name) {
+static QQuickItem* inTree(QQuickItem* root, const QString& name) {
     if (root->objectName() == name) return root;
     for (QQuickItem* c : root->childItems())
-        if (QQuickItem* hit = find(c, name)) return hit;
+        if (QQuickItem* hit = inTree(c, name)) return hit;
     return nullptr;
+}
+// The item tree, then the object tree (a module's "…" menu items live in its menu popup).
+static QQuickItem* find(QQuickItem* root, const QString& name) {
+    if (QQuickItem* hit = inTree(root, name)) return hit;
+    return root->findChild<QQuickItem*>(name);
 }
 
 static void call(QObject* o, const char* method) { CHECK(QMetaObject::invokeMethod(o, method)); }
@@ -243,6 +248,8 @@ int main(int argc, char** argv) {
     // HSL: each band shows its three rows; band reset through undo.
     QObject* tabs = window->findChild<QObject*>("workspaces");
     tabs->setProperty("currentIndex", 1);  // Develop
+    find(develop, "module:Color")->setProperty("open", true);  // the mixer sits under Colour's "More"
+    find(develop, "module:Color")->setProperty("moreOpen", true);
     QQuickItem* hsl = find(develop, "hsl");
     call(find(hsl, "band:Blue"), "clicked");
     CHECK(hsl->property("band").toInt() == 5);

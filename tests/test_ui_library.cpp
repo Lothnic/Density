@@ -180,7 +180,7 @@ static void recipes(const QString& tmp) {
     w.item->setProperty("grade", QVariantMap{{"Exposure", 2}});
     waitFor([&] { return !rec->rendering(); });
     const auto thumb = [&](int row) { return rec->data(rec->index(row), RecipeModel::ThumbRole).value<QImage>(); };
-    CHECK(thumb(bright).width() == 180 && thumb(ghost).width() == 180);
+    CHECK(thumb(bright).width() == 240 && thumb(ghost).width() == 240);
     CHECK(thumb(bright) != thumb(ghost));
     const QImage before = thumb(bright);
     w.item->setProperty("grade", QVariantMap{});
@@ -196,8 +196,7 @@ static void recipes(const QString& tmp) {
     int applied = 0;
     QObject::connect(rec, &RecipeModel::applied, [&] { ++applied; });
     w.item->setProperty("grade", QVariantMap{{"Exposure", 2}, {"Warmth", 10}, {"Grain", 30}});
-    w.child("recipes")->setProperty("currentIndex", bright);
-    QMetaObject::invokeMethod(w.child("apply"), "clicked");
+    QMetaObject::invokeMethod(w.item, "applyAt", Q_ARG(QVariant, bright));  // a click on the look
     CHECK(applied == 1);
     Settings g = fromVariant(rec->grade());
     CHECK(g.number("Exposure") == 2 && g.number("Warmth") == 10 && g.number("Grain") == 30);

@@ -50,7 +50,7 @@ FocusScope {
             color: Theme.text
             implicitWidth: 86
             validator: RegularExpressionValidator { regularExpression: /\d*\.?\d*( s)?/ }
-            background: Rectangle { color: Theme.canvas; border.color: parent.activeFocus ? Theme.accent : Theme.border; radius: 3 }
+            background: PixelBox { color: Theme.raised; border: parent.activeFocus ? Theme.accent : Theme.line }
             // Show the trim that was set, also when the edit left it unchanged (clamped or empty).
             onEditingFinished: { trim.edited(parseFloat(text) || 0); text = Qt.binding(() => shown); root.forceActiveFocus() }
         }
@@ -118,7 +118,7 @@ FocusScope {
                         g.clearRect(0, 0, width, height)
                         const cols = root.transport.waveColumns(Math.floor(width) - 12)
                         const mid = height / 2
-                        g.strokeStyle = "#6f7c86"
+                        g.strokeStyle = Theme.faint
                         g.beginPath()
                         for (let x = 0; x < cols.length; ++x) {
                             const r = Math.max(.5, cols[x] * mid)

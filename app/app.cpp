@@ -1,3 +1,5 @@
+#include <QCoreApplication>
+#include <QFontDatabase>
 #include "app.h"
 #include <algorithm>
 #include <cmath>
@@ -59,6 +61,10 @@ QImage GraphImageProvider::requestImage(const QString& id, QSize* size, const QS
 }
 
 Desk* setupEngine(QQmlEngine& engine) {
+    // The pixel theme's faces (OFL, app/fonts), and a settings home for Theme's saved colour mode.
+    for (const char* f : {":/qt/qml/Lumen/fonts/PixelifySans.ttf", ":/qt/qml/Lumen/fonts/Silkscreen-Regular.ttf"})
+        if (QFontDatabase::addApplicationFont(f) < 0) qWarning("Lumen: font %s not loaded", f);
+    if (QCoreApplication::organizationName().isEmpty()) QCoreApplication::setOrganizationName("Lumen Desk");
     // The transport first: children are deleted in creation order, and its decode threads (joined in
     // its destructor) call into the grade.
     auto* transport = new Transport(&engine);

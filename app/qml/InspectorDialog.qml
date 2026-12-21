@@ -11,7 +11,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     padding: 18
     onClosed: ins.close()
-    background: Rectangle { color: Theme.panel; radius: 8; border.color: Theme.border }
+    background: PixelBox { color: Theme.panel; border: Theme.line; shadow: 3 }
 
     component CropPane: Rectangle {
         id: pane

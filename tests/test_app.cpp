@@ -55,19 +55,52 @@ int main(int argc, char** argv) {
     waitFor([&] { return gradedItem->property("status").toInt() == 1; });
 
     CHECK(canvas->width() > 400 && canvas->height() > 300);  // the shell leaves the canvas the centre
-    // One frame: the canvas area shows the chart, not the empty canvas or panel colour.
+    // One frame: the canvas area shows the chart, not the empty canvas or panel colour (the
+    // empty-state card, centred over the demo chart, is set aside for this).
+    auto* emptyState = window->findChild<QQuickItem*>("emptyState");
+    CHECK(emptyState && emptyState->isVisible());
+    emptyState->setVisible(false);
     const QImage frame = window->grabWindow();
     if (qEnvironmentVariableIsSet("LUMEN_GRAB")) frame.save(qEnvironmentVariable("LUMEN_GRAB"));
     CHECK(!frame.isNull());
+    QObject* theme = engine.singletonInstance<QObject*>("Lumen", "Theme");
+    CHECK(theme);
+    const auto token = [&](const char* name) { return theme->property(name).value<QColor>(); };
     const QPointF centre = canvas->mapToScene(QPointF(canvas->width() / 2, canvas->height() / 2));
     int differ = 0;
     for (int dx = -40; dx <= 40; dx += 8)
         for (int dy = -40; dy <= 40; dy += 8)
             {
             const QColor c = frame.pixelColor(int(centre.x()) + dx, int(centre.y()) + dy);
-            differ += c != QColor("#0f0f10") && c != QColor("#202022");
+            differ += c != token("canvas") && c != token("panel");
         }
     CHECK(differ > 50);
+
+    // Light and dark: flipping Theme.dark recolours the shell live, each part from its token.
+    const auto colourOf = [&](const char* object) {
+        QObject* o = window->findChild<QObject*>(object);
+        CHECK(o);
+        return o->property("color").value<QColor>();
+    };
+    const char* parts[][2] = {{"topBarBackground", "window"}, {"leftSidebar", "panel"}, {"wordmark", "heading"},
+                              {"panelTitle", "text"}, {"looksTitle", "text"}};
+    std::vector<QColor> before;
+    for (bool dark : {false, true}) {
+        theme->setProperty("dark", dark);
+        QCoreApplication::processEvents();
+        for (auto& [object, name] : parts) CHECK(colourOf(object) == token(name));
+        if (!dark) for (auto& [object, name] : parts) before.push_back(colourOf(object));
+    }
+    for (size_t i = 0; i < before.size(); ++i) CHECK(colourOf(parts[i][0]) != before[i]);
+    CHECK(theme->property("canvas").value<QColor>().hslSaturation() == 0);  // the photo's surround stays neutral
+    theme->setProperty("dark", false);
+    QCoreApplication::processEvents();
+    const QImage light = window->grabWindow();
+    theme->setProperty("dark", true);
+    QCoreApplication::processEvents();
+    const QImage dark = window->grabWindow();
+    const QPoint corner(window->width() - 20, window->height() / 2);  // the adjustments panel
+    CHECK(light.pixelColor(corner) != dark.pixelColor(corner));
 
     // Drive the shell: each workspace tab selects its page.
     auto* tabs = window->findChild<QObject*>("workspaces");

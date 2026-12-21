@@ -1,18 +1,17 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Lumen
 
 // 1.0 scopes.Scope: RGB histogram of the displayed 8-bit preview, channel and log toggles, clipping
-// shares at 0 and 255, hover readout, fold. Bins and text come from `viewer`.
+// shares at 0 and 255, hover readout, fold (folded by default). Bins and text come from `viewer`.
 Rectangle {
     id: root
-    width: 340
-    height: column.implicitHeight + 12
-    radius: 6
-    color: Qt.rgba(0.11, 0.11, 0.115, 0.92)
-    border.color: Theme.border
-    property bool shown: true
-    readonly property var colours: ["#ff756e", "#62d494", "#6ca8ff"]
+    implicitWidth: 340
+    implicitHeight: column.implicitHeight + 12
+    color: Theme.panel
+    property bool shown: false
+    readonly property var colours: Theme.channels
 
     // Covers the viewer underneath: its controls and pan/zoom take no clicks or wheel through this.
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
@@ -21,23 +20,34 @@ Rectangle {
         id: t
         checkable: true
         implicitHeight: 22
-        contentItem: Label { text: t.text; color: t.checked ? Theme.accent : Theme.muted; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter }
-        background: Rectangle { implicitWidth: 30; radius: 4; color: t.checked ? Theme.border : "transparent" }
+        focusPolicy: Qt.TabFocus
+        contentItem: Label { text: t.text; color: t.checked ? Theme.text : t.hovered ? Theme.muted : Theme.faint; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+        background: PixelBox { implicitWidth: 30; visible: t.checked || t.visualFocus; color: Theme.hover; border: t.visualFocus ? Theme.accent : Theme.hover }
     }
 
     ColumnLayout {
         id: column
         anchors.fill: parent
-        anchors.margins: 6
+        anchors.leftMargin: 10
+        anchors.rightMargin: 10
+        anchors.topMargin: 6
+        anchors.bottomMargin: 6
         spacing: 4
         RowLayout {
             spacing: 2
             Toggle {
                 objectName: "fold"
-                text: (root.shown ? "▾" : "▸") + "  HISTOGRAM"
+                text: "Histogram"
                 checked: root.shown
                 onClicked: root.shown = checked
-                Layout.preferredWidth: 104
+                Accessible.name: (root.shown ? "Hide" : "Show") + " histogram"
+                Layout.preferredWidth: 110
+                contentItem: Row {
+                    spacing: 8
+                    PixelIcon { name: root.shown ? "down" : "right"; px: 1; anchors.verticalCenter: parent.verticalCenter; color: Theme.heading }
+                    Label { text: parent.parent.text; color: parent.parent.hovered ? Theme.text : Theme.heading; font.pixelSize: 13; font.weight: Font.Medium; verticalAlignment: Text.AlignVCenter; height: parent.height }
+                }
+                background: null
             }
             Item { Layout.fillWidth: true }
             Repeater {
@@ -46,12 +56,13 @@ Rectangle {
                     required property int index
                     required property string modelData
                     objectName: "channel" + modelData
+                    visible: root.shown
                     text: modelData
                     checked: viewer.channel === index - 1
                     onClicked: viewer.channel = index - 1
                 }
             }
-            Toggle { objectName: "log"; text: "Log"; checked: viewer.log; onClicked: viewer.log = checked }
+            Toggle { objectName: "log"; visible: root.shown; text: "Log"; checked: viewer.log; onClicked: viewer.log = checked }
         }
         Canvas {
             id: plot
@@ -62,6 +73,8 @@ Rectangle {
             readonly property rect chart: Qt.rect(5, 4, width - 10, height - 8)
             property var values: viewer.scope
             onValuesChanged: requestPaint()
+            readonly property bool dark: Theme.dark
+            onDarkChanged: requestPaint()
             Connections { target: viewer; function onScopeChanged() { plot.requestPaint() } }
             onPaint: {
                 const p = getContext("2d"), a = chart
@@ -91,7 +104,7 @@ Rectangle {
                 }
                 if (viewer.level >= 0) {
                     p.globalCompositeOperation = "source-over"
-                    p.strokeStyle = "#f4ead5"
+                    p.strokeStyle = Theme.canvasText
                     p.beginPath(); p.moveTo(a.x + dx * viewer.level, a.y); p.lineTo(a.x + dx * viewer.level, bottom); p.stroke()
                 }
             }
@@ -108,7 +121,7 @@ Rectangle {
             visible: root.shown
             textFormat: Text.RichText
             text: viewer.readout
-            color: "#b5c0c6"
+            color: Theme.muted
             font.family: Theme.mono
             font.pixelSize: 11
         }

@@ -316,6 +316,12 @@ void GradeModel::entry(const QString& k, const QString& text) {
     sync();
 }
 
+bool GradeModel::edited(const QString& module) const {
+    for (const Control& c : controls())
+        if (module == c.module && !string(c.name).starts_with("Bypass ") && p_.integer(c.name) != c.initial) return true;
+    return false;
+}
+
 void GradeModel::reset(const QString& module) {
     remember();
     for (const Control& c : controls())

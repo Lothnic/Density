@@ -188,7 +188,8 @@ static void qml(const Settings& grade) {
 import QtQuick.Controls.Basic
 import Lumen
 ApplicationWindow { width: 1000; height: 700; visible: true
-  ViewerCanvas { objectName: "canvas"; anchors.fill: parent } })");
+  ViewerCanvas { objectName: "canvas"; anchors.fill: parent }
+  ScopePanel { objectName: "scope"; width: 340; anchors.right: parent.right; anchors.top: parent.top; shown: true } })");
     CHECK(engine.rootObjects().size() == 1);
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects()[0]);
     // Repeater delegates are visual children only, so search the item tree as well.
@@ -222,7 +223,8 @@ ApplicationWindow { width: 1000; height: 700; visible: true
     // Split: left of the divider shows the original, right of it the graded image.
     QCoreApplication::processEvents();
     const QImage plain = window->grabWindow();
-    click("compareSplit");
+    viewer->setCompare(2);  // the top bar's Before / After (the shell test drives the button)
+    QCoreApplication::processEvents();
     CHECK(viewer->compare() == 2 && find("divider")->property("visible").toBool());
     waitFor([&] { return find("original")->property("status").toInt() == 1; });
     const QImage split = window->grabWindow();
@@ -237,11 +239,8 @@ ApplicationWindow { width: 1000; height: 700; visible: true
     CHECK(leftDiffer > 20 && rightDiffer == 0);
     viewer->setSplit(.25);
     CHECK(near(find("divider")->property("x").toDouble(), area->width() * .25 - 1));
-    click("compareOriginal");
+    viewer->setCompare(1);
     CHECK(viewer->compare() == 1 && viewer->histogram()->total == 200 * 150);
-    click("compareOriginal");  // the active mode stays checked
-    CHECK(viewer->compare() == 1 && find("compareOriginal")->property("checked").toBool() &&
-          !find("compareGraded")->property("checked").toBool());
 
     // Histogram: channel and log buttons drive the scope; the readout is the backend's text.
     click("channelG");

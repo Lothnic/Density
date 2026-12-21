@@ -10,7 +10,7 @@ import Lumen
 // show the listed crystals of a small sub-volume as idealised shapes (illustrative geometry).
 Rectangle {
     id: root
-    color: Theme.canvas
+    color: Theme.window
     property string view: "Orbit"  // 3D camera: Orbit, Top, Side
     readonly property var backend: MicroscopeBackend
 
@@ -85,7 +85,7 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: "black"
+            color: Theme.canvas
             Image {
                 id: sample
                 objectName: "microscopeImage"
@@ -104,7 +104,7 @@ Rectangle {
                 active: backend.threeD
                 sourceComponent: View3D {
                     id: view3d
-                    environment: SceneEnvironment { backgroundMode: SceneEnvironment.Color; clearColor: "black" }
+                    environment: SceneEnvironment { backgroundMode: SceneEnvironment.Color; clearColor: Theme.canvas }
                     readonly property vector3d box: backend.boxSize.times(10)
                     Node {
                         id: origin
@@ -141,7 +141,7 @@ Rectangle {
                 font.pixelSize: 12
                 width: Math.min(implicitWidth, parent.width - 24)  // stays inside the view
                 wrapMode: Text.Wrap
-                background: Rectangle { color: "#b0000000"; radius: 3 }
+                background: Rectangle { color: Qt.alpha(Theme.window, 0.85); radius: 4 }
                 padding: 4
             }
             // um scale bar (2D: bar over the painted image; 3D: the amber bar in the scene).

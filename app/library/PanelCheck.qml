@@ -2,23 +2,22 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Lumen
 
-// Charcoal check box: amber when checked.
+// Pixel check box: a stepped square, sage with a pixel check when checked.
 CheckBox {
     id: control
-    indicator: Rectangle {
+    indicator: PixelBox {
         x: control.leftPadding
         anchors.verticalCenter: parent.verticalCenter
-        implicitWidth: 16
-        implicitHeight: 16
-        radius: 3
+        implicitWidth: 20
+        implicitHeight: 20
         color: control.checked ? Theme.accent : Theme.raised
-        border.color: control.visualFocus ? Theme.accent : Theme.border
-        Text { anchors.centerIn: parent; text: "✓"; visible: control.checked; color: Theme.accentText; font.pixelSize: 12 }
+        border: control.visualFocus || control.checked ? Theme.accent : Theme.line
+        PixelIcon { anchors.centerIn: parent; name: "check"; visible: control.checked; color: Theme.accentText }
     }
     contentItem: Label {
         text: control.text
-        color: control.enabled ? Theme.text : Theme.muted
-        leftPadding: control.indicator.width + 6
+        color: control.enabled ? Theme.text : Theme.faint
+        leftPadding: control.indicator.width + 8
         verticalAlignment: Text.AlignVCenter
     }
 }
