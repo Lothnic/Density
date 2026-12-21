@@ -1,7 +1,7 @@
 // Crystal generation, latent image, development and dye splat of emulsion cells. Shared verbatim
 // by the CPU path (included in struct Kernel in crystal.cpp) and crystal.comp, so both draw the
-// same crystals. Everything that decides a count (hash, Poisson draws, thresholds) is double
-// precision with its own exp/log/cos, so both sides take the same decisions up to rounding.
+// same crystals. Geometry is rounded to binary32 on both paths. Probability calculations use
+// double precision with shared exp/log/cos, so both sides take the same decisions up to rounding.
 // The includer defines:
 //   D(x)       double literal (glslang keeps an unsuffixed literal's full precision as a double;
 //              the GLSL suffix LF is not C++), FREXP(x, e), BITS(u) (the double with bits u),
@@ -124,20 +124,35 @@ int poisson(double lambda, uint64_t k, uint64_t counter, int cap) {
     return n;
 }
 
+float geometry32(double x) {
+#ifdef __cplusplus
+    return float(x);
+#else
+    // Some Vulkan optimisers elide double -> float -> double and move crystals across
+    // pixel or development thresholds. Round geometry (zero or normal binary32 range)
+    // explicitly. Discard 52 - 23 bits, adding half a step minus one plus the retained
+    // low bit for nearest, ties to even. Carry into the exponent is intentional.
+    uint64_t bits = pack64(unpackDouble2x32(x));
+    bits = (bits + uint64_t(0x0fffffffu) + ((bits >> 29) & uint64_t(1))) & ~uint64_t(0x1fffffffu);
+    return float(BITS(bits));
+#endif
+}
+
 struct Shape { float x, y, z, diameter, thickness, area, volume, sensitivity; bool tabular; };
 
 // Geometry of a crystal of layer parameters at b, from its own key: independent of exposure and region.
 Shape shape(int b, uint64_t ck, int cx, int cy, int cz) {
     Shape s;
-    s.x = float(double(cx) + uni(ck, uint64_t(0)));
-    s.y = float(double(cy) + uni(ck, uint64_t(1)));
-    s.z = float(double(cz) + uni(ck, uint64_t(2)));
-    s.diameter = float(clamp(param(b + L_DIAMETER) * dexp(param(b + L_SPREAD) * gauss(ck, uint64_t(2))), D(.2), D(2.)));
+    s.x = geometry32(double(cx) + uni(ck, uint64_t(0)));
+    s.y = geometry32(double(cy) + uni(ck, uint64_t(1)));
+    s.z = geometry32(double(cz) + uni(ck, uint64_t(2)));
+    s.diameter = geometry32(clamp(param(b + L_DIAMETER) * dexp(param(b + L_SPREAD) * gauss(ck, uint64_t(2))), D(.2), D(2.)));
     s.tabular = uni(ck, uint64_t(6)) < param(b + L_TABULAR);
-    s.area = float(D(.78539816339744830962) * double(s.diameter) * double(s.diameter));  // projected area defines the ECD
-    s.thickness = float(s.tabular ? double(s.diameter) / param(b + L_ASPECT) : double(s.diameter) * D(.88622692545275801365));
-    s.volume = float(s.tabular ? double(s.area) * double(s.thickness)
-                               : double(s.thickness) * double(s.thickness) * double(s.thickness));
+    s.area = geometry32(D(.78539816339744830962) * double(s.diameter) * double(s.diameter));  // projected area defines the ECD
+    s.thickness = geometry32(s.tabular ? double(s.diameter) / param(b + L_ASPECT)
+                                       : double(s.diameter) * D(.88622692545275801365));
+    s.volume = geometry32(s.tabular ? double(s.area) * double(s.thickness)
+                                    : double(s.thickness) * double(s.thickness) * double(s.thickness));
     double u = uni(ck, uint64_t(8));  // sensitivity class
     int cls = 15;
     for (int r = 0; r < 16; ++r)
@@ -145,7 +160,7 @@ Shape shape(int b, uint64_t ck, int cx, int cy, int cz) {
             cls = r;
             break;
         }
-    s.sensitivity = float(param(b + L_CLASS + cls));
+    s.sensitivity = geometry32(param(b + L_CLASS + cls));
     return s;
 }
 

@@ -165,9 +165,11 @@ when it cannot run.
 
 - `crystal.inc` is the per-cell code (hash, crystal geometry, exposure lookup, latent image,
   development, dye splat), included verbatim by `crystal.cpp` (inside `struct Kernel`) and by the shader.
-  Everything a count depends on is double precision with its own exp, log and cos (no library
-  calls), so both sides compute the same values up to rounding (FMA contraction): a decision differs
-  only if a uniform draw lands within ~1e-16 of its threshold. Dye weights use a float erf.
+  Geometry and sensitivity are stored in binary32. The shader rounds them explicitly to nearest,
+  ties to even. Without that step, llvmpipe can optimise away a double-to-float-to-double conversion,
+  changing which pixel contains a crystal and whether a photon count reaches the latent threshold.
+  Probability calculations use double precision with shared exp, log and cos functions. Dye weights
+  use a float erf.
 - Pass 0: one invocation per 4 x 4 cell columns walks every crystal under them, one crystal per
   loop step (empty cells skipped) so warps stay full. Dye density is added in 2^-32 units with int64
   atomics: exact and independent of order, so GPU tiles agree with each other exactly too.
