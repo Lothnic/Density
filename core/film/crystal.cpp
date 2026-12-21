@@ -522,6 +522,63 @@ void grainRecord(const CrystalStock& stock, int layer, const CrystalSettings& s,
     }
 }
 
+namespace {
+// Both the Microscope and ordinary Gold photos use the same spatial distribution,
+// cloud integral, exposure lookup and global seed. Each strip includes contributions
+// from neighbouring emitters, so strip height and worker count cannot change results.
+void emitClouds(double* plane, Kernel& field, int L, const std::vector<float>& power,
+                const std::vector<float>& sigma, double px, long gx, long gy, int ow, int oh, uint64_t noiseKey) {
+    std::vector<double> wx, wy;
+    // Noise: every pixel of the output grid emits one Gaussian of the record's sigma at a hashed
+    // position inside it, with a normal amplitude of variance power / px^2. This is the crystal
+    // engine's process with one cloud per pixel: the same power at zero frequency, and the same
+    // spectrum and pixel variance for a single cloud size. Hashed by global pixel, so regions agree.
+    const int reach = int(std::ceil(3 * *std::max_element(sigma.begin(), sigma.end()) / px)) + 1;
+    const uint64_t layerKey = key(noiseKey, uint64_t(L));
+    for (long j = gy - reach; j < gy + oh + reach; ++j)
+        for (long i = gx - reach; i < gx + ow + reach; ++i) {
+            uint64_t k = key(layerKey, (uint64_t(uint32_t(j)) << 32) | uint32_t(i));
+            double x = (i + uniform(k, 2)) * px, y = (j + uniform(k, 3)) * px, h = field.exposure(L, x, y);
+            double amp = std::sqrt(std::max(lookup(power, h), 0.)) / px * normal(k, 0);
+            splat(plane, amp, x, y, lookup(sigma, h), px, gx, gy, ow, oh, wx, wy);
+        }
+}
+}  // namespace
+
+void addCrystalNoise(Image& noise, const std::vector<float>& exposure, const CrystalSettings& s,
+                     uint32_t seed, int frame, int x, int y, double pitch, double amount) {
+    const int w = noise.width, h = noise.height;
+    if (w <= 0 || h <= 0 || exposure.size() != noise.data.size() || !(pitch > 0))
+        throw std::invalid_argument("Invalid crystal exposure");
+    static const CrystalStock stock = colourStock();
+    const uint64_t noiseKey = key(seedKey(stock, seed, frame), 0x57a7);
+    std::vector<double> prm(C_SIZE(3));
+    prm[C_LEFT] = x * pitch, prm[C_TOP] = y * pitch, prm[C_IPITCH] = 1 / pitch;
+    prm[C_BW] = w, prm[C_BH] = h;
+    // Reuse one exposure plane. Kernel::exposure bilinearly interpolates H between
+    // pixel centres and clamps only at the input boundary. L_PLANE stays at offset 0.
+    std::vector<float> layer(size_t(w) * h);
+    Kernel field{prm.data(), layer.data()};
+    for (int L = 0; L < 3; ++L) {
+        const auto& record = stock.layers[L];
+        for (size_t i = 0; i < layer.size(); ++i) layer[i] = exposure[3 * i + record.dye];
+        std::vector<float> mean, power, sigma;
+        if (nominal(s)) power = record.power, sigma = record.sigma;
+        else grainRecord(stock, L, s, mean, power, sigma);
+        constexpr int strip = 64;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(h > strip)
+#endif
+        for (int row = 0; row < h; row += strip) {
+            const int rows = std::min(strip, h - row);
+            std::vector<double> values(size_t(w) * rows);
+            emitClouds(values.data(), field, L, power, sigma, pitch, x, y + row, w, rows, noiseKey);
+            for (size_t i = 0; i < values.size(); ++i)
+                noise.data[3 * (size_t(w) * row + i) + record.dye] = float(amount * values[i]);
+        }
+    }
+}
+
 Image renderStatistical(const CrystalStock& stock, const CrystalSettings& s, uint32_t seed, int frame, int fullWidth,
                         int fullHeight, const CrystalRegion& r, const Image& linear, std::vector<float>* out) {
     const Develop d = develop(stock, s);
@@ -535,7 +592,6 @@ Image renderStatistical(const CrystalStock& stock, const CrystalSettings& s, uin
     const uint64_t noiseKey = key(seedKey(stock, seed, frame), 0x57a7);
     std::vector<double> density(stock.layers.size() * n);
     std::vector<float> mean, power, sigma;
-    std::vector<double> wx, wy;
     for (int L = 0; L < int(stock.layers.size()); ++L) {
         const CrystalLayer& l = stock.layers[L];
         if (l.mean.size() != size_t(grainCount)) throw std::logic_error("Crystal stock is not calibrated");
@@ -545,19 +601,7 @@ Image renderStatistical(const CrystalStock& stock, const CrystalSettings& s, uin
         for (int j = 0; j < oh; ++j)
             for (int i = 0; i < ow; ++i)
                 plane[size_t(j) * ow + i] = lookup(mean, field.exposure(L, (gx + i + .5) * px, (gy + j + .5) * px));
-        // Noise: every pixel of the output grid emits one Gaussian of the record's sigma at a hashed
-        // position inside it, with a normal amplitude of variance power / px^2. This is the crystal
-        // engine's process with one cloud per pixel: the same power at zero frequency, and the same
-        // spectrum and pixel variance for a single cloud size. Hashed by global pixel, so regions agree.
-        const int reach = int(std::ceil(3 * *std::max_element(sigma.begin(), sigma.end()) / px)) + 1;
-        const uint64_t layerKey = key(noiseKey, uint64_t(L));
-        for (long j = gy - reach; j < gy + oh + reach; ++j)
-            for (long i = gx - reach; i < gx + ow + reach; ++i) {
-                uint64_t k = key(layerKey, (uint64_t(uint32_t(j)) << 32) | uint32_t(i));
-                double x = (i + uniform(k, 2)) * px, y = (j + uniform(k, 3)) * px, h = field.exposure(L, x, y);
-                double amp = std::sqrt(std::max(lookup(power, h), 0.)) / px * normal(k, 0);
-                splat(plane, amp, x, y, lookup(sigma, h), px, gx, gy, ow, oh, wx, wy);
-            }
+        emitClouds(plane, field, L, power, sigma, px, gx, gy, ow, oh, noiseKey);
     }
     if (out) out->assign(density.begin(), density.end());
     return scan(stock, density, ow, oh);

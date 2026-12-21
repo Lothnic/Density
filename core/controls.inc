@@ -106,7 +106,7 @@
 {"Broad halo", "Broad halo", "Halo", "Optics", 0, 100, 0, 1, "", 0, ""},
 {"AH backing", "Backing", "Halo", "Optics", 0, 100, 0, 1, "", 0, ""},
 {"Push pull", "Push/pull (stops)", "Develop", "Stock", -2, 3, 0, 1, "stops", 0, ""},
-{"Discrete sites", "Discrete sites", "Stock", "Stock", 0, 1, 0, 1, "", 0, "Grain · fast variance|Grain · count developed sites"},
+{"Discrete sites", "Discrete sites", "Stock", "Stock", 0, 2, 0, 1, "", 0, "Grain · fast variance|Grain · count developed sites|Grain · crystal statistics"},
 {"Renderer", "Renderer", "Stock", "Stock", 0, 2, 0, 1, "", 0, "Instant · stock profiles|Physical · Gold 200|Tube · colour video"},
 {"Gauge", "Gauge", "Texture", "Texture", 0, 8, 0, 1, "", 0, "35 mm still · 36 mm|35 mm cinema · 24 mm|Super 16 · 12.5 mm|Super 8 · 5.8 mm|Medium format · 56 mm|16 mm · 10.3 mm|65 mm · 52.5 mm|70 mm print · 48.6 mm|Large format 4×5 · 121 mm"},
 {"Roll", "Roll", "Expired", "Expired", 0, 999999, 0, 1, "", 0, ""},

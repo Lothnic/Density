@@ -7,6 +7,7 @@
 #include <string>
 #include "check.h"
 #include "film/gold.h"
+#include "film/crystal.h"
 
 struct Stats { double mean[3], sd[3], corr[3]; };
 
@@ -104,6 +105,56 @@ int main() {
         CHECK(stage.apply(input, flicker, f0).data != stage.apply(input, flicker, f1).data);
         numbers["Flicker"] = 0;
         CHECK(stage.apply(input, Settings(numbers, {}), f0).data == stage.apply(input, Settings(numbers, {}), f1).data);
+    }
+    // Full-frame mode 2 shares the microscope's stochastic cloud field. Compare the
+    // difference of two seeds to cancel the two models' distinct mean curves.
+    {
+        CHECK(findControl("Discrete sites")->max == 2);
+        constexpr int w = 45, h = 89;
+        const int full = 6000;
+        Image grey(w, h);
+        std::fill(grey.data.begin(), grey.data.end(), .18f);
+        CrystalSettings cs;
+        const CrystalStock stock = colourStock();
+        const CrystalRegion region{50, 35, w, h};
+        std::vector<float> a, b;
+        renderStatistical(stock, cs, 11, 3, full, full, region, grey, &a);
+        renderStatistical(stock, cs, 12, 3, full, full, region, grey, &b);
+        std::vector<float> exposure(grey.data.size(), float(std::pow(10., gold::reference)));
+        Image n1(w, h), n2(w, h);
+        addCrystalNoise(n1, exposure, cs, 11, 3, 50, 35, 36000. / full, 1);
+        addCrystalNoise(n2, exposure, cs, 12, 3, 50, 35, 36000. / full, 1);
+        for (int c = 0; c < 3; ++c)
+            for (int i = 0; i < w * h; ++i) {
+                const size_t j = size_t(c) * w * h + i;
+                CHECK(std::fabs(a[j] - b[j] - (n1.data[i*3+c] - n2.data[i*3+c])) < 2e-6);
+            }
+        FrameInfo frame;
+        frame.fullWidth = frame.fullHeight = full;
+        frame.x = 50;
+        frame.y = 35;
+        const Settings grade({{"Renderer", 1}, {"Grain", 100}, {"Discrete sites", 2}});
+        const Image developed = stage.apply(grey, grade, frame);
+        CHECK(developed.data == stage.apply(grey, grade, frame).data);
+        CHECK(developed.data != stage.apply(grey, grade.with("Discrete sites", 0), frame).data);
+        CHECK(developed.data != stage.apply(grey, grade.with("Grain", 0), frame).data);
+        CHECK(stage.apply(grey, grade.with("Grain", 0), frame).data ==
+              stage.apply(grey, Settings({{"Renderer", 1}}), frame).data);
+        CHECK(developed.data == stage.apply(grey, grade.with("Size", 10), frame).data);
+        CHECK(stage.apply(grey, grade.with("Mix", 0), frame).data == grey.data);
+        ++frame.frame;
+        CHECK(developed.data != stage.apply(grey, grade, frame).data);
+        // A padded crop has the same noise in its interior, including across strip edges.
+        Image crop(25, 43);
+        std::fill(crop.data.begin(), crop.data.end(), .18f);
+        --frame.frame;
+        frame.x += 9;
+        frame.y += 36;
+        const Image part = stage.apply(crop, grade, frame);
+        for (int y = 4; y < crop.height - 4; ++y)
+            for (int x = 4; x < crop.width - 4; ++x)
+                for (int c = 0; c < 3; ++c)
+                    CHECK(part.data[(y * crop.width + x)*3 + c] == developed.data[((36+y)*w + 9+x)*3 + c]);
     }
     // Renderer 0 leaves the stage disabled.
     CHECK(stage.apply(input, Settings(), FrameInfo()).data == input.data);

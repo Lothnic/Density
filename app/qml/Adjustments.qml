@@ -130,7 +130,14 @@ Rectangle {
                             group: "gold"
                             Heading { text: "Negative and scan" }
                             Rows { model: ["Illuminant", "Dev time", "Dev temp", "Push pull", "Discrete sites"] }
-                            Info { text: "Simulated lighting and development. Start at 6500 K, 100% and 38 °C. Use Direct output to inspect the scan." }
+                            Info {
+                                text: {
+                                    grade.revision
+                                    return grade.value("Discrete sites") === 2
+                                        ? "Experimental crystal statistics · CPU. Set Grain above zero in Texture. Gauge and development set the cloud size."
+                                        : "Simulated lighting and development. Start at 6500 K, 100% and 38 °C. Use Direct output to inspect the scan."
+                                }
+                            }
                         }
                         Group {
                             group: "instant"

@@ -1,4 +1,5 @@
 #include "film/gold.h"
+#include "film/crystal.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -311,7 +312,8 @@ Image render(const Image& x, const RenderOptions& o) {
     }
     if (o.mix <= 0) return base;
     const Plan pl = plan(o, w, h);
-    const double grain = pl.grain, pitch = pl.pitch, sites = pl.sites;
+    // Crystal records already include push, temperature and development gain.
+    const double grain = o.crystalGrain ? 0 : pl.grain, pitch = pl.pitch, sites = pl.sites;
     const float gain = pl.gain, scale = pl.scale;
     const Mat3& proj = pl.proj;
     std::vector<float> e(n * 3);
@@ -326,6 +328,16 @@ Image render(const Image& x, const RenderOptions& o) {
         std::vector<float> spread = e;
         for (int k = 0; k < 3; ++k) blur(spread, w, h, 3, k, 80 / pitch);
         for (size_t i = 0; i < e.size(); ++i) e[i] += float(o.halo) * tint[i % 3] * spread[i];
+    }
+    const bool crystals = o.crystalGrain && o.grain > 0;
+    if (crystals) {
+        // Reuse the projected, halated exposure. Only the fluctuations come from the
+        // crystal population, retaining the Gold curve and scanner for every mode.
+        CrystalSettings cs;
+        cs.time = o.time;
+        cs.temp = o.temp;
+        cs.push = o.push;
+        addCrystalNoise(out, e, cs, o.seed - uint32_t(o.frame), o.frame, o.x, o.y, pitch, o.grain);
     }
     std::vector<float> noise(grain ? n * 3 : 0);
     const uint64_t seedKey = mix64(o.seed);
@@ -358,7 +370,10 @@ Image render(const Image& x, const RenderOptions& o) {
                 noise[p * 3 + c] = float(dev);
             }
         }
-        for (int c = 0; c < 3; ++c) out.data[p * 3 + c] = d[c];
+        for (int c = 0; c < 3; ++c) {
+            float& density = out.data[p * 3 + c];
+            density = crystals ? std::max(0.f, d[c] * gain + density) : d[c];
+        }
     }
     if (grain) {
         const double radius = pl.radius;
@@ -368,7 +383,8 @@ Image render(const Image& x, const RenderOptions& o) {
             out.data[i] = std::max(0.f, out.data[i] + float(grain) * noise[i]);
     }
     for (size_t p = 0; p < n; ++p) {
-        Vec3 d = {out.data[p * 3] * gain, out.data[p * 3 + 1] * gain, out.data[p * 3 + 2] * gain};
+        const float scaleDensity = crystals ? 1.f : gain;
+        Vec3 d = {out.data[p * 3] * scaleDensity, out.data[p * 3 + 1] * scaleDensity, out.data[p * 3 + 2] * scaleDensity};
         Vec3 v = positive(d);
         for (int c = 0; c < 3; ++c) {
             float b = base.data[p * 3 + c];
@@ -395,7 +411,9 @@ gold::RenderOptions options(const Settings& s, const FrameInfo& f) {
     o.time = s.number("Dev time");
     o.temp = s.number("Dev temp");
     o.size = s.number("Size");
-    o.discrete = s.flag("Discrete sites");
+    o.discrete = s.integer("Discrete sites") == 1;
+    o.crystalGrain = s.integer("Discrete sites") == 2;
+    o.frame = f.frame;
     o.seed = f.seed + uint32_t(s.integer("Seed")) + uint32_t(f.frame);
     o.fullWidth = f.fullWidth;
     o.fullHeight = f.fullHeight;
@@ -423,7 +441,7 @@ bool GoldStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const {
     const gold::RenderOptions o = options(s, f);
     // ponytail: discrete sites stay on the CPU: up to thousands of hashed Bernoulli draws per pixel
     // and a noise plane the frame's bindings have no room for. Fast-variance grain is ported.
-    if (o.grain && o.discrete) return false;
+    if (o.grain && (o.discrete || o.crystalGrain)) return false;
     GoldPush q{};
     q.w = g.width(), q.h = g.height(), q.x0 = o.x, q.y0 = o.y;
     q.mix = float(o.mix), q.evGain = float(std::exp2(o.ev));

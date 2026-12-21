@@ -57,6 +57,8 @@ struct RenderOptions {
     double ev = 0, mix = 1, grain = 0, halo = 0, gate = 36, kelvin = 6500;
     double time = 100, temp = 38, size = 4, push = 0;
     bool discrete = false;
+    bool crystalGrain = false;
+    int frame = 0;  // crystal keys keep seed and exposure index separate
     uint32_t seed = 0;
     int fullWidth = 0, fullHeight = 0, x = 0, y = 0;  // region placement for pitch and noise
 };

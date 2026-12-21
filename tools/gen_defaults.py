@@ -36,7 +36,7 @@ UNITS = {'Exposure': 'EV', 'RAW exposure': 'EV', 'Tube EV': 'EV', 'Mix': '%', 'I
 WHOLE = ('Traps', 'Beam', 'Fatigue', 'Illuminant', 'Dev time', 'Dev temp', 'Years')
 # Menus: 1.0 panel.py combo box items (literal there), lab.choices, colour, frames.
 CHOICES = {'Renderer': ['Instant · stock profiles', 'Physical · Gold 200', 'Tube · colour video'],
-           'Discrete sites': ['Grain · fast variance', 'Grain · count developed sites'],
+           'Discrete sites': ['Grain · fast variance', 'Grain · count developed sites', 'Grain · crystal statistics'],
            'Camera': ['Direct LUT', 'Camera reconstruction', 'Editor reconstruction'],
            'Physical': ['Classic grain', 'Physical grain'],
            'Gauge': ['35 mm still · 36 mm', '35 mm cinema · 24 mm', 'Super 16 · 12.5 mm', 'Super 8 · 5.8 mm',
@@ -95,6 +95,8 @@ def main():
     rows = []
     for k, v in d.items():
         lo, hi = lim[k]
+        if k == 'Discrete sites':  # 2.1 keeps the two original values and adds crystal statistics.
+            hi = len(CHOICES[k]) - 1
         rows.append(f'{{{c(k)}, {c(LABELS.get(k, k))}, {c(panel(k))}, {c(module(k))}, {lo}, {hi}, {v}, '
                     f'{scale(k)!r}, {c(UNITS.get(k, ""))}, {decimals(k)}, {c("|".join(CHOICES.get(k, [])))}}},\n')
     (ROOT / 'core/controls.inc').write_text(

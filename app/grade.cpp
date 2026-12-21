@@ -229,6 +229,7 @@ bool GradeModel::enabled(const QString& k) const {
     const bool sim = p_.integer("Renderer") == 1;
     const Stock* r = stock();
     if (k.startsWith("module:")) return p_.integer("Renderer") != 2 || k == "module:Stock";
+    if (k == "Size" && sim && p_.integer("Discrete sites") == 2) return false;
     if (k == "Physical" || k == "Grain ISO" || k == "Chroma") return !sim;
     if (k == "Camera") return !(r && r->custom);
     if (k == "Mix") return r;
