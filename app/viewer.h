@@ -13,6 +13,7 @@
 #include <array>
 #include <atomic>
 #include <mutex>
+#include <memory>
 #include "export.h"
 #include "graph.h"
 
@@ -110,6 +111,7 @@ class Viewer : public QObject {
     Q_PROPERTY(QSizeF viewport READ viewport WRITE setViewport NOTIFY viewChanged)
     Q_PROPERTY(double dpr MEMBER dpr_ WRITE setDpr NOTIFY viewChanged)
     Q_PROPERTY(double zoom READ zoom NOTIFY viewChanged)
+    Q_PROPERTY(bool proxyPreview READ proxyPreview NOTIFY imageChanged)
     Q_PROPERTY(bool fit READ fit NOTIFY viewChanged)
     Q_PROPERTY(QRectF imageRect READ imageRect NOTIFY viewChanged)
     Q_PROPERTY(QSize imageSize READ imageSize NOTIFY imageChanged)
@@ -138,7 +140,7 @@ public:
     void setSource(const Image& proxy, const Settings& grade, int frame, int span, const Image& full = {});
     void setFrame(const Image& proxy, int frame, int span);  // seek/playback: same media, view kept
     void setGrade(const Settings& grade);  // an edit: re-render the same source (unchanged: nothing)
-    Image frame() const { return full_.width ? full_ : proxy_; }  // the source: full still, else the frame
+    Image frame() const { return full_ ? *full_ : proxy_; }  // the source: full still, else the frame
     int exposure() const { return frame_; }  // film exposure index of frame()
     QImage sourceImage() const;
 
@@ -152,6 +154,7 @@ public:
     void setViewport(QSizeF v);
     void setDpr(double d);
     double zoom() const { return zoom_; }
+    bool proxyPreview() const { return !graded_.isNull() && graded_.size() != size_; }
     bool fit() const { return fit_; }
     QRectF imageRect() const;
     QSize imageSize() const { return size_; }
@@ -183,11 +186,13 @@ signals:
 
 private:
     void render();
-    void place(QPointF centre);
+    void place(QPointF centre, bool newFrame = false);
     void measure();
     QThreadPool pool_;
     Graph graph_{renderBackend()};
-    Image proxy_, full_;
+    Image proxy_;
+    std::shared_ptr<const Image> full_;  // keep a running detail job alive across media changes
+    bool useFull_ = false;
     Settings grade_;
     int frame_ = 0, span_ = 0;
     QImage graded_, original_;

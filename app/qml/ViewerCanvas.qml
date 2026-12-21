@@ -11,19 +11,30 @@ Rectangle {
     id: root
     color: Theme.canvas
     readonly property real toolbarWidth: chip.implicitWidth + 24  // the narrowest width the zoom chip fits
+    // Other workspaces overlay this canvas. Their shortcuts and gestures must
+    // never change the normal photo underneath them.
+    readonly property bool interactive: !inspector.visible && (typeof desk === "undefined" ||
+        (desk.hasMedia && (desk.workspace === 1 || desk.workspace === 2 ||
+                           (desk.workspace === 3 && !transport.loaded))))
+    function stepZoom(factor) { viewer.zoomBy(factor, area.width / 2, area.height / 2) }
     signal openRequested()
     signal demoRequested()
 
     component CanvasButton: Button {
         id: tb
         focusPolicy: Qt.NoFocus  // Space and the arrows stay with the transport
+        property string tip
+        ToolTip.text: tip
+        ToolTip.visible: hovered && tip !== ""
+        ToolTip.delay: 450
         implicitHeight: 26
+        font.pixelSize: 13
         leftPadding: 8
         rightPadding: 8
         contentItem: Label {
             text: tb.text
             color: tb.checked ? Theme.accentInk : tb.hovered ? Theme.text : Theme.muted
-            font.pixelSize: 13
+            font: tb.font
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
@@ -51,7 +62,7 @@ Rectangle {
                 width: viewer.imageRect.width; height: viewer.imageRect.height
                 source: viewer.generation > 0 ? "image://viewer/original/" + viewer.generation : ""
                 cache: false
-                smooth: viewer.zoom < 1
+                smooth: viewer.zoom * viewer.dpr < 1
             }
             Item {
                 x: area.splitX
@@ -65,18 +76,37 @@ Rectangle {
                     width: viewer.imageRect.width; height: viewer.imageRect.height
                     source: viewer.generation > 0 ? "image://viewer/graded/" + viewer.generation : ""
                     cache: false
-                    smooth: viewer.zoom < 1
+                    smooth: viewer.zoom * viewer.dpr < 1
                 }
             }
             MouseArea {
                 anchors.fill: parent
-                acceptedButtons: Qt.LeftButton
-                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                objectName: "photoGestures"
+                enabled: root.interactive
+                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                cursorShape: viewer.imageRect.width <= width && viewer.imageRect.height <= height
+                             ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                 property point last
                 onPressed: (m) => last = Qt.point(m.x, m.y)
                 onPositionChanged: (m) => { viewer.pan(m.x - last.x, m.y - last.y); last = Qt.point(m.x, m.y) }
-                onDoubleClicked: (m) => viewer.fit ? viewer.zoomBy(1 / (viewer.zoom * viewer.dpr), m.x, m.y) : viewer.fitView()
-                onWheel: (w) => viewer.zoomBy(Math.pow(2, w.angleDelta.y / 360), w.x, w.y)
+                onDoubleClicked: (m) => {
+                    if (!viewer.fit) viewer.fitView()
+                    else viewer.zoomBy(viewer.zoom * viewer.dpr < 1 ? 1 / (viewer.zoom * viewer.dpr) : 2, m.x, m.y)
+                }
+                onWheel: (w) => {
+                    const dy = w.angleDelta.y || w.pixelDelta.y * 2
+                    if (dy) viewer.zoomBy(Math.pow(2, dy / 360), w.x, w.y)
+                }
+            }
+            PinchHandler {
+                enabled: root.interactive
+                target: null
+                onScaleChanged: delta => {
+                    if (active) viewer.zoomBy(delta, centroid.position.x, centroid.position.y)
+                }
+                onTranslationChanged: delta => {
+                    if (active) viewer.pan(delta.x, delta.y)
+                }
             }
             Rectangle {  // split divider
                 objectName: "divider"
@@ -97,7 +127,19 @@ Rectangle {
                 color: Theme.canvasText
                 font.pixelSize: 13
             }
-            // Zoom chip (Fit, 100 %, the zoom) and the grain inspector, bottom left.
+            Label {
+                objectName: "previewQuality"
+                anchors.left: chip.left
+                anchors.bottom: chip.top
+                anchors.bottomMargin: 6
+                visible: !viewer.fit && !viewer.error && (viewer.busy || viewer.proxyPreview)
+                text: viewer.busy ? "Rendering…" : "Preview resolution"
+                color: Theme.text
+                font.pixelSize: 12
+                padding: 6
+                background: PixelBox { color: Theme.window }
+            }
+            // Zoom and grain inspection, bottom left.
             PixelBox {
                 id: chip
                 anchors.left: parent.left
@@ -115,14 +157,40 @@ Rectangle {
                     id: chipRow
                     anchors.centerIn: parent
                     spacing: 2
-                    CanvasButton { objectName: "fit"; text: "Fit"; checkable: true; checked: viewer.fit; onClicked: viewer.fitView() }
-                    CanvasButton { objectName: "actual"; text: "100%"; onClicked: viewer.actualSize() }
+                    CanvasButton {
+                        objectName: "fit"; text: "Fit"; checked: viewer.fit
+                        tip: "Fit photo to window  ·  Ctrl+0"
+                        onClicked: viewer.fitView()
+                    }
+                    CanvasButton {
+                        objectName: "actual"; text: "100%"
+                        checked: !viewer.fit && Math.abs(viewer.zoom * viewer.dpr - 1) < 0.0001
+                        tip: "Actual pixel size  ·  Ctrl+1"
+                        onClicked: viewer.actualSize()
+                    }
+                    Rectangle { implicitWidth: Theme.px; implicitHeight: 16; color: Theme.line }
+                    CanvasButton {
+                        objectName: "zoomOut"; text: "−"; font.pixelSize: 18
+                        Accessible.name: "Zoom out"
+                        tip: "Zoom out  ·  Ctrl+−"
+                        Layout.preferredWidth: 30
+                        autoRepeat: true
+                        onClicked: root.stepZoom(1 / Math.SQRT2)
+                    }
                     Label {
                         objectName: "zoomLabel"
                         text: Math.round(viewer.zoom * viewer.dpr * 100) + "%"
-                        color: Theme.faint; font.pixelSize: 13
-                        Layout.preferredWidth: 44
+                        color: Theme.text; font.pixelSize: 13
+                        Layout.preferredWidth: 50
                         horizontalAlignment: Text.AlignHCenter
+                    }
+                    CanvasButton {
+                        objectName: "zoomIn"; text: "+"; font.pixelSize: 18
+                        Accessible.name: "Zoom in"
+                        tip: "Zoom in  ·  Ctrl++"
+                        Layout.preferredWidth: 30
+                        autoRepeat: true
+                        onClicked: root.stepZoom(Math.SQRT2)
                     }
                     Rectangle { implicitWidth: Theme.px; implicitHeight: 16; color: Theme.line }
                     CanvasButton { objectName: "inspect"; text: "Inspect grain"; onClicked: { viewer.inspectGrain(); inspector.open() } }
@@ -160,8 +228,10 @@ Rectangle {
         }
     }
 
-    Shortcut { sequence: "Ctrl+0"; onActivated: viewer.fitView() }
-    Shortcut { sequence: "Ctrl+1"; onActivated: viewer.actualSize() }
+    Shortcut { enabled: root.interactive; sequence: "Ctrl+0"; onActivated: viewer.fitView() }
+    Shortcut { enabled: root.interactive; sequence: "Ctrl+1"; onActivated: viewer.actualSize() }
+    Shortcut { enabled: root.interactive; sequences: ["Ctrl++", "Ctrl+="]; onActivated: root.stepZoom(Math.SQRT2) }
+    Shortcut { enabled: root.interactive; sequence: "Ctrl+-"; onActivated: root.stepZoom(1 / Math.SQRT2) }
 
     InspectorDialog { id: inspector; objectName: "inspector" }
 }

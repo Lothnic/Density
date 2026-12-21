@@ -268,14 +268,14 @@ Viewer::~Viewer() {
 }
 
 void Viewer::setSource(const Image& proxy, const Settings& grade, int frame, int span, const Image& full) {
-    full_ = full;
+    full_ = full.width ? std::make_shared<const Image>(full) : nullptr;
+    grade_ = grade;
     compare_ = Graded;  // main.Desk.load unchecks Original
     fit_ = true;
     hasScope_ = false;  // scopes.clear until the new preview arrives
     emit compareChanged();
     emit scopeChanged();
     setFrame(proxy, frame, span);
-    setGrade(grade);
 }
 
 QImage Viewer::sourceImage() const { return toQImage(frame()); }
@@ -287,9 +287,10 @@ void Viewer::setFrame(const Image& proxy, int frame, int span) {
     emit sourceChanged();
     const double longSide = std::max(proxy.width, proxy.height);
     const double k = span > 0 && longSide > 0 ? span / longSide : 1;
-    size_ = QSize(int(std::lround(proxy.width * k)), int(std::lround(proxy.height * k)));
-    place(fit_ ? QPointF(size_.width() / 2., size_.height() / 2.) : centre_);
-    render();
+    // Rounded proxy dimensions can be several source pixels off on large photos.
+    size_ = full_ ? QSize(full_->width, full_->height)
+                  : QSize(int(std::lround(proxy.width * k)), int(std::lround(proxy.height * k)));
+    place(fit_ ? QPointF(size_.width() / 2., size_.height() / 2.) : centre_, true);
 }
 
 void Viewer::setGrade(const Settings& grade) {
@@ -307,12 +308,13 @@ void Viewer::render() {
     FrameInfo f;
     f.frame = frame_;
     f.span = span_;
-    pool_.start([this, job, proxy = proxy_, grade = grade_, f] {
+    const auto source = useFull_ ? full_ : std::make_shared<const Image>(proxy_);
+    pool_.start([this, job, source, grade = grade_, f] {
         QImage graded, original;
         QString error;
         try {
-            original = toQImage(InputSpaceStage().apply(proxy, grade, f));
-            graded = toQImage(graph_.run(proxy, grade, f));
+            original = toQImage(InputSpaceStage().apply(*source, grade, f));
+            graded = toQImage(graph_.run(*source, grade, f));
         } catch (const std::exception& e) {
             error = *e.what() ? e.what() : "Could not render preview";
         }
@@ -343,9 +345,19 @@ QImage Viewer::image(bool original) const {
     return original ? original_ : graded_;
 }
 
-void Viewer::place(QPointF centre) {
+void Viewer::place(QPointF centre, bool newFrame) {
     if (fit_) zoom_ = fitZoom(size_, viewport_);
     centre_ = clampCentre(centre, size_, viewport_, zoom_);
+    // Keep fit inexpensive. Once zoom reveals details absent from the proxy, develop
+    // the original and grade together. Panning reuses the same aligned pair. Apply
+    // the inspector's 24 MP memory limit, and keep video on the decoded proxy.
+    const bool detail = !fit_ && full_ && qint64(full_->width) * full_->height <= 24000000 &&
+                        (full_->width > proxy_.width || full_->height > proxy_.height) &&
+                        (full_->width * zoom_ * dpr_ > proxy_.width || full_->height * zoom_ * dpr_ > proxy_.height);
+    if (newFrame || detail != useFull_) {
+        useFull_ = detail;
+        render();
+    }
     emit viewChanged();
 }
 
@@ -356,9 +368,11 @@ void Viewer::setViewport(QSizeF v) {
 }
 
 void Viewer::setDpr(double d) {
-    dpr_ = d > 0 ? d : 1;
+    if (!(d > 0) || !std::isfinite(d) || d == dpr_) return;
+    if (!fit_) zoom_ *= dpr_ / d;  // retain physical zoom when moving between displays
+    dpr_ = d;
     inspector_.setDpr(dpr_);
-    emit viewChanged();
+    place(centre_);
 }
 
 QRectF Viewer::imageRect() const { return placement(centre_, size_, viewport_, zoom_); }
@@ -375,7 +389,11 @@ void Viewer::actualSize() {
 }
 
 void Viewer::zoomBy(double factor, double x, double y) {
-    const double next = std::clamp(zoom_ * factor, std::min(.02, fitZoom(size_, viewport_)), 32.);
+    if (size_.isEmpty() || viewport_.isEmpty() || !(factor > 0) || !std::isfinite(factor) ||
+        !std::isfinite(x) || !std::isfinite(y)) return;
+    const double fit = fitZoom(size_, viewport_);
+    const double next = std::clamp(zoom_ * factor, std::min(.02 / dpr_, fit), std::max(32. / dpr_, fit * 2));
+    if (next == zoom_) return;
     const QPointF c = zoomAround(centre_, viewport_, zoom_, next, {x, y});
     fit_ = false;
     zoom_ = next;
@@ -383,8 +401,10 @@ void Viewer::zoomBy(double factor, double x, double y) {
 }
 
 void Viewer::pan(double dx, double dy) {
+    const auto c = clampCentre(centre_ - QPointF(dx, dy) / zoom_, size_, viewport_, zoom_);
+    if (c == centre_) return;  // a click or a drag on a fitted image should retain Fit
     fit_ = false;
-    place(centre_ - QPointF(dx, dy) / zoom_);
+    place(c);
 }
 
 void Viewer::setCompare(int c) {
@@ -421,12 +441,12 @@ QVariantList Viewer::scope() const { return hasScope_ ? scopeHeights(histogram_,
 
 void Viewer::inspectGrain() {
     if (proxy_.width == 0) return;
-    if (full_.width == 0)  // video: the preview frame at the preview's exposure index and grain scale
+    if (!full_)  // video: the preview frame at the preview's exposure index and grain scale
         return inspector_.start(proxy_, grade_, frame_, span_, QString("Video preview   /   Frame %1").arg(frame_));
     // 1.0 limit with the native core: above 24 MP the preview stands in for the photo.
-    if (qint64(full_.width) * full_.height > 24000000)
+    if (qint64(full_->width) * full_->height > 24000000)
         return inspector_.start(proxy_, grade_, 0, span_, "Large photo preview");
-    inspector_.start(full_, grade_, 0, std::max(full_.width, full_.height), "Full-resolution photo");
+    inspector_.start(*full_, grade_, 0, std::max(full_->width, full_->height), "Full-resolution photo");
 }
 
 QImage ViewerImages::requestImage(const QString& id, QSize* size, const QSize&) {

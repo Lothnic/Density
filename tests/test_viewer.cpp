@@ -177,6 +177,48 @@ static void preview(const Settings& grade) {
     std::puts("  preview, latest-only, original and view ok");
 }
 
+static void zoomDetail(const Settings& grade) {
+    const auto crop = QImage(LUMEN_SOURCE_DIR "/Test_chart.png").copy(200, 100, 321, 241);
+    const Image proxy = fromQImage(crop.scaled(80, 60)), full = fromQImage(crop);
+    Viewer v;
+    v.setViewport({80, 60});
+    v.setSource(proxy, grade, 0, 321, full);
+    waitFor([&] { return !v.busy(); });
+    CHECK(v.fit() && v.proxyPreview() && v.imageSize() == crop.size());
+    v.pan(10, 10);
+    CHECK(v.fit());
+    v.actualSize();
+    waitFor([&] { return !v.busy(); });
+    FrameInfo f;
+    f.span = 321;
+    CHECK(!v.proxyPreview() && v.image(true) == toQImage(InputSpaceStage().apply(full, grade, f)));
+    CHECK(v.image(false) == toQImage(Graph(renderBackend()).run(full, grade, f)));
+    const int generation = v.generation();
+    const QPointF anchor(14, 32);
+    const auto pixel = [&] { return (anchor - v.imageRect().topLeft()) / v.zoom(); };
+    const QPointF before = pixel();
+    v.setCompare(Viewer::Split);
+    v.zoomBy(2, anchor.x(), anchor.y());
+    CHECK((before - pixel()).manhattanLength() < 1e-8);
+    v.pan(-13, -18);
+    CHECK(!v.busy() && v.generation() == generation && v.compare() == Viewer::Split);
+    v.setDpr(2);
+    CHECK(near(v.zoom(), 1));  // 200% on the new screen
+    v.zoomBy(1e20, 40, 30);
+    CHECK(near(v.zoom(), 16));
+    v.zoomBy(0, 40, 30);
+    CHECK(near(v.zoom(), 16));
+    v.fitView();
+    waitFor([&] { return !v.busy(); });
+    CHECK(v.fit() && v.proxyPreview() && v.image(false).size() == QSize(80, 60));
+    // A source change must discard a pending full-size pair.
+    v.actualSize();
+    v.setSource(proxy, grade, 1, 320);
+    waitFor([&] { return !v.busy(); });
+    CHECK(v.fit() && v.imageSize() == QSize(320, 240) && v.image(true).size() == QSize(80, 60));
+    std::puts("  photo detail, proxy, DPI and zoom limits ok");
+}
+
 static void qml(const Settings& grade) {
     QQmlApplicationEngine engine;
     auto* viewer = new Viewer(&engine);
@@ -217,8 +259,16 @@ ApplicationWindow { width: 1000; height: 700; visible: true
     click("actual");
     CHECK(!viewer->fit() && near(viewer->zoom(), 1 / viewer->property("dpr").toDouble()));
     CHECK(find("zoomLabel")->property("text").toString() == "100%");
+    waitFor([&] { return !viewer->busy(); });
+    CHECK(viewer->image(false).size() == chart.size());
+    click("zoomIn");
+    click("zoomIn");
+    CHECK(find("zoomLabel")->property("text").toString() == "200%");
+    click("zoomOut");
+    CHECK(find("zoomLabel")->property("text").toString() == "141%");
     click("fit");
-    CHECK(viewer->fit());
+    waitFor([&] { return !viewer->busy(); });
+    CHECK(viewer->fit() && viewer->proxyPreview());
 
     // Split: left of the divider shows the original, right of it the graded image.
     QCoreApplication::processEvents();
@@ -281,6 +331,7 @@ int main(int argc, char** argv) {
     inspectorVs10(ref);
     const Settings grade = demoGrade();
     preview(grade);
+    zoomDetail(grade);
     inspectorEqualsExport(grade);
     qml(grade);
     std::puts("PASS viewer");
