@@ -1,12 +1,27 @@
-# Lumen Desk 2.0.0
+# Lumen Desk 2.1.0
 
-Lumen Desk 2.0 is a desktop photo and single-clip video editor for film emulation. It is a C++20 rewrite of 1.0 with a Qt 6 QML interface. Every 1.0 render stage is ported and checked against the 1.0 Python output (see docs/2.0.md, Status). It also adds a crystal-level grain engine (docs/crystal.md) and a Microscope workspace that shows it. The crystal engine is Experimental: until it is calibrated against real film scans, its only external target is datasheet RMS granularity.
+Lumen Desk is a desktop photo and single-clip video editor with a C++20 rendering engine and a Qt 6 interface. This integration build combines the redesigned controls, Vulkan rendering, camera simulation and two zoomable workspaces. The [2.0 reference results](docs/2.0.md) describe compatibility with the Python renderer. The [crystal model](docs/crystal.md) remains experimental. Its granularity target is an estimate pending independent film measurements.
 
 ## Run
 
-Download LumenDesk-2.0.0-x86_64.AppImage, make it executable and run it. `LumenDesk-2.0.0-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
+Download LumenDesk-2.1.0-x86_64.AppImage, make it executable and run it. `LumenDesk-2.1.0-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
 
 Workspaces: Library (Ctrl+L), Develop, Film Lab, Motion, Microscope and Deliver (Ctrl+E). Projects are 1.0's v5 `.lumen` files, and recipes and user stocks use the 1.0 formats.
+
+## Inspect a photo
+
+- In Develop or Film Lab, scroll over the point to enlarge, pinch, or use the − and + buttons. Drag to pan. Double-click toggles between fit and actual size (or a closer view for a small image). Ctrl+0 fits, Ctrl+1 selects 100%, and Ctrl+− / Ctrl++ zoom about the centre. The split view stays aligned. Stills up to 24 MP switch to the source when zoom exceeds preview detail. Larger files and video keep a labelled proxy.
+- In Microscope, the frame locator and the sample have independent display zoom from 1× to 32×. Scroll or pinch, use the zoom buttons, drag to move and select Fit to reset. Click a point on the frame to change the sample. In the 3D Orbit view, drag to rotate and Ctrl-drag to pan. Display zoom preserves the sampled region and the scale bar tracks the view. Change the sample scale to compute finer details.
+
+## Explore Gold 200
+
+Select Harvest 200 and Physical film · Gold 200. Open Stock → More → Negative and scan and choose **Grain · crystal statistics**. Set Grain above zero under Texture. The CPU computes layer noise from the crystal population at each exposure, before the spectral scan. Development and film gauge determine the scale, so the manual grain scale control is disabled. The same option applies to previews and exports. Existing grades retain their original grain mode.
+
+    build/rel/cli/lumen-cli render Test_chart.png result.png Stock=GOLD_200 Renderer=1 "Discrete sites=2" Grain=70 Seed=47
+
+Use 2.1 or later to reopen grades with this new mode. The two older menu values remain 0 and 1. The [Gold 200 measurement guide](docs/gold-lab.md) covers controlled capture, independent roll evaluation, grain and edge measurements. The included test fixtures establish software behaviour only.
+
+The [native Android camera](https://github.com/Lothnic/LumenCamera) supports photo and video capture. The separate Expo camera in `mobile/` is a preview-snapshot prototype.
 
 ## Build from source
 
@@ -18,13 +33,13 @@ Needs CMake, Ninja, a C++20 compiler (built with GCC 15), Qt 6.12 with Quick, Qu
     build/rel/app/lumendesk
     sh scripts/package_linux.sh     # AppImage + smoke test
 
-Tests_2.0.0.txt records the release run.
+Tests_2.0.0.txt records the earlier 2.0 release run.
 
 ## GPU
 
-Vulkan compute runs the render graph: input space, tone, optics (bloom, lens, mist, straylight, vignette, acutance), age, gold (Renderer 1), the film stage (halation, physical grain, stock table), damage, prints, classic grain, dust, scratches and weave, plus the crystal engine. A frame is uploaded once, stays on the device through consecutive GPU stages and is downloaded once. Frames, the tube (Renderer 2) and a few grades that do not fit the device buffers run in C++ on the CPU (docs/gpu.md, docs/performance.md). The CPU path is the reference and the fallback: with no Vulkan device, or when a frame fails on the device, the graph runs on the CPU. A discrete GPU is chosen first, then an integrated one, and the CPU when no hardware device is found. Export takes `LUMEN_BACKEND=auto|cpu|vulkan`.
+Vulkan compute accelerates input conversion, tone, optics, ageing, the Gold renderer, film, damage, prints, texture, the crystal engine and Tube. Tube retains target charge across video frames and can resume on the CPU if a device operation fails. Frame borders, discrete sites and the new Gold crystal statistics run on the CPU. The CPU is also the fallback for unavailable hardware or unsupported buffers. Set `LUMEN_BACKEND=auto|cpu|vulkan` for export. See [GPU design](docs/gpu.md) and [benchmarks](docs/performance.md).
 
-Measured on an RTX 4060 Laptop GPU with a Ryzen 7 7840HS (docs/performance.md, `bench` target), p50:
+Earlier RTX 4060 Laptop GPU measurements used a Ryzen 7 7840HS. These medians predate the new Tube path and crystal statistics mode.
 
 | Measurement | Target | 2.0.0 | GPU port |
 |---|---|---|---|

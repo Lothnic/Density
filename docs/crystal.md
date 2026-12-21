@@ -7,6 +7,12 @@ Code: `core/film/crystal.{h,cpp}` (region render, measurements, full-frame stati
 `tests/test_crystal.cpp`, `tests/test_crystal_vk.cpp`, `tests/test_crystal_consistency.cpp`,
 `tests/test_crystal_c.cpp`.
 
+## Gold 200 previews and exports in 2.1
+
+The third grain option in the physical Gold renderer (stored as `Discrete sites=2`) takes its fluctuations from the same `emitClouds` implementation as the statistical microscope. It preserves Gold's mean density curve. The input to each noise lookup is the projected layer exposure after push speed and backing reflection. The record integrates development gain and cloud size once. Grain at 100% uses the predicted noise amplitude, while 0% preserves the original grain-free render. A 64-row strip includes neighbouring emitters and uses absolute film coordinates, so the random field continues across strip boundaries. Each layer needs one frame-sized float plane plus strip scratch space. Production renders run on the CPU for this option.
+
+The micrograph and the exported photo can differ in mean density and sampling pitch. Neither the production grain option nor the statistical microscope simulates every individual crystal. Use the regional crystal views for that. See [the capture protocol](gold-lab.md) for the missing reference measurements.
+
 ## Model
 
 1. **Exposure.** The gold model (`core/film/gold.*`, port of 1.0 `gold_physics.py`) turns linear RGB
