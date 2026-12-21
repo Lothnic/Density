@@ -134,7 +134,7 @@ int runBatch(const std::vector<string>& argv) {
         return usage(e.what());
     }
     const int renderer = grade.integer("Renderer");
-    if (renderer) device = renderer == 2 ? "Tube CPU" : "Physical CPU";
+    if (renderer == 1) device = "Physical CPU";
     std::fprintf(stderr, "Renderer  %s\n", device.c_str());
     if (a.physical.value_or(0) && !grade.integer("Grain"))
         std::fprintf(stderr, "Grain is zero. Use --grain 32 to see the physical grain effect.\n");
