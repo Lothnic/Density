@@ -419,6 +419,9 @@ Rectangle {
                         required property string modelData
                         objectName: "view" + modelData
                         text: modelData
+                        // Share the column: a button's default 100 px each pushed the panel past the window edge.
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
                         checkable: true
                         ButtonGroup.group: viewGroup
                         checked: root.view === modelData

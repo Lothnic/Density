@@ -8,7 +8,9 @@
 #include <QQuickImageProvider>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QPointingDevice>
 #include <QQuickWindow>
+#include <QWheelEvent>
 #include <functional>
 #include "app.h"
 #include "check.h"
@@ -161,6 +163,33 @@ int main(int argc, char** argv) {
     CHECK(zoom(pane("crystalPane")) == 2 && zoom(detail) == 1 && !b->busy());
     click("detailFit");
     CHECK(zoom(pane("crystalPane")) == 1);
+    {  // The 3D controls stay inside the window: the view buttons once pushed "+" past its edge.
+        for (int i = 0; i < 5; ++i) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        window.grabWindow();  // polishes the layouts
+        std::function<void(QQuickItem*)> inside = [&](QQuickItem* i) {
+            const QString n = i->objectName();
+            if (i->isVisible() && (n.startsWith("detail") || n.startsWith("view") || n == "mode" || n == "layer")) {
+                const QRectF r = i->mapRectToItem(item, i->boundingRect());
+                if (r.right() > item->width()) std::printf("  %s ends at %.0f of %.0f\n", qPrintable(n), r.right(), item->width());
+                CHECK(r.width() > 0 && r.right() <= item->width());
+            }
+            for (QQuickItem* c : i->childItems()) inside(c);
+        };
+        inside(item);
+        // Real input at the pane: wheel, then a touchpad pinch.
+        auto* crystals = pane("crystalPane");
+        const QPointF at = crystals->mapToScene(QPointF(crystals->width() / 2 + 40, crystals->height() / 2));
+        QWheelEvent wheel(at, at, {}, {0, 360}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&window, &wheel);
+        CHECK(std::fabs(zoom(crystals) - 2) < 1e-9);
+        for (auto [type, value] : {std::pair{Qt::BeginNativeGesture, 0.}, {Qt::ZoomNativeGesture, .5}, {Qt::EndNativeGesture, 0.}}) {
+            QNativeGestureEvent pinch(type, QPointingDevice::primaryPointingDevice(), 2, at, at, at, value, {});
+            QCoreApplication::sendEvent(&window, &pinch);
+        }
+        std::printf("  pinch zoom %.2f\n", zoom(crystals));
+        CHECK(zoom(crystals) > 2.5);
+        click("detailFit");
+    }
     const int all = b->instanceCount();
     Probe probe;
     probe.setBackend(b);
