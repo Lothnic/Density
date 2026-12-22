@@ -81,21 +81,15 @@ rm -f "$scratch/smoke.png"
 case "$("$out" cli --data-dir)" in "$src"*) echo "the image reads data from the source tree" >&2; exit 1 ;; esac
 [ ! -e "$app/usr/lib/libvulkan.so.1" ] || { echo "libvulkan.so.1 bundled" >&2; exit 1; }
 (cd "$scratch" && "$out" --appimage-extract >/dev/null)
-set +e
-timeout -k 2 8 "$scratch/squashfs-root/AppRun" >"$scratch/shell.log" 2>&1
-rc=$?
-set -e
-if [ "$rc" != 124 ] || grep -Eiq "not installed|error|failed" "$scratch/shell.log"; then
-    cat "$scratch/shell.log" >&2; echo "QML shell did not stay up (exit $rc)" >&2; exit 1
-fi
-# On a Wayland session, also open a real window with OpenGL there (offscreen above never touches it).
+check_startup() {
+    log="$1"
+    shift
+    timeout -k 3 45 "$@" "$scratch/squashfs-root/AppRun" --check-startup >"$log" 2>&1 &&
+        grep -q 'Startup responsive' "$log" && ! grep -Eiq "not installed|error|failed" "$log" ||
+        { cat "$log" >&2; echo "Startup responsiveness check failed" >&2; exit 1; }
+}
+check_startup "$scratch/shell.log"
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then
-    set +e
-    env -u QT_QUICK_BACKEND QT_QPA_PLATFORM=wayland timeout -k 2 8 "$scratch/squashfs-root/AppRun" >"$scratch/wayland.log" 2>&1
-    rc=$?
-    set -e
-    if [ "$rc" != 124 ] || grep -Eiq "not installed|error|failed" "$scratch/wayland.log"; then
-        cat "$scratch/wayland.log" >&2; echo "Wayland window did not stay up (exit $rc)" >&2; exit 1
-    fi
+    check_startup "$scratch/wayland.log" env -u QT_QUICK_BACKEND QT_QPA_PLATFORM=wayland
 fi
 echo "wrote $out"

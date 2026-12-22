@@ -303,6 +303,7 @@ Transport::Shown Transport::render(const Graph& g, Image img, double t, const Me
 
 void Transport::seekWorker() {  // preview.Seek on preview.Latest
     std::unique_ptr<VideoDecoder> dec;
+    std::optional<Graph> seekGraph;
     for (;;) {
         std::unique_lock g(lock_);
         wake_.wait(g, [this] { return quit_ || pending_; });
@@ -317,7 +318,8 @@ void Transport::seekWorker() {  // preview.Seek on preview.Latest
         std::string error;
         try {
             if (!dec || dec->info().path != path) dec = std::make_unique<VideoDecoder>(path, seekWidth);
-            q = render(graph_, dec->frameAt(t), t, dec->info());
+            if (!seekGraph) seekGraph.emplace(renderBackend());
+            q = render(*seekGraph, dec->frameAt(t), t, dec->info());
         } catch (const std::exception& e) {
             error = e.what();
         }

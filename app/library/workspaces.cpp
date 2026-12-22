@@ -1,5 +1,6 @@
 #include "workspaces.h"
 #include <QPainter>
+#include <memory>
 #include <QUrl>
 #include <cstdlib>
 #include "app.h"
@@ -194,7 +195,10 @@ RecipeModel::RecipeModel(QObject* parent) : QAbstractListModel(parent), stocks_(
 }
 
 RecipeModel::~RecipeModel() {
-    if (worker_) worker_->wait();
+    if (worker_) {
+        worker_->requestInterruption();
+        worker_->wait();
+    }
 }
 
 QHash<int, QByteArray> RecipeModel::roleNames() const {
@@ -287,34 +291,37 @@ void RecipeModel::render() {
     for (const Row& r : rows_) recipes.push_back(r.recipe);
     QImage src = image_.isNull() ? QImage(QString::fromStdString(shareDir() + "/Test_chart.png")) : image_;
     src = src.scaled(240, 180, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    worker_ = QThread::create([this, recipes, src, grade = grade_, preserve = preserve_, stocks = stocks_] {
-        const Graph graph(renderBackend());
+    auto results = std::make_shared<std::vector<std::pair<QImage, std::string>>>();
+    worker_ = QThread::create([recipes, src, grade = grade_, preserve = preserve_, stocks = stocks_, results] {
+        const Graph graph;  // Tiny thumbnails must never queue behind the interactive GPU preview.
         const Image in = fromQImage(src);
-        std::vector<std::pair<QImage, std::string>> out;
         for (const Recipe& r : recipes) {
+            if (QThread::currentThread()->isInterruptionRequested()) return;
             try {
-                out.push_back({toQImage(graph.run(in, withStock(applyRecipe(grade, r, stocks, preserve), stocks), {})), ""});
+                results->emplace_back(toQImage(graph.run(in, withStock(applyRecipe(grade, r, stocks, preserve), stocks), {})), "");
             } catch (const std::exception& e) {
-                out.push_back({src, e.what()});
+                results->emplace_back(src, e.what());
             }
         }
-        QMetaObject::invokeMethod(this, [this, out, n = recipes.size()] {
-            worker_->wait();
-            delete worker_;
-            worker_ = nullptr;
-            if (n == rows_.size())  // a reload during the render re-renders below
-                for (size_t i = 0; i < n; ++i) {
-                    rows_[i].thumb = out[i].first;
-                    rows_[i].error = out[i].second;
-                }
-            emit dataChanged(index(0), index(rowCount() - 1));
-            emit renderingChanged();
-            if (again_) {
-                again_ = false;
-                render();
-            }
-        }, Qt::QueuedConnection);
     });
+    // Receive completed thumbnails without joining a live thread in the GUI event loop.
+    worker_->setParent(this);
+    connect(worker_, &QThread::finished, this, [this, results] {
+        worker_->deleteLater();
+        worker_ = nullptr;
+        if (again_) {
+            again_ = false;
+            return render();
+        }
+        if (results->size() == rows_.size() && !rows_.empty()) {
+            for (size_t i = 0; i < rows_.size(); ++i) {
+                rows_[i].thumb = (*results)[i].first;
+                rows_[i].error = (*results)[i].second;
+            }
+            emit dataChanged(index(0), index(rowCount() - 1));
+        }
+        emit renderingChanged();
+    }, Qt::QueuedConnection);
     worker_->start();
     emit renderingChanged();
 }

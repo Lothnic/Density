@@ -17,7 +17,7 @@ public:
     QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override;
 
 private:
-    Graph graph{renderBackend()};
+    Graph graph;  // The chart provider never needs a device.
     const GradeModel* grade;
 };
 

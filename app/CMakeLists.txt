@@ -40,6 +40,9 @@ set_target_properties(lumendesk PROPERTIES QT_QML_ROOT_PATH ${CMAKE_CURRENT_SOUR
 
 # Main.qml holds the Library and Recipes models: tests keep them off the user's folders.
 set(shell_env "LUMEN_MUTE=1;LUMEN_LIBRARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/library;LUMEN_RECIPE_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/recipes")
+add_test(NAME startup_responsive COMMAND lumendesk --check-startup)
+set_tests_properties(startup_responsive PROPERTIES TIMEOUT 45 PASS_REGULAR_EXPRESSION "Startup responsive"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;LUMEN_BACKEND=vulkan;${shell_env}")
 add_executable(test_app ${PROJECT_SOURCE_DIR}/tests/test_app.cpp)
 target_link_libraries(test_app PRIVATE lumenapp lumenappplugin)
 target_include_directories(test_app PRIVATE ${PROJECT_SOURCE_DIR}/tests)
@@ -72,6 +75,9 @@ add_executable(test_motion ${PROJECT_SOURCE_DIR}/tests/test_motion.cpp)
 target_link_libraries(test_motion PRIVATE lumenapp lumenappplugin Qt6::Test)
 target_include_directories(test_motion PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 add_test(NAME motion COMMAND test_motion WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+# The live playback assertions measure drift against real time. Keep the heavy
+# crystal benchmarks from saturating the machine during that measurement.
+set_tests_properties(motion PROPERTIES RUN_SERIAL TRUE)
 set_tests_properties(motion PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;${shell_env}")
 
 # Library, Recipes and Deliver workspaces (app/library), one offscreen smoke test each.

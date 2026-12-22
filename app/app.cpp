@@ -129,7 +129,7 @@ Desk* setupEngine(QQmlEngine& engine) {
         const Image full = fromQImage(chart);
         const QImage proxy = chart.scaled(QSize(1100, 1100).boundedTo(chart.size()), Qt::KeepAspectRatio,
                                           Qt::SmoothTransformation);
-        viewer->setSource(fromQImage(proxy), grade->graded(), 0, std::max(chart.width(), chart.height()), full);
+        viewer->setSource(fromQImage(proxy), grade->graded(), 0, std::max(chart.width(), chart.height()), full, true);
     } catch (const std::exception& e) {
         qWarning("viewer: %s", e.what());
     }

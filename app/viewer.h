@@ -94,7 +94,6 @@ signals:
 private:
     void redraw();
     QThreadPool pool_;
-    Graph graph_{renderBackend()};
     QImage pair_[2], shown_[2];
     QPointF centre_;
     QRect box_;
@@ -137,7 +136,8 @@ public:
     // exposure index, full-resolution long side, and the full-size still (empty for video).
     // ponytail: renders through Graph on one worker with latest-only coalescing (preview.Latest);
     // switch to Renderer::submit (api/scheduler.h) when the scheduler lane lands.
-    void setSource(const Image& proxy, const Settings& grade, int frame, int span, const Image& full = {});
+    void setSource(const Image& proxy, const Settings& grade, int frame, int span, const Image& full = {}, bool welcome = false);
+    QString rendererName() const { return rendererName_; }
     void setFrame(const Image& proxy, int frame, int span);  // seek/playback: same media, view kept
     void setGrade(const Settings& grade);  // an edit: re-render the same source (unchanged: nothing)
     Image frame() const { return full_ ? *full_ : proxy_; }  // the source: full still, else the frame
@@ -181,6 +181,7 @@ signals:
     void viewChanged();
     void sourceChanged();  // setFrame: new media or a new frame
     void imageChanged();
+    void rendererChanged();
     void compareChanged();
     void scopeChanged();
 
@@ -189,10 +190,10 @@ private:
     void place(QPointF centre, bool newFrame = false);
     void measure();
     QThreadPool pool_;
-    Graph graph_{renderBackend()};
     Image proxy_;
     std::shared_ptr<const Image> full_;  // keep a running detail job alive across media changes
-    bool useFull_ = false;
+    bool useFull_ = false, welcome_ = false;
+    QString rendererName_ = QStringLiteral("CPU / C++20");
     Settings grade_;
     int frame_ = 0, span_ = 0;
     QImage graded_, original_;

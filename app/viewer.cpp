@@ -164,10 +164,11 @@ void GrainInspector::start(const Image& source, const Settings& grade, int frame
             FrameInfo f;
             f.frame = frame;
             f.span = span;
+            const Graph graph(renderBackend());
             const double amounts[2] = {0, grade.number("Grain")};
             for (int i = 0; i < 2; ++i) {
                 if (job != job_) return;  // PairRender.cancel
-                out[i] = toQImage(graph_.run(source, grade.with("Physical", 1).with("Grain", amounts[i]), f));
+                out[i] = toQImage(graph.run(source, grade.with("Physical", 1).with("Grain", amounts[i]), f));
             }
         } catch (const std::exception& e) {
             error = e.what();
@@ -267,7 +268,8 @@ Viewer::~Viewer() {
     pool_.waitForDone();
 }
 
-void Viewer::setSource(const Image& proxy, const Settings& grade, int frame, int span, const Image& full) {
+void Viewer::setSource(const Image& proxy, const Settings& grade, int frame, int span, const Image& full, bool welcome) {
+    welcome_ = welcome;
     full_ = full.width ? std::make_shared<const Image>(full) : nullptr;
     grade_ = grade;
     compare_ = Graded;  // main.Desk.load unchecks Original
@@ -309,17 +311,29 @@ void Viewer::render() {
     f.frame = frame_;
     f.span = span_;
     const auto source = useFull_ ? full_ : std::make_shared<const Image>(proxy_);
-    pool_.start([this, job, source, grade = grade_, f] {
+    pool_.start([this, job, source, grade = grade_, f, welcome = welcome_] {
         QImage graded, original;
         QString error;
+        QString label = QString::fromLatin1(cpuLabel);
         try {
             original = toQImage(InputSpaceStage().apply(*source, grade, f));
-            graded = toQImage(graph_.run(*source, grade, f));
+            // GPU discovery takes the render lock and can block behind shader compilation.
+            // Keep it on the worker. A cold start only needs the built-in chart.
+            const Backend backend = welcome ? Backend::Cpu : renderBackend();
+            if (backend == Backend::Vulkan) {
+                try { label = QString::fromStdString(backendLabel(backendFromEnv())); }
+                catch (const std::exception&) { /* Graph can retry the render on the CPU. */ }
+            }
+            graded = toQImage(Graph(backend).run(*source, grade, f));
         } catch (const std::exception& e) {
             error = *e.what() ? e.what() : "Could not render preview";
         }
-        QMetaObject::invokeMethod(this, [this, job, graded, original, error] {
+        QMetaObject::invokeMethod(this, [this, job, graded, original, error, label] {
             if (job != request_) return;
+            if (rendererName_ != label) {
+                rendererName_ = label;
+                emit rendererChanged();
+            }
             {
                 std::lock_guard g(lock_);
                 graded_ = graded;

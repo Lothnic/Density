@@ -8,6 +8,7 @@ static fs::path localPath(const QUrl& url) {
 }
 
 Desk::Desk(GradeModel& grade, Viewer& viewer, QObject* parent) : QObject(parent), g_(grade), v_(viewer) {
+    connect(&v_, &Viewer::rendererChanged, this, &Desk::changed);
     connect(&v_, &Viewer::compareChanged, this, &Desk::changed);
     connect(&g_, &GradeModel::changed, this, &Desk::changed);  // canUndo, colour space, renderer
     connect(&autosaveTimer_, &QTimer::timeout, this, &Desk::autosave);
@@ -42,11 +43,14 @@ QString Desk::playbackRate() const {
 }
 
 QString Desk::renderer() const {
-    try {
-        return QString::fromStdString(deviceLabel(backendFromEnv(), g_.settings()));
-    } catch (const std::exception& e) {
-        return QString::fromUtf8(e.what());
+    // This getter runs during QML binding evaluation. Never probe the GPU here.
+    const Settings& grade = g_.settings();
+    if (grade.integer("Renderer") == 2) return "Tube · " + v_.rendererName();
+    if (grade.integer("Renderer") == 1) {
+        if (grade.integer("Discrete sites") && grade.integer("Grain")) return "Physical · CPU";
+        return "Physical · " + v_.rendererName();
     }
+    return v_.rendererName();
 }
 
 void Desk::open(const QUrl& url) { load(localPath(url)); }

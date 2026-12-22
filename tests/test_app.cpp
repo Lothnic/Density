@@ -116,6 +116,10 @@ int main(int argc, char** argv) {
     tabs->setProperty("currentIndex", 4);
     QCoreApplication::processEvents();
     auto* sample = window->findChild<QQuickItem*>("microscopeImage");
-    CHECK(sample && sample->width() > 300 && !window->findChild<QQuickItem*>("workspaceStack")->isVisible());
+    // The image takes its aspect ratio from the first completed sample. A tab
+    // change must return to the event loop while the worker is still rendering.
+    CHECK(sample);
+    waitFor([&] { return sample->property("status").toInt() == 1 && sample->width() > 300; }, 45000);
+    CHECK(sample->property("status").toInt() == 1 && sample->width() > 300 && !window->findChild<QQuickItem*>("workspaceStack")->isVisible());
     std::puts("PASS app");
 }

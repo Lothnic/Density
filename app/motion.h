@@ -138,7 +138,7 @@ private:
     QImage image_;
     Image source_;
     Settings shownGrade_;  // what the frame on screen was rendered with (UI thread)
-    Graph graph_{renderBackend()};
+    // Seek and playback workers construct their graphs on demand.
 
     // Seek: preview.Latest, one decode in flight and only the newest target pending.
     std::mutex lock_;

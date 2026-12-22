@@ -256,6 +256,7 @@ void MicroscopeBackend::render() {
     stale = !active_;
     if (stale) return;
     MicroscopeRequest q;
+    if (qEnvironmentVariable("LUMEN_BACKEND").toLower() == "cpu") q.device = CrystalDevice::Cpu;
     q.linear = linear;  // ponytail: copies the frame per request; share it when frames get large
     q.fullWidth = linear.width;
     q.fullHeight = linear.height;
