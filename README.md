@@ -1,10 +1,10 @@
-# Lumen Desk 2.1.3
+# Lumen Desk 2.1.4
 
 Lumen Desk is a desktop photo and single-clip video editor with a C++20 rendering engine and a Qt 6 interface. This integration build combines the redesigned controls, Vulkan rendering, camera simulation and two zoomable workspaces. The [2.0 reference results](docs/2.0.md) describe compatibility with the Python renderer. The [crystal model](docs/crystal.md) remains experimental. Its granularity target is an estimate pending independent film measurements.
 
 ## Run
 
-Download LumenDesk-2.1.3-x86_64.AppImage, make it executable and run it. `LumenDesk-2.1.3-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
+Download LumenDesk-2.1.4-x86_64.AppImage, make it executable and run it. `LumenDesk-2.1.4-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
 
 Workspaces: Library (Ctrl+L), Develop, Film Lab, Motion, Microscope and Deliver (Ctrl+E). Projects are 1.0's v5 `.lumen` files, and recipes and user stocks use the 1.0 formats.
 
@@ -16,7 +16,7 @@ The welcome chart and Looks thumbnails run on CPU workers. When a photo or video
 
 If the window stops responding, launch with `--safe-mode` to use software drawing and CPU processing for that session. The 3D crystal views require hardware-accelerated Qt Quick and may be blank in this mode. Use the 2D microscope views instead. Run without this flag to restore automatic selection.
 
-    APPIMAGE_EXTRACT_AND_RUN=1 ./LumenDesk-2.1.3-x86_64.AppImage --safe-mode
+    APPIMAGE_EXTRACT_AND_RUN=1 ./LumenDesk-2.1.4-x86_64.AppImage --safe-mode
 
 For diagnostics, `--check-startup` loads the welcome screen without opening a project, checks that the preview and Looks finish, measures event-loop pauses and exits. On Linux, `--check-open` also clicks Open and loads the bundled test chart through the file picker. Both checks support `--safe-mode`.
 
@@ -178,4 +178,10 @@ Everything in this package is original or derived from public datasheets (see Ph
 
 ## Built-in catalogue (Experimental)
 
-The physical built-in is now listed as Harvest 200. Its stock_id stays GOLD_200, and the old preset name "Kodak Gold 200" still works in batch and scripts. Seven original stocks are parameter sets for the same negative and scanner model (catalogue.py), baked to 33³ cubes: Sitter 160 (portrait negative), Lamplight 500T (tungsten night, strong red halation), Clearwater 100 (daylight slide), Silverpoint 100 (fine-grain B&W), Monolith 250 (high-contrast monochrome cine), Attic 400 (warm expired negative) and Homereel 50 (Super 8 reversal). They are virtual looks, not measurements of any commercial film. Run `python catalogue.py` to bake missing cubes. They work in Instant; Physical remains Harvest 200 only.
+The physical built-in is now listed as Harvest 200. Its stock_id stays GOLD_200, and the old preset name "Kodak Gold 200" still works in batch and scripts. The other 23 stocks are original parameter sets for the same negative and scanner model (catalogue.py), baked to 33³ cubes: Sitter 160 (portrait negative), Lamplight 500T (tungsten night, strong red halation), Clearwater 100 (daylight slide), Silverpoint 100 (fine-grain B&W), Monolith 250 (high-contrast monochrome cine), Attic 400 (warm expired negative) and Homereel 50 (Super 8 reversal). 2.1.4 adds sixteen:
+
+- Colour negative: Sitter 400 and 800 (portrait), Atelier 160 (soft studio portrait), Cornershop 400 (consumer daylight), Skylight 250D (daylight cine), Neon 800T (tungsten without a halation backing, the strongest glow) and Crossbath 250 (cross-processed cine).
+- Colour reversal: Softwater 100 (soft), Daytrip 100 (consumer), Rainforest 100 (vivid), Glacier 100 (cool) and Postcard 64 (mid-century).
+- Instant: Parlour 640. B&W: Pewter 125, Graphite 400 and Newsprint 400.
+
+Slide grain is scaled from published RMS granularity figures (7 to 10). Everything else is a design choice. They are virtual looks, not measurements of any commercial film. Run `python catalogue.py` to bake missing cubes. They work in Instant; Physical remains Harvest 200 only.

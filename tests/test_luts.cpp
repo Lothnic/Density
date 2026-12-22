@@ -92,6 +92,7 @@ int main() {
         }
         CHECK(got.numbers().size() + got.texts().size() == w["grade"].size());
         if (s.custom) sameTable(stockTable(s.cube), w["table"], s.key);
+        else CHECK(stockTable(s.cube).edge == 33);  // every listed film has its table
     }
     CHECK(withStock(Settings({{"Stock", 0}}, {}), stocks).texts().empty());
     bool threw = false;

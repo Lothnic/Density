@@ -207,6 +207,17 @@ int main() {
         std::printf("  %s\n", got.c_str());
         CHECK(got == c["error"].get<std::string>());
     }
+    {  // No stock_id: 1-8 are the first films; 9 was a user's film, never one added since.
+        Project p = readProject(tmp / "photo/edit.lumen");
+        p.stockId.clear();
+        p.settings["Renderer"] = 0;
+        p.settings["Stock"] = 8;
+        CHECK(resolveGrade(p, stocks).integer("Stock") == 8 && stocks[7].key == "REEL_8" && stocks.size() > 8);
+        p.settings["Stock"] = 9;
+        CHECK(error([&] { resolveGrade(p, stocks); }) == "Missing custom film identity");
+        p.stockId = stocks[8].key;
+        CHECK(resolveGrade(p, stocks).integer("Stock") == 9);
+    }
     {
         Project p = readProject(tmp / "photo/edit.lumen");
         p.range = std::array<double, 2>{.5, .2};

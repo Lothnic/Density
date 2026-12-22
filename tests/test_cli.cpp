@@ -78,7 +78,7 @@ int main() {
     CHECK(gradeError(gold, parseArgs({"--seed", "10000"}), stocks) == "Seed must be between 0 and 9999");
     CHECK(gradeError(gold, parseArgs({"--grain", "-1"}), stocks) == "Grain must be between 0 and 100");
     const BatchArgs none;
-    const std::pair<std::string, double> invalid[] = {{"Grain", 101}, {"Seed", -1}, {"Unknown", 1}, {"Size", 2.5}, {"Stock", 9}};
+    const std::pair<std::string, double> invalid[] = {{"Grain", 101}, {"Seed", -1}, {"Unknown", 1}, {"Size", 2.5}, {"Stock", double(stocks.size() + 1)}};
     for (const auto& [key, value] : invalid)
         CHECK(gradeError(Settings({{key, value}}), none, stocks) == "Invalid setting '" + key + "'");
     CHECK(gradeError(Settings({}, {{"Grain", "4"}}), none, stocks) == "Invalid setting 'Grain'");

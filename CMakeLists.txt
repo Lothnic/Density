@@ -1,6 +1,6 @@
 # Lumen Desk 2.0 (C++20). The 1.0 Python app and native/ stay beside it until the port completes.
 cmake_minimum_required(VERSION 3.24)
-project(lumendesk2 VERSION 2.1.3 LANGUAGES C CXX)
+project(lumendesk2 VERSION 2.1.4 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -78,7 +78,10 @@ add_subdirectory(cli)
 include(GNUInstallDirs)
 install(TARGETS lumen-cli)
 install(FILES Gold200_Physical_Preview.cube Portrait160.cube Night500T.cube Slide100.cube MonoFine100.cube
-              MonoCine250.cube Expired400.cube Reel8.cube Test_chart.png
+              MonoCine250.cube Expired400.cube Reel8.cube
+              Portrait400.cube Portrait800.cube Studio160.cube Consumer400.cube Day250D.cube Night800T.cube
+              Cross250.cube SlideSoft100.cube SlideDaily100.cube SlideVivid100.cube SlideCool100.cube
+              SlideHeritage64.cube Instant640.cube Mono125.cube Mono400.cube MonoPress400.cube Test_chart.png
         DESTINATION ${CMAKE_INSTALL_DATADIR}/lumendesk)
 install(DIRECTORY recipes/ DESTINATION ${CMAKE_INSTALL_DATADIR}/lumendesk/recipes FILES_MATCHING PATTERN "*.lrecipe")
 add_subdirectory(tests)

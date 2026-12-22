@@ -325,6 +325,23 @@ const Stock builtins[] = {
     {"MONO_CINE_250", "Monolith 250", "B&W Negative · high-contrast cine", "MonoCine250.cube", 250, true, false, 1.2, 90, .25, .1, {1, 1, 1}},
     {"EXPIRED_400", "Attic 400", "Color Negative · expired consumer", "Expired400.cube", 400, false, false, 1.8, 90, .4, .18, {1, .45, .15}},
     {"REEL_8", "Homereel 50", "Color Reversal · Super 8", "Reel8.cube", 50, false, false, 2.2, 110, .35, .2, {1, .35, .12}},
+    // 2.1.4. Append only: projects without a stock_id refer to the first eight by number (project.cpp).
+    {"PORTRAIT_400", "Sitter 400", "Color Negative · portrait", "Portrait400.cube", 400, false, false, .85, 70, .25, .12, {1, .4, .18}},
+    {"PORTRAIT_800", "Sitter 800", "Color Negative · low-light portrait", "Portrait800.cube", 800, false, false, 1, 80, .35, .15, {1, .38, .15}},
+    {"STUDIO_160", "Atelier 160", "Color Negative · soft studio portrait", "Studio160.cube", 160, false, false, .85, 70, .2, .12, {1, .4, .2}},
+    {"CONSUMER_400", "Cornershop 400", "Color Negative · consumer daylight", "Consumer400.cube", 400, false, false, 1.2, 85, .35, .12, {1, .38, .14}},
+    {"DAY_250D", "Skylight 250D", "Color Negative · daylight cine", "Day250D.cube", 250, false, false, .8, 60, .1, .08, {1, .3, .1}},
+    {"NIGHT_800T", "Neon 800T", "Color Negative · tungsten, no halation backing", "Night800T.cube", 800, false, false, 1.3, 140, 1.2, .28, {1, .14, .05}},
+    {"CROSS_250", "Crossbath 250", "Color Negative · cross-processed cine", "Cross250.cube", 250, false, false, 1.4, 90, .4, .14, {1, .3, .1}},
+    {"SLIDE_SOFT_100", "Softwater 100", "Color Reversal · soft portrait slide", "SlideSoft100.cube", 100, false, false, .525, 60, .1, .05, {1, .4, .2}},
+    {"SLIDE_DAILY_100", "Daytrip 100", "Color Reversal · consumer slide", "SlideDaily100.cube", 100, false, false, .75, 65, .14, .06, {1, .4, .2}},
+    {"SLIDE_VIVID_100", "Rainforest 100", "Color Reversal · vivid landscape slide", "SlideVivid100.cube", 100, false, false, .6, 60, .12, .05, {1, .4, .2}},
+    {"SLIDE_COOL_100", "Glacier 100", "Color Reversal · cool neutral slide", "SlideCool100.cube", 100, false, false, .6, 60, .12, .05, {1, .4, .2}},
+    {"SLIDE_HERITAGE_64", "Postcard 64", "Color Reversal · mid-century slide", "SlideHeritage64.cube", 64, false, false, .94, 60, .15, .06, {1, .35, .15}},
+    {"INSTANT_640", "Parlour 640", "Instant · integral colour print", "Instant640.cube", 640, false, false, .7, 120, .25, .25, {1, .5, .25}},
+    {"MONO_125", "Pewter 125", "B&W Negative · classic medium speed", "Mono125.cube", 125, true, false, .85, 65, .12, .07, {1, 1, 1}},
+    {"MONO_400", "Graphite 400", "B&W Negative · flexible high speed", "Mono400.cube", 400, true, false, 1.05, 75, .18, .09, {1, 1, 1}},
+    {"MONO_PRESS_400", "Newsprint 400", "B&W Negative · gritty press", "MonoPress400.cube", 400, true, false, 1.2, 80, .2, .1, {1, 1, 1}},
 };
 }  // namespace
 

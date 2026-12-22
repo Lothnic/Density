@@ -169,6 +169,182 @@
   }
  ],
  [
+  "Sitter 400",
+  {
+   "Stock": 9,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 15,
+   "Bloom": 12
+  }
+ ],
+ [
+  "Sitter 800",
+  {
+   "Stock": 10,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 21,
+   "Bloom": 15
+  }
+ ],
+ [
+  "Atelier 160",
+  {
+   "Stock": 11,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 12,
+   "Bloom": 12
+  }
+ ],
+ [
+  "Cornershop 400",
+  {
+   "Stock": 12,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 21,
+   "Bloom": 12
+  }
+ ],
+ [
+  "Skylight 250D",
+  {
+   "Stock": 13,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 6,
+   "Bloom": 8
+  }
+ ],
+ [
+  "Neon 800T",
+  {
+   "Stock": 14,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 72,
+   "Bloom": 28
+  }
+ ],
+ [
+  "Crossbath 250",
+  {
+   "Stock": 15,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 24,
+   "Bloom": 14
+  }
+ ],
+ [
+  "Softwater 100",
+  {
+   "Stock": 16,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 6,
+   "Bloom": 5
+  }
+ ],
+ [
+  "Daytrip 100",
+  {
+   "Stock": 17,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 8,
+   "Bloom": 6
+  }
+ ],
+ [
+  "Rainforest 100",
+  {
+   "Stock": 18,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 7,
+   "Bloom": 5
+  }
+ ],
+ [
+  "Glacier 100",
+  {
+   "Stock": 19,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 7,
+   "Bloom": 5
+  }
+ ],
+ [
+  "Postcard 64",
+  {
+   "Stock": 20,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 9,
+   "Bloom": 6
+  }
+ ],
+ [
+  "Parlour 640",
+  {
+   "Stock": 21,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 15,
+   "Bloom": 25
+  }
+ ],
+ [
+  "Pewter 125",
+  {
+   "Stock": 22,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 7,
+   "Bloom": 7
+  }
+ ],
+ [
+  "Graphite 400",
+  {
+   "Stock": 23,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 11,
+   "Bloom": 9
+  }
+ ],
+ [
+  "Newsprint 400",
+  {
+   "Stock": 24,
+   "Grain": 32,
+   "Size": 4,
+   "Chroma": 0,
+   "Halation": 12,
+   "Bloom": 10
+  }
+ ],
+ [
   "Kodak Gold 200",
   {
    "Stock": 1,
