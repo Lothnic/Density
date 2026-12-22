@@ -131,9 +131,10 @@ ApplicationWindow {
     FileDialog {
         id: openDialog
         objectName: "openDialog"
+        options: Qt.platform.os === "linux" ? FileDialog.DontUseNativeDialog : 0
         title: "Open a photo or video"
         nameFilters: ["Media (*)", window.rawFilter]
-        onAccepted: desk.open(selectedFile)
+        onAccepted: desk.openMedia(selectedFile)
     }
     FileDialog {
         id: editDialog
@@ -378,7 +379,7 @@ ApplicationWindow {
                         objectName: "drop"
                         anchors.fill: parent
                         onEntered: drag => drag.accepted = drag.hasUrls
-                        onDropped: drop => { if (drop.hasUrls) { desk.open(drop.urls[0]); drop.accept() } }
+                        onDropped: drop => { if (drop.hasUrls) { desk.openMedia(drop.urls[0]); drop.accept() } }
                     }
                     // Motion: the transport's decoded frame covers the viewer while a clip is loaded.
                     Rectangle {
@@ -402,7 +403,7 @@ ApplicationWindow {
                         objectName: "library"
                         anchors.fill: parent
                         visible: desk.workspace === 0
-                        onOpenMedia: path => { desk.openPath(path); if (desk.hasMedia) desk.workspace = 1 }
+                        onOpenMedia: path => desk.openPath(path)
                     }
                     // Deliver (Ctrl+E, 1.0 main.Desk.export): the edit, its keyframes and the transport's trims.
                     DeliverWorkspace {

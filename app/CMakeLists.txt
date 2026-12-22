@@ -43,6 +43,11 @@ set(shell_env "LUMEN_MUTE=1;LUMEN_LIBRARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_h
 add_test(NAME startup_responsive COMMAND lumendesk --check-startup)
 set_tests_properties(startup_responsive PROPERTIES TIMEOUT 45 PASS_REGULAR_EXPRESSION "Startup responsive"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;LUMEN_BACKEND=vulkan;${shell_env}")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_test(NAME open_responsive COMMAND lumendesk --check-open)
+  set_tests_properties(open_responsive PROPERTIES TIMEOUT 45 PASS_REGULAR_EXPRESSION "Open responsive"
+      ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;LUMEN_BACKEND=cpu;LUMEN_AUTOSAVE=0;${shell_env}")
+endif()
 add_executable(test_app ${PROJECT_SOURCE_DIR}/tests/test_app.cpp)
 target_link_libraries(test_app PRIVATE lumenapp lumenappplugin)
 target_include_directories(test_app PRIVATE ${PROJECT_SOURCE_DIR}/tests)

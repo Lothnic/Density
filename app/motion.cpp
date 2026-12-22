@@ -178,19 +178,20 @@ void Transport::regrade() {
 }
 
 void Transport::load(const QString& path) {
-    stop();
-    std::optional<MediaInfo> m;
     try {
-        m = probe(path.toStdString());
+        loadProbed(probe(path.toStdString()));
     } catch (const std::exception& e) {
         emit failed(e.what());
-        return;
     }
+}
+
+void Transport::loadProbed(const MediaInfo& m) {
+    stop();
     {
         std::lock_guard g(lock_);
         ++generation_;
         pending_.reset();
-        path_ = m->path;
+        path_ = m.path;
     }
     info_.reset();
     pts_.clear();
@@ -202,7 +203,7 @@ void Transport::load(const QString& path) {
         image_ = {};
         source_ = {};
     }
-    if (m->still) {  // 1.0 hides the transport for photos
+    if (m.still) {  // 1.0 hides the transport for photos
         setPosition(0);
         emit loadedChanged();
         emit trimChanged();
@@ -210,12 +211,12 @@ void Transport::load(const QString& path) {
         return;
     }
     info_ = m;
-    out_ = m->duration;
+    out_ = m.duration;
     setPosition(0);
     emit loadedChanged();
     emit trimChanged();
     emit waveChanged();
-    const std::string p = m->path;
+    const std::string p = m.path;
     analysis_.start([this, p] {
         std::vector<double> pts;
         std::vector<float> wave;

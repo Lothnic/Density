@@ -81,15 +81,18 @@ rm -f "$scratch/smoke.png"
 case "$("$out" cli --data-dir)" in "$src"*) echo "the image reads data from the source tree" >&2; exit 1 ;; esac
 [ ! -e "$app/usr/lib/libvulkan.so.1" ] || { echo "libvulkan.so.1 bundled" >&2; exit 1; }
 (cd "$scratch" && "$out" --appimage-extract >/dev/null)
-check_startup() {
+check_window() {
     log="$1"
     shift
     timeout -k 3 45 "$@" "$scratch/squashfs-root/AppRun" --check-startup >"$log" 2>&1 &&
         grep -q 'Startup responsive' "$log" && ! grep -Eiq "not installed|error|failed" "$log" ||
         { cat "$log" >&2; echo "Startup responsiveness check failed" >&2; exit 1; }
+    timeout -k 3 45 "$@" "$scratch/squashfs-root/AppRun" --check-open >"$log.open" 2>&1 &&
+        grep -q 'Open responsive' "$log.open" && ! grep -Eiq "not installed|error|failed" "$log.open" ||
+        { cat "$log.open" >&2; echo "Open dialog responsiveness check failed" >&2; exit 1; }
 }
-check_startup "$scratch/shell.log"
+check_window "$scratch/shell.log"
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then
-    check_startup "$scratch/wayland.log" env -u QT_QUICK_BACKEND QT_QPA_PLATFORM=wayland
+    check_window "$scratch/wayland.log" env -u QT_QUICK_BACKEND QT_QPA_PLATFORM=wayland
 fi
 echo "wrote $out"

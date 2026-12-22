@@ -268,9 +268,9 @@ Viewer::~Viewer() {
     pool_.waitForDone();
 }
 
-void Viewer::setSource(const Image& proxy, const Settings& grade, int frame, int span, const Image& full, bool welcome) {
+void Viewer::setSource(const Image& proxy, const Settings& grade, int frame, int span, Image full, bool welcome) {
     welcome_ = welcome;
-    full_ = full.width ? std::make_shared<const Image>(full) : nullptr;
+    full_ = full.width ? std::make_shared<const Image>(std::move(full)) : nullptr;
     grade_ = grade;
     compare_ = Graded;  // main.Desk.load unchecks Original
     fit_ = true;
@@ -280,7 +280,7 @@ void Viewer::setSource(const Image& proxy, const Settings& grade, int frame, int
     setFrame(proxy, frame, span);
 }
 
-QImage Viewer::sourceImage() const { return toQImage(frame()); }
+QImage Viewer::sourceImage() const { return toQImage(proxy_); }
 
 void Viewer::setFrame(const Image& proxy, int frame, int span) {
     proxy_ = proxy;

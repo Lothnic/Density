@@ -220,7 +220,7 @@ Rectangle {
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
                         spacing: 8
-                        PanelButton { objectName: "emptyOpen"; text: "Open…"; glyph: "folder"; primary: true; onClicked: root.openRequested() }
+                        PanelButton { objectName: "emptyOpen"; enabled: !desk.opening; text: desk.opening ? "Opening…" : "Open…"; glyph: "folder"; primary: true; onClicked: root.openRequested() }
                         PanelButton { objectName: "emptyDemo"; text: "Edit the test chart"; onClicked: root.demoRequested() }
                     }
                 }

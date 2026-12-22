@@ -1,22 +1,24 @@
-# Lumen Desk 2.1.1
+# Lumen Desk 2.1.2
 
 Lumen Desk is a desktop photo and single-clip video editor with a C++20 rendering engine and a Qt 6 interface. This integration build combines the redesigned controls, Vulkan rendering, camera simulation and two zoomable workspaces. The [2.0 reference results](docs/2.0.md) describe compatibility with the Python renderer. The [crystal model](docs/crystal.md) remains experimental. Its granularity target is an estimate pending independent film measurements.
 
 ## Run
 
-Download LumenDesk-2.1.1-x86_64.AppImage, make it executable and run it. `LumenDesk-2.1.1-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
+Download LumenDesk-2.1.2-x86_64.AppImage, make it executable and run it. `LumenDesk-2.1.2-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
 
 Workspaces: Library (Ctrl+L), Develop, Film Lab, Motion, Microscope and Deliver (Ctrl+E). Projects are 1.0's v5 `.lumen` files, and recipes and user stocks use the 1.0 formats.
 
 ### Startup and recovery
 
+On Linux, Open uses the bundled Qt file picker. Opening a photo or video from the picker, a drop or the Library decodes the first preview in the background. The status bar shows the filename while it loads.
+
 The welcome chart and Looks thumbnails run on CPU workers. When a photo or video opens, a worker selects the preview backend. The status bar displays the preview selection and can change from CPU to GPU after opening media.
 
 If the window stops responding, launch with `--safe-mode` to use software drawing and CPU processing for that session. The 3D crystal views require hardware-accelerated Qt Quick and may be blank in this mode. Use the 2D microscope views instead. Run without this flag to restore automatic selection.
 
-    APPIMAGE_EXTRACT_AND_RUN=1 ./LumenDesk-2.1.1-x86_64.AppImage --safe-mode
+    APPIMAGE_EXTRACT_AND_RUN=1 ./LumenDesk-2.1.2-x86_64.AppImage --safe-mode
 
-For diagnostics, `--check-startup` loads the welcome screen without opening a project, checks that the preview and Looks finish, measures event-loop pauses and exits. It can be combined with `--safe-mode`.
+For diagnostics, `--check-startup` loads the welcome screen without opening a project, checks that the preview and Looks finish, measures event-loop pauses and exits. On Linux, `--check-open` also clicks Open and loads the bundled test chart through the file picker. Both checks support `--safe-mode`.
 
 ## Inspect a photo
 

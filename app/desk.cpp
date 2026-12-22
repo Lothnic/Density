@@ -8,11 +8,17 @@ static fs::path localPath(const QUrl& url) {
 }
 
 Desk::Desk(GradeModel& grade, Viewer& viewer, QObject* parent) : QObject(parent), g_(grade), v_(viewer) {
+    loader_.setMaxThreadCount(1);
     connect(&v_, &Viewer::rendererChanged, this, &Desk::changed);
     connect(&v_, &Viewer::compareChanged, this, &Desk::changed);
     connect(&g_, &GradeModel::changed, this, &Desk::changed);  // canUndo, colour space, renderer
     connect(&autosaveTimer_, &QTimer::timeout, this, &Desk::autosave);
     if (Autosave::interval() > 0) autosaveTimer_.start(int(Autosave::interval() * 1000));
+}
+
+Desk::~Desk() {
+    loader_.clear();
+    loader_.waitForDone();
 }
 
 void Desk::setWorkspace(int w) {
@@ -57,6 +63,7 @@ void Desk::open(const QUrl& url) { load(localPath(url)); }
 
 void Desk::load(const fs::path& path) {
     if (path.empty()) return;
+    cancelPendingOpen();
     relink_.reset();
     try {
         if (path.extension() == ".lumen") {
@@ -95,14 +102,19 @@ void Desk::cancelRelink() {
     if (restoring_) restored(false);
 }
 
-// The rest of main.Desk.load once the media is known. Throws before changing any state.
-void Desk::finish(const Project& d, const fs::path& project, const fs::path& media, bool relinked) {
-    const MediaInfo info = probe(media);
-    const Keyframes kf = cleanKeyframes(d.keyframes);
-    const Settings grade = resolveGrade(d, g_.stocks());
-    const auto range = resolveRange(d, info.duration);
-    // main.Desk.load: stills as a 1300 x 950 thumbnail of the full still, video the trim-start frame 1100 wide.
+struct Desk::Prepared {
+    MediaInfo info;
+    std::array<double, 2> range;
     Image full, preview;
+};
+
+// No QObject access here. RAW development, probing and first-frame decode can
+// all take seconds, especially with large originals or a cold disk cache.
+Desk::Prepared Desk::prepare(const Project& d, const fs::path& media) {
+    Prepared result;
+    auto& [info, range, full, preview] = result;
+    info = probe(media);
+    range = resolveRange(d, info.duration);
     if (info.still) {
         full = decodeStill(media);
         preview = proxy(full, 1300, 950);
@@ -111,6 +123,61 @@ void Desk::finish(const Project& d, const fs::path& project, const fs::path& med
         v.open(range[0], info.duration);
         if (!v.next(preview)) throw std::runtime_error("Video decoding failed");
     }
+    return result;
+}
+
+void Desk::cancelPendingOpen() {
+    ++openGeneration_;
+    loader_.clear();
+    if (opening()) {
+        openingName_.clear();
+        emit changed();
+    }
+}
+
+void Desk::openMedia(const QUrl& url) { enqueue(localPath(url), false); }
+
+void Desk::enqueue(const fs::path& media, bool develop) {
+    if (media.empty()) return;
+    if (media.extension() == ".lumen") return load(media);  // keep project recovery and relink prompts
+    relink_.reset();
+    loader_.clear();
+    const auto id = ++openGeneration_;
+    openingName_ = QString::fromStdString(media.filename().string());
+    emit changed();
+    loader_.start([this, id, media, develop] {
+        try {
+            auto data = prepare(Project{}, media);
+            QMetaObject::invokeMethod(this, [this, id, develop, data = std::move(data)]() mutable {
+                if (id != openGeneration_) return;
+                openingName_.clear();
+                try {
+                    commit(Project{}, {}, false, std::move(data));
+                    if (develop) setWorkspace(1);
+                } catch (const std::exception& e) {
+                    emit changed();
+                    warn(e);
+                }
+            }, Qt::QueuedConnection);
+        } catch (const std::exception& e) {
+            QMetaObject::invokeMethod(this, [this, id, error = QString::fromUtf8(e.what())] {
+                if (id != openGeneration_) return;
+                openingName_.clear();
+                emit changed();
+                emit warning(error);
+            }, Qt::QueuedConnection);
+        }
+    });
+}
+
+void Desk::finish(const Project& d, const fs::path& project, const fs::path& media, bool relinked) {
+    commit(d, project, relinked, prepare(d, media));
+}
+
+void Desk::commit(const Project& d, const fs::path& project, bool relinked, Prepared&& result) {
+    auto& [info, range, full, preview] = result;
+    const Keyframes kf = cleanKeyframes(d.keyframes);
+    const Settings grade = resolveGrade(d, g_.stocks());
     const int frame = info.still ? 0 : int(std::nearbyint(range[0] * info.fps.value()));  // round half to even
     info_ = info;
     range_ = range;
@@ -118,10 +185,10 @@ void Desk::finish(const Project& d, const fs::path& project, const fs::path& med
     g_.setVideo(info.duration > 0);
     g_.setTime(range_[0]);
     g_.load(grade, kf);  // keyframes evaluated at the trim start, history cleared
-    v_.setSource(preview, g_.graded(), frame, std::max(info.width, info.height), full);  // compare off, fit
+    v_.setSource(preview, g_.graded(), frame, std::max(info.width, info.height), std::move(full));  // compare off, fit
     project_ = project;
     if (restoring_) project_ = d.project.value_or("");  // the edit the snapshot came from
-    const Project clean = record(project_.empty() ? media : project_);
+    const Project clean = record(project_.empty() ? fs::path(info_.path) : project_);
     autosave_.mark(relinked || restoring_ ? nullptr : &clean);
     emit opened();
     emit changed();

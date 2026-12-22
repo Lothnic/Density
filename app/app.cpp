@@ -85,7 +85,7 @@ Desk* setupEngine(QQmlEngine& engine) {
     transport->gradeAt = [grade](double t) { return grade->gradedAt(t); };
     QObject::connect(desk, &Desk::opened, transport, [desk, transport] {
         const auto range = desk->range();
-        transport->load(desk->mediaPath());
+        transport->loadProbed(desk->mediaInfo());
         if (!transport->loaded()) return;
         transport->setInPoint(range[0]);
         transport->setOutPoint(range[1]);

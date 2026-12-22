@@ -72,6 +72,14 @@ int main(int argc, char** argv) {
     CHECK(!find("renderer")->property("text").toString().isEmpty());
     CHECK(!find("undo")->property("enabled").toBool() && !find("redo")->property("enabled").toBool());
 
+    // The welcome card and shortcut must open the same non-blocking picker.
+    auto* open = qobject_cast<QQuickItem*>(find("emptyOpen"));
+    CHECK(open && open->isVisible());
+    QTest::mouseClick(window, Qt::LeftButton, {}, open->mapToScene(open->boundingRect().center()).toPoint());
+    CHECK(QTest::qWaitFor([] { return shown("openDialog"); }, 3000));
+    answer("openDialog", "reject");
+    CHECK(!shown("openDialog") && !desk->opening() && !desk->hasMedia());
+
     // Ctrl+L: Library. Tabs, stack and desk agree both ways.
     key(Qt::Key_L, Qt::ControlModifier);
     CHECK(desk->workspace() == 0 && find("workspaces")->property("currentIndex").toInt() == 0);
@@ -118,6 +126,8 @@ int main(int argc, char** argv) {
         QCoreApplication::sendEvent(window, &move);
         QDropEvent drop(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
         QCoreApplication::sendEvent(window, &drop);
+        CHECK(desk->opening());
+        CHECK(QTest::qWaitFor([desk] { return !desk->opening(); }, 15000));
         settle();
     }
     CHECK(desk->hasMedia() && QFileInfo(desk->mediaPath()) == QFileInfo(chart));
@@ -128,6 +138,13 @@ int main(int argc, char** argv) {
     auto* viewer = engine.rootContext()->contextProperty("viewer").value<Viewer*>();
     for (int i = 0; i < 500 && (viewer->busy() || viewer->image(false).size() != QSize(1300, 894)); ++i) QTest::qWait(10);
     CHECK(viewer->image(false).size() == QSize(1300, 894) && viewer->imageSize() == QSize(1600, 1100));
+    // A failed background open must keep the current photo usable.
+    desk->openMedia(QUrl::fromLocalFile(tmp.filePath("missing.png")));
+    CHECK(desk->opening() && desk->status().contains("missing.png"));
+    CHECK(QTest::qWaitFor([desk] { return !desk->opening() && shown("warning"); }, 10000));
+    CHECK(QFileInfo(desk->mediaPath()) == QFileInfo(chart));
+    answer("warning", "accept");
+
     // Library, Microscope and Deliver cover the viewer: a double-click on them leaves its view alone.
     for (int ws : {0, 4, 5}) {
         desk->setWorkspace(ws);

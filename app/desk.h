@@ -6,6 +6,7 @@
 // the picture live in Viewer (`viewer`), which Desk hands each new media.
 #include <QObject>
 #include <QTimer>
+#include <QThreadPool>
 #include <QUrl>
 #include <optional>
 #include "grade.h"
@@ -20,6 +21,7 @@ class Desk : public QObject {
     Q_PROPERTY(QString projectName READ projectName NOTIFY changed)
     Q_PROPERTY(QString projectPath READ projectPath NOTIFY changed)
     Q_PROPERTY(QString mediaPath READ mediaPath NOTIFY changed)
+    Q_PROPERTY(bool opening READ opening NOTIFY changed)
     Q_PROPERTY(bool hasMedia READ hasMedia NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
@@ -36,6 +38,9 @@ public:
 
     Desk(GradeModel& grade, Viewer& viewer, QObject* parent = nullptr);
 
+    ~Desk() override;
+    bool opening() const { return !openingName_.isEmpty(); }
+    const MediaInfo& mediaInfo() const { return info_; }
     int workspace() const { return workspace_; }
     void setWorkspace(int w);
     int compare() const { return v_.compare(); }
@@ -46,7 +51,7 @@ public:
     bool hasMedia() const { return !info_.path.empty(); }
     bool canUndo() const { return g_.canUndo(); }
     bool canRedo() const { return g_.canRedo(); }
-    QString status() const { return status_; }
+    QString status() const { return opening() ? QStringLiteral("Opening  /  ") + openingName_ : status_; }
     QString colourSpace() const;
     QString resolution() const;
     QString playbackRate() const;
@@ -58,7 +63,8 @@ public:
     // main.Desk.load: a .lumen edit or a media file. Errors reach QML as warning(); a missing
     // media file asks through relinkNeeded().
     Q_INVOKABLE void open(const QUrl& url);
-    Q_INVOKABLE void openPath(const QString& path) { load(path.toStdString()); }  // a library item
+    Q_INVOKABLE void openMedia(const QUrl& url);
+    Q_INVOKABLE void openPath(const QString& path) { enqueue(path.toStdString(), true); }  // a library item
     void load(const fs::path& path);
     // projects.relink: the replacement for the missing media; a fingerprint mismatch asks through
     // confirmMismatch() and comes back with force.
@@ -86,6 +92,11 @@ signals:
     void opened();  // media or an edit finished loading (also the same media again)
 
 private:
+    struct Prepared;
+    static Prepared prepare(const Project& d, const fs::path& media);
+    void enqueue(const fs::path& media, bool develop);
+    void cancelPendingOpen();
+    void commit(const Project& d, const fs::path& project, bool relinked, Prepared&& result);
     void finish(const Project& d, const fs::path& project, const fs::path& media, bool relinked);
     Project record(const fs::path& at) const;
     void autosave();
@@ -95,6 +106,9 @@ private:
     GradeModel& g_;
     Viewer& v_;
     MediaInfo info_;
+    QThreadPool loader_;
+    quint64 openGeneration_ = 0;
+    QString openingName_;
     fs::path project_;
     std::array<double, 2> range_{0, 0};
     Autosave autosave_;

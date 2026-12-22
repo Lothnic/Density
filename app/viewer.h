@@ -125,7 +125,7 @@ class Viewer : public QObject {
     Q_PROPERTY(QString readout READ readout NOTIFY scopeChanged)
     Q_PROPERTY(QVariantList scope READ scope NOTIFY scopeChanged)
     Q_PROPERTY(GrainInspector* inspector READ inspector CONSTANT)
-    Q_PROPERTY(QImage sourceImage READ sourceImage NOTIFY sourceChanged)  // frame() as shown to QML
+    Q_PROPERTY(QImage sourceImage READ sourceImage NOTIFY sourceChanged)  // bounded proxy for Looks thumbnails
 public:
     enum Compare { Graded, Original, Split };  // Desk.compare: B = Original
     Q_ENUM(Compare)
@@ -136,11 +136,11 @@ public:
     // exposure index, full-resolution long side, and the full-size still (empty for video).
     // ponytail: renders through Graph on one worker with latest-only coalescing (preview.Latest);
     // switch to Renderer::submit (api/scheduler.h) when the scheduler lane lands.
-    void setSource(const Image& proxy, const Settings& grade, int frame, int span, const Image& full = {}, bool welcome = false);
+    void setSource(const Image& proxy, const Settings& grade, int frame, int span, Image full = {}, bool welcome = false);
     QString rendererName() const { return rendererName_; }
     void setFrame(const Image& proxy, int frame, int span);  // seek/playback: same media, view kept
     void setGrade(const Settings& grade);  // an edit: re-render the same source (unchanged: nothing)
-    Image frame() const { return full_ ? *full_ : proxy_; }  // the source: full still, else the frame
+    const Image& frame() const { return full_ ? *full_ : proxy_; }  // the source: full still, else the frame
     int exposure() const { return frame_; }  // film exposure index of frame()
     QImage sourceImage() const;
 

@@ -89,6 +89,7 @@ public:
     const std::vector<double>& pts() const { return pts_; }
 
     Q_INVOKABLE void load(const QString& path);
+    void loadProbed(const MediaInfo& media);
     Q_INVOKABLE void scrub(double seconds);  // slider moved: readout only (1.0 sliderMoved)
     Q_INVOKABLE void seek(double seconds);   // slider released / typed time
     Q_INVOKABLE void step(int n);            // , . and arrows: n source frames from the newest target
