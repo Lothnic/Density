@@ -290,7 +290,7 @@ Transport::Shown Transport::render(const Graph& g, Image img, double t, const Me
     const Settings& s = out.grade;
     if (tube && s.effective().integer("Renderer") == 2) {
         const Settings e = s.effective();
-        img = tube->read(InputSpaceStage().apply(img, e, {}), e, 1. / playRate);
+        img = tube->read(InputSpaceStage().apply(img, e, {}), e, 1. / playRate, g.selectedBackend());
     } else if (!s.isDefault()) {
         FrameInfo f;
         f.frame = int(temporal::exposure(std::lround(t * m.fps.value()), m.fps.num, m.fps.den, s));

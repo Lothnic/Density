@@ -51,7 +51,12 @@ rm -f "$out"
 # (it deploys only the shell and decoration plugins); copy it and let linuxdeploy bundle its dependencies.
 mkdir -p "$app/usr/plugins/wayland-graphics-integration-client"
 cp "$qt/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so" "$app/usr/plugins/wayland-graphics-integration-client/"
+# Theme.qml uses QtCore.Settings. Include the plugin even if qmlimportscanner
+# misses the singleton import, and have linuxdeploy resolve its Qt6QmlCore library.
+mkdir -p "$app/usr/qml/QtCore"
+cp -R "$qt/qml/QtCore/." "$app/usr/qml/QtCore/"
 (cd "$scratch" && ./linuxdeploy-x86_64.AppImage --appdir "$app" \
+    --deploy-deps-only "$app/usr/qml/QtCore/libqtqmlcoreplugin.so" \
     -e "$app/usr/bin/lumendesk" -e "$app/usr/bin/lumen-cli" \
     -d "$app/usr/share/applications/lumendesk.desktop" -i "$app/usr/share/icons/hicolor/scalable/apps/lumendesk.svg" \
     --deploy-deps-only "$app/usr/plugins/wayland-graphics-integration-client" \
@@ -62,6 +67,7 @@ for lib in libQt6Quick libOpenImageIO libOpenColorIO libraw_r libavcodec libavfo
     ls "$app/usr/lib/$lib".so* >/dev/null 2>&1 || { echo "not bundled: $lib" >&2; exit 1; }
 done
 [ -d "$app/usr/qml/QtQuick/Controls" ] || { echo "QML modules not bundled" >&2; exit 1; }
+[ -f "$app/usr/qml/QtCore/qmldir" ] && [ -f "$app/usr/lib/libQt6QmlCore.so.6" ] || { echo "QtCore settings module missing from the bundle" >&2; exit 1; }
 ls "$app"/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so "$app"/usr/plugins/wayland-shell-integration/libxdg-shell.so >/dev/null \
     || { echo "Wayland plugins not bundled" >&2; exit 1; }
 
