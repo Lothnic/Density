@@ -45,7 +45,7 @@ int main() {
 
     std::puts("region render equals the crystal engine");
     MicroscopeRequest r;
-    r.linear = full;
+    r.linear = std::make_shared<Image>(full);
     r.fullWidth = fullW;
     r.fullHeight = fullH;
     r.region = {700, 500, 4, 4, 0, 4};
@@ -64,7 +64,7 @@ int main() {
     CHECK(a.device == "CPU" && a.inspect.crystals.empty());  // no box: nothing listed
     // A pre-cropped input (region + margin) gives the same pixels.
     MicroscopeRequest pre = r;
-    pre.linear = crop(full, region);
+    pre.linear = std::make_shared<Image>(crop(full, region));
     pre.region = region;
     CHECK(compare(inspect(pre).image, engine, "pre-cropped").max == 0);
     // Auto picks a device and names it; the pixels stay within the CPU/Vulkan parity bounds.

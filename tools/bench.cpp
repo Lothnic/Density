@@ -237,12 +237,13 @@ void crystal() {
     std::printf("Crystal region (Microscope inspect, 256 px view, 24 MP frame)\n");
     Image lin = decodeStill(input("still24.png", "-f lavfi -i testsrc2=s=6000x4000 -frames:v 1"));
     for (float& v : lin.data) v = linear(v);
+    const auto frame = std::make_shared<const Image>(std::move(lin));
     for (CrystalDevice d : {CrystalDevice::Auto, CrystalDevice::Cpu})
         for (int scale : {1, 4}) {
             if (d == CrystalDevice::Cpu && scale == 1) continue;  // ~100 s a region: not a preview
             MicroscopeRequest q;
-            q.linear = lin;
-            q.fullWidth = lin.width, q.fullHeight = lin.height;
+            q.linear = frame;
+            q.fullWidth = frame->width, q.fullHeight = frame->height;
             q.region = {2900, 1900, 256 / scale, 256 / scale, 0, scale};
             q.grade = grainHalation();
             q.device = d;

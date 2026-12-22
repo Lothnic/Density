@@ -17,8 +17,9 @@ layout(push_constant) uniform Push {
     uint seedLo, seedHi;
     float halo, scale, gain, grain, sites, mix, evGain;
     float proj[9];
+    int tables;
 } p;
-const int EV=1, HALO=2, GRAIN=4, BLUR=8;
+const int EV=1, HALO=2, GRAIN=4, BLUR=8, DISCRETE=16, CRYSTALS=32;
 const int RATE=0, MASS=16, DYES=64, SCANNER=64+93, MID=64+186, INVERSE=64+189, HALOTAPS=262;
 
 // gold::mix64 / key / uniform / normal on 32-bit halves (x low, y high).
@@ -70,10 +71,62 @@ float noise(int x, int y, float var){
     uvec2 k=key(uvec2(p.seedLo,p.seedHi),uvec2(uint(x+p.x0),uint(y+p.y0)));
     return normal(k,uint(p.ch))*sqrt(var/p.sites);
 }
+// gold::render's discrete sites: hashed Bernoulli draws per class up to 256 sites, else normal.
+float sites(int x, int y, float h){
+    uvec2 k=key(uvec2(p.seedLo,p.seedHi),uvec2(uint(x+p.x0),uint(y+p.y0)));
+    float dev=0.;
+    for(int r=0;r<16;++r){
+        float q=min(h*t[RATE+r],32.),m=t[MASS+r*3+p.ch];
+        float pr=clamp(1.-exp(-q)*(1.+q*(1.+q*(.5+q/6.))),0.,1.);
+        float cnt=max(1.,roundEven(m*p.sites));
+        uvec2 ck=key(k,uvec2(uint(p.ch*16+r),0u));
+        float hits;
+        if(cnt<=256.){
+            int n=0;
+            for(uint s=0u;s<uint(cnt);++s) n+=int(uniform01(ck,s+2u)<pr);
+            hits=float(n);
+        } else hits=cnt*pr+normal(ck,0u)*sqrt(cnt*pr*(1.-pr));
+        dev+=(hits/cnt-pr)*m;
+    }
+    return dev;
+}
 float noiseAt(int x, int y){
+    if((p.flags&DISCRETE)!=0) return sites(x,y,other[3*(y*p.w+x)+p.ch]);
     float mean,var;
     latent(other[3*(y*p.w+x)+p.ch],mean,var);
     return noise(x,y,var);
+}
+// crystal.cpp emitClouds: each pixel emits one Gaussian cloud from a hashed position; gathered here.
+float erf1(float x){
+    float z=abs(x),s=1./(1.+.5*z);
+    float c=s*exp(-z*z-1.26551223+s*(1.00002368+s*(.37409196+s*(.09678418+s*(-.18628806+s*(.27886807+s*(-1.13520398+s*(1.48851587+
+            s*(-.82215223+s*.17087277)))))))));
+    return x>=0. ? 1.-c : c-1.;
+}
+float record(int at, float h){
+    float x=clamp((log2(max(h,1e-30))*.30102999566+6.)*20.,0.,180.);
+    int i=min(int(x),179);
+    return mix(t[at+i],t[at+i+1],x-float(i));
+}
+float clouds(int x, int y){
+    float sum=0.;
+    int at=p.tables+362*p.ch,r=p.noiseTaps;
+    for(int j=-r;j<=r;++j) for(int i=-r;i<=r;++i){
+        uvec2 k=key(uvec2(p.seedLo,p.seedHi),uvec2(uint(x+i+p.x0),uint(y+j+p.y0)));
+        float u=uniform01(k,2u),v=uniform01(k,3u);          // position inside the emitting pixel
+        float fx=clamp(float(x+i)+u-.5,0.,float(p.w-1)),fy=clamp(float(y+j)+v-.5,0.,float(p.h-1));
+        int a=min(int(fx),max(p.w-2,0)),b=min(int(fy),max(p.h-2,0)),a1=min(a+1,p.w-1),b1=min(b+1,p.h-1);
+        float h=mix(mix(other[3*(b*p.w+a)+p.ch],other[3*(b*p.w+a1)+p.ch],fx-float(a)),
+                    mix(other[3*(b1*p.w+a)+p.ch],other[3*(b1*p.w+a1)+p.ch],fx-float(a)),fy-float(b));
+        float s=record(at+181,h)/p.sites;                   // sigma in pixels
+        int ax=int(floor(u-3.*s)),bx=int(floor(u+3.*s)),ay=int(floor(v-3.*s)),by=int(floor(v+3.*s));
+        if(-i<ax || -i>bx || -j<ay || -j>by) continue;
+        float amp=sqrt(max(record(at,h),0.))/p.sites*normal(k,0u),q=.70710678/s;
+        if(ax!=bx) amp*=(erf1((float(1-i)-u)*q)-erf1((float(-i)-u)*q))/(erf1((float(bx+1)-u)*q)-erf1((float(ax)-u)*q));
+        if(ay!=by) amp*=(erf1((float(1-j)-v)*q)-erf1((float(-j)-v)*q))/(erf1((float(by+1)-v)*q)-erf1((float(ay)-v)*q));
+        sum+=amp;
+    }
+    return sum;
 }
 float shoulder(float v){ return min(.78,v)+.22*(1.-exp(-max(0.,v-.78)/.22)); }
 // gold::positive: scanner densities, inverse cross-talk at middle grey, soft shoulder.
@@ -118,14 +171,21 @@ void main(){
         float acc=0.;
         for(int j=-p.noiseTaps;j<=p.noiseTaps;++j) acc+=t[noiseTaps+j+p.noiseTaps]*noiseAt(x,reflect1(y+j,p.h));
         scratch[i]=acc;
+    } else if(p.mode==6){
+        scratch[i]=clouds(x,y);
     } else if(p.mode==4){
         float mean,var;
-        latent(other[3*i+c],mean,var);
+        float h=other[3*i+c];
+        latent(h,mean,var);
+        if((p.flags&CRYSTALS)!=0){
+            precise float d=max(0.,mean*p.gain+p.grain*scratch[i]);
+            mean=d;
+        }
         if((p.flags&GRAIN)!=0){
             float n=0.;
             if((p.flags&BLUR)!=0)
                 for(int j=-p.noiseTaps;j<=p.noiseTaps;++j) n+=t[noiseTaps+j+p.noiseTaps]*scratch[y*p.w+reflect1(x+j,p.w)];
-            else n=noise(x,y,var);
+            else n=(p.flags&DISCRETE)!=0 ? sites(x,y,h) : noise(x,y,var);
             precise float d=max(0.,mean+p.grain*n);
             mean=d;
         }
@@ -137,7 +197,7 @@ void main(){
             b[k]=(p.flags&EV)!=0 ? encode(decode(v)*p.evGain) : clamp(v,0.,1.);
         }
         if(p.mix<=0.){ rgb[3*i]=b.x; rgb[3*i+1]=b.y; rgb[3*i+2]=b.z; return; }
-        vec3 v=positive(vec3(other[3*i],other[3*i+1],other[3*i+2])*p.gain);
+        vec3 v=positive(vec3(other[3*i],other[3*i+1],other[3*i+2])*((p.flags&CRYSTALS)!=0 ? 1. : p.gain));
         for(int k=0;k<3;++k){
             precise float o=b[k]+(encode(v[k])-b[k])*p.mix;
             rgb[3*i+k]=o;

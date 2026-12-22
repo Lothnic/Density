@@ -5,6 +5,7 @@
 #include "media.h"
 #include "project.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -12,8 +13,10 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <stdexcept>
+#include <thread>
 #include <variant>
 #include <nlohmann/json.hpp>
 #include <OpenImageIO/imagebuf.h>
@@ -166,7 +169,11 @@ string thumbnail(const fs::path& home, const MediaInfo& src, const string& fp) {
     if (!fs::exists(out)) {
         fs::create_directories(out.parent_path());
         Image im;
-        if (src.still) im = decodeStill(src.path);
+        // Scans index on several threads. Full decodes (hundreds of MB each) and video go one at a time.
+        static std::mutex heavy;
+        std::unique_lock lock(heavy, std::defer_lock);
+        if (auto small = src.still ? decodeReduced(src.path, 512) : std::nullopt) im = std::move(*small);
+        else if (lock.lock(); src.still) im = decodeStill(src.path);
         else {
             VideoDecoder dec(src.path, 256);
             dec.open(0, src.duration);
@@ -175,7 +182,8 @@ string thumbnail(const fs::path& home, const MediaInfo& src, const string& fp) {
         im = proxy(im, 256, 256);
         OIIO::ImageBuf buf(OIIO::ImageSpec(im.width, im.height, 3, OIIO::TypeDesc::FLOAT), im.data.data());
         buf.specmod().attribute("CompressionQuality", 85);
-        const fs::path tmp = out.parent_path() / (fp + ".tmp.jpg");
+        static std::atomic<unsigned> serial{0};  // copies of one photo share a fingerprint
+        const fs::path tmp = out.parent_path() / (fp + "." + std::to_string(serial++) + ".tmp.jpg");
         if (!buf.write(tmp.string(), OIIO::TypeDesc::UINT8, "jpeg")) throw std::runtime_error(buf.geterror());
         fs::rename(tmp, out);
     }
@@ -184,8 +192,9 @@ string thumbnail(const fs::path& home, const MediaInfo& src, const string& fp) {
 
 const char* columns = "path,name,kind,size,mtime,fingerprint,width,height,duration,thumb,media";
 
-// library._index: skip unchanged (mtime, size), else probe, fingerprint and thumbnail.
-void index(const Db& db, const fs::path& home, const string& path, const std::optional<std::pair<Val, Val>>& old) {
+// library._index: skip unchanged (mtime, size), else probe, fingerprint and thumbnail. `write` guards db.
+void index(const Db& db, std::mutex& write, const fs::path& home, const string& path,
+           const std::optional<std::pair<Val, Val>>& old) {
     const double mtime = mtimeOf(path);
     const long long size = (long long)fs::file_size(path);
     if (old && old->first == Val(mtime) && old->second == Val(size)) return;
@@ -204,6 +213,7 @@ void index(const Db& db, const fs::path& home, const string& path, const std::op
         row[8] = p.duration;
         row[9] = thumbnail(home, p, fp);
     }
+    std::lock_guard lock(write);
     db.run(string("insert or replace into items(") + columns + ") values(?,?,?,?,?,?,?,?,?,?,?)", row);
 }
 
@@ -295,15 +305,32 @@ std::vector<std::string> Library::scan(const std::function<bool()>& cancel) {
         return it == known.end() ? std::nullopt : std::optional(it->second);
     };
     const std::vector<string> todo(found.begin(), found.end());
-    for (const string& p : todo) {
-        if (cancel()) return errors;
-        try {
-            index(*db, home_, p, old(p));
-        } catch (const std::exception&) {
-            errors.push_back(p);
-            found.erase(p);
+    std::mutex write, state;  // state: cancel(), errors, stopped
+    std::atomic<size_t> next{0};
+    bool stopped = false;
+    auto work = [&] {
+        for (size_t i; (i = next++) < todo.size();) {
+            {
+                std::lock_guard lock(state);
+                if (stopped || (stopped = cancel())) return;
+            }
+            try {
+                index(*db, write, home_, todo[i], old(todo[i]));
+            } catch (const std::exception&) {
+                std::lock_guard lock(state);
+                errors.push_back(todo[i]);
+            }
         }
+    };
+    {
+        std::vector<std::jthread> threads;
+        const size_t cores = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u);
+        for (size_t i = 1; i < std::min(cores, todo.size()); ++i) threads.emplace_back(work);
+        work();
     }
+    std::sort(errors.begin(), errors.end());
+    if (stopped) return errors;
+    for (const string& p : errors) found.erase(p);
     // Media used by an indexed project stays listed, flagged missing, until relinked.
     std::vector<string> media;
     db->query("select distinct media from items where kind='project' and media is not null", {},
@@ -312,7 +339,7 @@ std::vector<std::string> Library::scan(const std::function<bool()>& cancel) {
         if (found.count(m)) continue;
         if (isFile(m) && !mediaKind(m).empty()) {
             try {
-                index(*db, home_, m, old(m));
+                index(*db, write, home_, m, old(m));
                 found.insert(m);
                 continue;
             } catch (const std::exception&) {

@@ -108,6 +108,10 @@ void grainRecord(const CrystalStock& stock, int layer, const CrystalSettings& s,
 // reflection. Write signed developed-density fluctuations (no mean or scanner pass).
 void addCrystalNoise(Image& noise, const std::vector<float>& exposure, const CrystalSettings& settings,
                      uint32_t seed, int frame, int x, int y, double pitch, double amount);
+// The same noise for gold.comp: appends power[grainCount], sigma[grainCount] per dye, sets each dye's
+// noise key and the largest cloud sigma (um).
+void crystalNoiseTables(const CrystalSettings& s, uint32_t seed, int frame, std::vector<float>& tables,
+                        uint64_t keys[3], double& largest);
 
 // Datasheet-style measurements on a uniformly exposed patch of one layer.
 // Expected (not sampled) dye density at relative exposure h, from the calibration sample.

@@ -31,14 +31,14 @@ int main() {
         const Levels l = levels(onGpu(gold, c.in, c.s, c.f).data, gold.apply(c.in, c.s, c.f).data, c.name);
         CHECK(c.random ? sampled(l) : deterministic(l));
     }
-    // Discrete sites stay on the CPU: gpu() declines and a Vulkan graph equals the CPU graph.
+    // Discrete sites: the same hashed draws on the device.
     const Settings discrete = loadReference(dir + "discrete").settings;
-    {
-        Image probe = chart;
-        GpuFrame g(probe);
-        CHECK(!gold.gpu(g, discrete, {}));
+    CHECK(sampled(levels(onGpu(gold, chart, discrete, {}).data, gold.apply(chart, discrete, {}).data, "discrete sites (sidecar)")));
+    CHECK(sampled(levels(onGpu(gold, testFrame(), discrete, {}).data, gold.apply(testFrame(), discrete, {}).data, "discrete sites 1023x767")));
+    for (const char* key : {"Seed", "Push pull", "Halation"}) {
+        const Settings crystals = discrete.with("Discrete sites", 2).with(key, 2);
+        CHECK(sampled(levels(onGpu(gold, testFrame(), crystals, {}).data, gold.apply(testFrame(), crystals, {}).data, (std::string("crystal statistics, ") + key).c_str())));
     }
-    CHECK(Graph(Backend::Vulkan).run(chart, discrete, {}).data == Graph().run(chart, discrete, {}).data);
     // A Vulkan graph with Renderer 1: tone and gold share the resident frame.
     const Settings look = every.with("Contrast", 20).with("Warmth", 15);
     CHECK(sampled(levels(Graph(Backend::Vulkan).run(frame, look, {}).data, Graph().run(frame, look, {}).data,

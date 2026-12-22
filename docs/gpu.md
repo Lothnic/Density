@@ -332,9 +332,13 @@ needed. The double sums run in float.
 Luma: gold uses the luma binding as scratch. The CPU path returns an image without luma, and nothing
 after gold reads luma under Renderer 1 (classic grain and the film stage are off).
 
-Discrete sites stay on the CPU: `gpu()` returns false when "Discrete sites" and grain are both set. Each
-pixel draws up to thousands of hashed Bernoulli samples, and the noise plane needs a buffer that the four
-bindings do not have room for.
+Discrete sites run on the device with the CPU's own hashed draws: mode 3 or 4 counts them per class
+(Bernoulli up to 256 sites, normal above). Crystal statistics (`Discrete sites=2`) add mode 6 per layer: the
+CPU's `emitClouds` gathered per pixel into scratch, from the stock's power and sigma records
+(`crystalNoiseTables`). Parity: discrete sites mean 0.00003, p99.9 0.0001 levels, with single pixels up to
+about five levels where a draw sits on its threshold (under 0.02% of samples differ by more than 0.1);
+crystal statistics max 0.1. Discrete sites with a wide blur on a large frame (Super 8, Size 10, 24 MP)
+decline to the CPU: each blur tap redraws its sites, and a dispatch that long trips the GPU watchdog.
 
 Parity (`tests/test_gpu_renderers.cpp`, 8-bit levels, RTX 4060; llvmpipe is within 0.002 of these):
 

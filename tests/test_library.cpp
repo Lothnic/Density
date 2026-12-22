@@ -14,6 +14,7 @@
 #include <csignal>
 #include "check.h"
 #include "library.h"
+#include "media.h"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -181,6 +182,38 @@ int main() {
         for (int i = 0; i < 100; ++i) f << "not a database";
     }
     CHECK(lib.scan().empty() && !lib.search().empty());
+
+    // decodeReduced: scaled and turned like decodeStill; not for small, other-format or cut-off files.
+    {
+        const fs::path big = d / "big.jpg", cut = d / "cut.jpg", png = d / "big.png";
+        OIIO::ImageBuf buf(OIIO::ImageSpec(1600, 1200, 3, OIIO::TypeDesc::UINT8));
+        const float red[3] = {.8f, .1f, .1f}, blue[3] = {.1f, .1f, .8f};
+        OIIO::ImageBufAlgo::fill(buf, blue);
+        OIIO::ImageBufAlgo::fill(buf, red, OIIO::ROI(0, 800, 0, 1200));
+        CHECK(buf.write(png.string()));
+        buf.specmod().attribute("Orientation", 6);
+        CHECK(buf.write(big.string()));
+        auto small = decodeReduced(big, 512);
+        const Image full = decodeStill(big);
+        CHECK(small && small->width == 600 && small->height == 800 && full.width == 1200 && full.height == 1600);
+        for (auto [x, y] : {std::pair{100, 100}, {500, 100}, {100, 700}, {500, 700}})
+            for (int c = 0; c < 3; ++c)
+                CHECK(std::abs(small->data[(size_t(y) * 600 + x) * 3 + c] - full.data[(size_t(y) * 2 * 1200 + x * 2) * 3 + c]) < .02);
+        std::ifstream in(big, std::ios::binary);
+        std::string bytes{std::istreambuf_iterator<char>(in), {}};
+        write(cut, bytes.substr(0, bytes.size() / 2));
+        CHECK(!decodeReduced(cut, 512) && !decodeReduced(png, 512) && !decodeReduced(big, 1000) && !decodeReduced(d / "none.jpg", 512));
+
+        // Copies of one photo index at the same time and share one thumbnail; nothing temporary is left.
+        for (int i = 0; i < 12; ++i) fs::copy_file(big, shots / ("copy" + std::to_string(i) + ".jpg"));
+        CHECK(lib.scan().empty());
+        auto rows = byName(lib.search());
+        for (int i = 0; i < 12; ++i) CHECK(rows.count("copy" + std::to_string(i) + ".jpg") && rows["copy" + std::to_string(i) + ".jpg"].thumb == rows["copy0.jpg"].thumb);
+        CHECK(fs::exists(rows["copy0.jpg"].thumb.value()));
+        for (const auto& e : fs::directory_iterator(data / "thumbs")) CHECK(e.path().extension() == ".jpg" && e.path().stem().string().find('.') == std::string::npos);
+        for (int i = 0; i < 12; ++i) fs::remove(shots / ("copy" + std::to_string(i) + ".jpg"));
+        lib.scan();
+    }
 
     // library.fingerprint as 1.0 (below 64 KiB, between, above 128 KiB).
     const json prints = readJson("tests/ref/library/fingerprints.json");

@@ -9,7 +9,7 @@ Code: `core/film/crystal.{h,cpp}` (region render, measurements, full-frame stati
 
 ## Gold 200 previews and exports in 2.1
 
-The third grain option in the physical Gold renderer (stored as `Discrete sites=2`) takes its fluctuations from the same `emitClouds` implementation as the statistical microscope. It preserves Gold's mean density curve. The input to each noise lookup is the projected layer exposure after push speed and backing reflection. The record integrates development gain and cloud size once. Grain at 100% uses the predicted noise amplitude, while 0% preserves the original grain-free render. A 64-row strip includes neighbouring emitters and uses absolute film coordinates, so the random field continues across strip boundaries. Each layer needs one frame-sized float plane plus strip scratch space. Production renders run on the CPU for this option.
+The third grain option in the physical Gold renderer (stored as `Discrete sites=2`) takes its fluctuations from the same `emitClouds` implementation as the statistical microscope. It preserves Gold's mean density curve. The input to each noise lookup is the projected layer exposure after push speed and backing reflection. The record integrates development gain and cloud size once. Grain at 100% uses the predicted noise amplitude, while 0% preserves the original grain-free render. A 64-row strip includes neighbouring emitters and uses absolute film coordinates, so the random field continues across strip boundaries. Each layer needs one frame-sized float plane plus strip scratch space. Production renders use `gold.comp` mode 6 on Vulkan and this CPU path otherwise.
 
 The micrograph and the exported photo can differ in mean density and sampling pitch. Neither the production grain option nor the statistical microscope simulates every individual crystal. Use the regional crystal views for that. See [the capture protocol](gold-lab.md) for the missing reference measurements.
 
@@ -159,8 +159,8 @@ photons, hits, latent, developed), per-layer dye density, and a per-pixel develo
 
 Cost is proportional to film area: about 80 crystals per um^2 per layer, ~240 per um^2 for the colour
 stock. A 36 x 24 mm frame has ~2e11 crystals, so the CPU path is for microscope regions and measurement
-patches, not full frames; the GPU path renders about 0.14 billion crystals per second on an RTX 4060
-Laptop, ~25 minutes for one full frame.
+patches, not full frames; the GPU path renders about 1.9 billion crystals per second on an RTX 4060
+Laptop, a few minutes for one full frame.
 
 ## GPU (Vulkan compute)
 
@@ -176,8 +176,10 @@ when it cannot run.
   changing which pixel contains a crystal and whether a photon count reaches the latent threshold.
   Probability calculations use double precision with shared exp, log and cos functions. Dye weights
   use a float erf.
-- Pass 0: one invocation per 4 x 4 cell columns walks every crystal under them, one crystal per
-  loop step (empty cells skipped) so warps stay full. Dye density is added in 2^-32 units with int64
+- Pass 0: one invocation per 1 um cell. `fast()` takes each crystal's decisions in float and accepts them
+  only when they clear a bound on the float error; otherwise nothing is written and crystal.inc's double
+  path runs, so counts and masks equal the CPU's. Positions are taken relative to the cell, so the float
+  dye weights do not depend on the region and tiles still agree exactly. Dye density is added in 2^-32 units with int64
   atomics: exact and independent of order, so GPU tiles agree with each other exactly too.
   Pass 1: the gold scanner per output pixel, in float.
 - The GPU stops counting hits at four (it only needs latent or not). Crystals in the inspection box
@@ -196,12 +198,11 @@ and readback.
 
 | Device | Time |
 |---|---|
-| NVIDIA GeForce RTX 4060 Laptop GPU (driver 580.196.07), Vulkan | 3.85 s |
-| AMD Ryzen 7 7840HS, CPU path (one thread) | 84.3 s |
+| NVIDIA GeForce RTX 4060 Laptop GPU (driver 580.196.07), Vulkan | 0.28 s (2.1.2: 3.85 s) |
+| AMD Ryzen 7 7840HS, CPU path (16 threads) | 13.0 s (2.1.2, one thread: 84.3 s) |
 
-About 22x (before the fit, with 7.2 million crystals: 62 ms against 1516 ms). The CPU path is single-threaded: threads would need a fixed partition of the cells to keep
-tiles bit-identical. On the GPU most of the time goes to double-precision arithmetic (consumer GPUs
-run it at 1/64 rate); a float decision path would need the same guarantees without FMA contraction.
+About 47x. The CPU path gives each thread a strip of output rows; a crystal whose cloud crosses strips is
+visited by each, in the same global cell order, so any thread count gives the same bits.
 
 ## Measurements
 

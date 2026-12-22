@@ -51,8 +51,8 @@ struct CrystalPush {
     uint64_t seedKey;
     int planes, density, mask, counts, rgb, tables;
 };
-// Runs crystal.comp on host[bytes] in place: the cell pass over cellsX x cellsY cell columns, then
+// Runs crystal.comp on host[bytes] in place: the cell pass over cellsX x cellsY columns of cellsZ cells (all layers), then
 // the scan over width x height. Throws when the device lacks 64-bit integers, doubles or int64 atomics.
-void crystalDispatch(void* host, size_t bytes, const CrystalPush& push, uint32_t cellsX, uint32_t cellsY,
+void crystalDispatch(void* host, size_t bytes, const CrystalPush& push, uint32_t cellsX, uint32_t cellsY, uint32_t cellsZ,
                      uint32_t width, uint32_t height);
 #endif

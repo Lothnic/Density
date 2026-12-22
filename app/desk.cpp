@@ -52,10 +52,7 @@ QString Desk::renderer() const {
     // This getter runs during QML binding evaluation. Never probe the GPU here.
     const Settings& grade = g_.settings();
     if (grade.integer("Renderer") == 2) return "Tube · " + v_.rendererName();
-    if (grade.integer("Renderer") == 1) {
-        if (grade.integer("Discrete sites") && grade.integer("Grain")) return "Physical · CPU";
-        return "Physical · " + v_.rendererName();
-    }
+    if (grade.integer("Renderer") == 1) return "Physical · " + v_.rendererName();
     return v_.rendererName();
 }
 

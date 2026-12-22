@@ -6,6 +6,7 @@
     { "name": "openimageio", "features": ["libraw", "ffmpeg"] },
     "opencolorio",
     "libraw",
+    "libjpeg-turbo",
     "lcms",
     "openssl",
     "zlib",

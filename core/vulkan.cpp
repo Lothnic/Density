@@ -311,10 +311,10 @@ std::string deviceName(bool hardware){
     if(hardware && g.software)return "CPU / C++20";
     return (g.software?"Vulkan software / ":"Vulkan / ")+g.name;
 }
-void crystalDispatch(void* host,size_t bytes,const CrystalPush& push,uint32_t cellsX,uint32_t cellsY,uint32_t width,
+void crystalDispatch(void* host,size_t bytes,const CrystalPush& push,uint32_t cellsX,uint32_t cellsY,uint32_t cellsZ,uint32_t width,
                      uint32_t height){
-    // crystal.comp pass 0: 8 x 8 invocations of BLOCK x BLOCK (4 x 4) cell columns each.
-    const uint32_t groups[2][3]={{(cellsX+31)/32,(cellsY+31)/32,1},{(width+7)/8,(height+7)/8,1}};
+    // crystal.comp pass 0: 8 x 8 invocations of one cell each, a slice per um of depth over all layers.
+    const uint32_t groups[2][3]={{(cellsX+7)/8,(cellsY+7)/8,cellsZ},{(width+7)/8,(height+7)/8,1}};
     std::lock_guard lock(renderLock);
     gpu().crystal(host,bytes,push,groups);
 }

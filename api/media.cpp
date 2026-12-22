@@ -8,6 +8,8 @@
 #include <libraw/libraw.h>
 
 #include <algorithm>
+#include <csetjmp>
+#include <cstdio>
 #include <charconv>
 #include <cmath>
 #include <deque>
@@ -15,6 +17,8 @@
 #include <mutex>
 #include <numeric>
 #include <stdexcept>
+
+#include <jpeglib.h>
 
 #include "pil.h"
 #include "resample.h"
@@ -395,6 +399,63 @@ Image decodeStill(const fs::path& path) {
     }
     if (!openStill(path)) fail("Cannot open image: " + path.string());
     return readStill(path);
+}
+
+// libjpeg's scaled decode into px; false when it does not apply or the file is damaged. libjpeg reports
+// errors by longjmp: px, w and h belong to the caller, and nothing here has a destructor.
+static bool scaledJpeg(FILE* file, int side, vector<uint8_t>& px, int& w, int& h) {
+    struct Error : jpeg_error_mgr {
+        jmp_buf jump;
+    } err;
+    jpeg_decompress_struct c;
+    c.err = jpeg_std_error(&err);
+    err.error_exit = [](j_common_ptr p) { longjmp(static_cast<Error*>(p->err)->jump, 1); };  // default: exit()
+    err.output_message = [](j_common_ptr) {};
+    jpeg_create_decompress(&c);
+    if (setjmp(err.jump)) {
+        jpeg_destroy_decompress(&c);
+        return false;
+    }
+    jpeg_stdio_src(&c, file);
+    jpeg_read_header(&c, TRUE);
+    c.scale_num = 1, c.scale_denom = 8;
+    while (c.scale_denom > 1 && int(max(c.image_width, c.image_height) / c.scale_denom) < side) c.scale_denom /= 2;
+    const bool use = c.scale_denom > 1 && c.num_components != 4;
+    if (use) {
+        c.out_color_space = JCS_RGB;
+        jpeg_start_decompress(&c);
+        w = int(c.output_width), h = int(c.output_height);
+        px.resize(size_t(w) * h * 3);
+        while (c.output_scanline < c.output_height) {
+            JSAMPROW row = &px[size_t(c.output_scanline) * w * 3];
+            jpeg_read_scanlines(&c, &row, 1);
+        }
+        jpeg_finish_decompress(&c);
+    }
+    jpeg_destroy_decompress(&c);
+    return use && !err.num_warnings;
+}
+
+optional<Image> decodeReduced(const fs::path& path, int side) {
+    if (isRaw(path)) return nullopt;
+    int orientation = 1, w = 0, h = 0;
+    {
+        auto in = openStill(path);
+        if (!in || string(in->format_name()) != "jpeg") return nullopt;
+        orientation = in->spec().get_int_attribute("Orientation", 1);
+    }
+    unique_ptr<FILE, int (*)(FILE*)> file(fopen(path.string().c_str(), "rb"), fclose);
+    vector<uint8_t> px;
+    if (!file || !scaledJpeg(file.get(), side, px, w, h)) return nullopt;
+    OIIO::ImageBuf buf(OIIO::ImageSpec(w, h, 3, OIIO::TypeDesc::UINT8), px.data());
+    buf.specmod().attribute("Orientation", orientation);
+    buf = OIIO::ImageBufAlgo::reorient(buf);  // as readStill
+    const OIIO::ImageSpec& s = buf.spec();
+    Image out(s.width, s.height);
+    vector<uint8_t> level(out.data.size());
+    buf.get_pixels(OIIO::ROI(s.x, s.x + s.width, s.y, s.y + s.height, 0, 1, 0, 3), OIIO::TypeDesc::UINT8, level.data());
+    for (size_t i = 0; i < level.size(); ++i) out.data[i] = level[i] / 255.f;
+    return out;
 }
 
 Image developRaw(const fs::path& path, int width, int height, const Settings& s) {

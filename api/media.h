@@ -40,6 +40,9 @@ void checkStillSize(int64_t width, int64_t height);
 // Still as an 8-bit sRGB proof in float (media._rgb8 rules: EXIF transposed; 16/32-bit grey scaled
 // by >>8, float grey clipped, then RGB). RAW: rawdev.load, the camera development at its own size.
 Image decodeStill(const std::filesystem::path& path);
+// A JPEG decoded at 1/2, 1/4 or 1/8 size with its long side still at least `side` px, for thumbnails.
+// nullopt when that does not apply (not a JPEG, already small, CMYK, damaged): use decodeStill.
+std::optional<Image> decodeReduced(const std::filesystem::path& path, int side);
 // rawdev.apply: redevelop a RAW proof of size w x h with the grade's RAW exposure/temp/tint in linear
 // light. All three at 0 return the proof unchanged. The developed source is cached (two files).
 Image developRaw(const std::filesystem::path& path, int width, int height, const Settings& s);

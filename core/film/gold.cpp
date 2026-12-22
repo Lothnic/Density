@@ -286,8 +286,9 @@ void blur(std::vector<float>& data, int width, int height, int channels, int cha
     // scipy filters axis 0 (rows) first, then axis 1, rounding to float32 in between.
     for (int pass = 0; pass < 2; ++pass) {
         int n = pass ? width : height, lines = pass ? height : width;
-        std::vector<float> line(n);
+        #pragma omp parallel for schedule(static)
         for (int l = 0; l < lines; ++l) {
+            std::vector<float> line(n);
             auto at = [&](int i) -> float& {
                 return data[(size_t(pass ? l : i) * width + (pass ? i : l)) * channels + channel];
             };
@@ -306,6 +307,7 @@ Image render(const Image& x, const RenderOptions& o) {
     const int w = x.width, h = x.height;
     const size_t n = size_t(w) * h;
     Image linear(w, h), base(w, h), out(w, h);
+#pragma omp parallel for schedule(static)
     for (size_t i = 0; i < x.data.size(); ++i) {
         linear.data[i] = decode(x.data[i]);
         base.data[i] = o.ev ? encode(linear.data[i] * float(std::exp2(o.ev))) : std::clamp(x.data[i], 0.f, 1.f);
@@ -317,6 +319,7 @@ Image render(const Image& x, const RenderOptions& o) {
     const float gain = pl.gain, scale = pl.scale;
     const Mat3& proj = pl.proj;
     std::vector<float> e(n * 3);
+#pragma omp parallel for schedule(static)
     for (size_t p = 0; p < n; ++p)
         for (int k = 0; k < 3; ++k) {
             const float* l = &linear.data[p * 3];
@@ -341,6 +344,7 @@ Image render(const Image& x, const RenderOptions& o) {
     }
     std::vector<float> noise(grain ? n * 3 : 0);
     const uint64_t seedKey = mix64(o.seed);
+#pragma omp parallel for schedule(static)
     for (size_t p = 0; p < n; ++p) {
         Vec3 hv = {e[p * 3], e[p * 3 + 1], e[p * 3 + 2]}, d, var;
         latent(hv, d, &var);
@@ -382,6 +386,7 @@ Image render(const Image& x, const RenderOptions& o) {
         for (size_t i = 0; i < out.data.size(); ++i)
             out.data[i] = std::max(0.f, out.data[i] + float(grain) * noise[i]);
     }
+#pragma omp parallel for schedule(static)
     for (size_t p = 0; p < n; ++p) {
         const float scaleDensity = crystals ? 1.f : gain;
         Vec3 d = {out.data[p * 3] * scaleDensity, out.data[p * 3 + 1] * scaleDensity, out.data[p * 3 + 2] * scaleDensity};
@@ -428,20 +433,21 @@ struct GoldPush {
     uint32_t seedLo, seedHi;
     float halo, scale, gain, grain, sites, mix, evGain;
     float proj[9];
+    int tables;
 };
 }  // namespace
 
 // gold.comp, per channel c (the film model is per layer until the scan): 1 vertical halation blur of
 // the exposure into luma (scratch), 2 exposure (+ horizontal blur) into binding 1, 3 vertical blur of
 // the grain noise into luma, 4 developed density (+ horizontal blur of the noise) into binding 1;
-// then 5 scan, shoulder and mix into the frame. Luma is not read after this stage under Renderer 1
+// then 5 scan, shoulder and mix into the frame. Crystal statistics: 6 gathers the noise
+// clouds into luma and 4 adds them. Luma is not read after this stage under Renderer 1
 // (classic grain and the film stage are off), and the CPU path drops it.
 bool GoldStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const {
     if (s.integer("Renderer") != 1) return true;
     const gold::RenderOptions o = options(s, f);
-    // ponytail: discrete sites stay on the CPU: up to thousands of hashed Bernoulli draws per pixel
-    // and a noise plane the frame's bindings have no room for. Fast-variance grain is ported.
-    if (o.grain && (o.discrete || o.crystalGrain)) return false;
+    const bool crystals = o.grain && o.crystalGrain;
+    uint64_t crystalKeys[3];
     GoldPush q{};
     q.w = g.width(), q.h = g.height(), q.x0 = o.x, q.y0 = o.y;
     q.mix = float(o.mix), q.evGain = float(std::exp2(o.ev));
@@ -467,16 +473,29 @@ bool GoldStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const {
             q.haloTaps = int(w.size()) / 2, q.flags |= 2;
             t.insert(t.end(), w.begin(), w.end());
         }
-        if (pl.grain) q.flags |= 4;
+        if (pl.grain) q.flags |= 4 | (o.discrete ? 16 : 0);
         if (pl.grain && pl.radius > .25) {
             const std::vector<double> w = gold::gaussian(pl.radius);
             q.noiseTaps = int(w.size()) / 2, q.flags |= 8;
+            // ponytail: each tap redraws its pixel's sites, and one submission of many seconds trips the GPU
+            // watchdog on integrated parts. Past this the CPU renders; store the raw noise to lift it.
+            if (o.discrete && double(q.w) * q.h * q.noiseTaps > 5e8) return false;
             t.insert(t.end(), w.begin(), w.end());
+        }
+        if (crystals) {
+            CrystalSettings cs;
+            cs.time = o.time, cs.temp = o.temp, cs.push = o.push;
+            double largest;
+            q.flags = (q.flags & ~(4 | 8 | 16)) | 32;
+            q.sites = float(pl.pitch), q.grain = float(o.grain), q.tables = int(t.size());
+            crystalNoiseTables(cs, o.seed - uint32_t(o.frame), o.frame, t, crystalKeys, largest);
+            q.noiseTaps = int(std::ceil(3 * largest / pl.pitch));
         }
         for (int c = 0; c < 3; ++c) {
             if (o.halo) passes.push_back({1, c});
             passes.push_back({2, c});
             if (q.flags & 8) passes.push_back({3, c});
+            if (crystals) passes.push_back({6, c});
             passes.push_back({4, c});
         }
     }
@@ -484,6 +503,7 @@ bool GoldStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const {
 #ifdef WITH_VULKAN
     for (auto [mode, c] : passes) {
         q.mode = mode, q.ch = c;
+        if (crystals) q.seedLo = uint32_t(crystalKeys[c]), q.seedHi = uint32_t(crystalKeys[c] >> 32);
         g.pass(gold_comp, sizeof gold_comp, q, uint32_t(q.w + 15) / 16, uint32_t(q.h + 15) / 16, t);
     }
 #endif

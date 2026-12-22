@@ -14,10 +14,12 @@ pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET OpenImageIO OpenColorIO lcms2 zl
 target_link_libraries(lumencore2 PUBLIC PkgConfig::DEPS PRIVATE OpenSSL::Crypto nlohmann_json::nlohmann_json)
 if(OpenMP_CXX_FOUND)
   target_link_libraries(lumencore2 PRIVATE OpenMP::OpenMP_CXX)
+  set(LUMEN_OMP OpenMP::OpenMP_CXX)
 endif()
 # Crystal engine C API for the 1.x bridge (core/crystal_c.h).
 add_library(lumencrystal SHARED crystal_c.cpp film/crystal.cpp film/gold.cpp tone.cpp settings.cpp image.cpp)
 target_include_directories(lumencrystal PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(lumencrystal PRIVATE ${LUMEN_OMP})
 if(LUMEN_VULKAN)
   find_package(Vulkan REQUIRED)
   find_program(GLSLANG glslangValidator REQUIRED)

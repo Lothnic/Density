@@ -1,6 +1,6 @@
 # Lumen Desk 2.0 (C++20). The 1.0 Python app and native/ stay beside it until the port completes.
 cmake_minimum_required(VERSION 3.24)
-project(lumendesk2 VERSION 2.1.2 LANGUAGES C CXX)
+project(lumendesk2 VERSION 2.1.3 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -45,9 +45,10 @@ target_link_libraries(lumenapi INTERFACE lumenformats)
 
 # api/library.h (1.0 library.py).
 find_package(PkgConfig REQUIRED)
+find_package(Threads REQUIRED)
 add_library(lumenlibrary STATIC api/library.cpp)
 target_include_directories(lumenlibrary PUBLIC api)
-target_link_libraries(lumenlibrary PUBLIC lumencore2 PRIVATE lumenproject nlohmann_json::nlohmann_json SQLite::SQLite3 OpenSSL::Crypto lumenmedia)
+target_link_libraries(lumenlibrary PUBLIC lumencore2 PRIVATE Threads::Threads lumenproject nlohmann_json::nlohmann_json SQLite::SQLite3 OpenSSL::Crypto lumenmedia)
 target_link_libraries(lumenapi INTERFACE lumenlibrary)
 
 # export lane: stills, sequences and movies (FFmpeg libraries through pkg-config).
@@ -101,7 +102,8 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(MEDIA REQUIRED IMPORTED_TARGET libavformat libavcodec libavfilter libavutil libraw_r)
 add_library(lumenmedia STATIC api/media.cpp)
 target_include_directories(lumenmedia PUBLIC api)
-target_link_libraries(lumenmedia PUBLIC lumencore2 PRIVATE PkgConfig::MEDIA)
+find_package(JPEG REQUIRED)  # reduced-size decode for thumbnails; OpenImageIO already needs it
+target_link_libraries(lumenmedia PUBLIC lumencore2 PRIVATE PkgConfig::MEDIA JPEG::JPEG)
 target_link_libraries(lumenapi INTERFACE lumenmedia)
 add_executable(test_media tests/test_media.cpp)
 target_link_libraries(test_media PRIVATE lumenmedia nlohmann_json::nlohmann_json)

@@ -1,10 +1,10 @@
-# Lumen Desk 2.1.2
+# Lumen Desk 2.1.3
 
 Lumen Desk is a desktop photo and single-clip video editor with a C++20 rendering engine and a Qt 6 interface. This integration build combines the redesigned controls, Vulkan rendering, camera simulation and two zoomable workspaces. The [2.0 reference results](docs/2.0.md) describe compatibility with the Python renderer. The [crystal model](docs/crystal.md) remains experimental. Its granularity target is an estimate pending independent film measurements.
 
 ## Run
 
-Download LumenDesk-2.1.2-x86_64.AppImage, make it executable and run it. `LumenDesk-2.1.2-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
+Download LumenDesk-2.1.3-x86_64.AppImage, make it executable and run it. `LumenDesk-2.1.3-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
 
 Workspaces: Library (Ctrl+L), Develop, Film Lab, Motion, Microscope and Deliver (Ctrl+E). Projects are 1.0's v5 `.lumen` files, and recipes and user stocks use the 1.0 formats.
 
@@ -16,7 +16,7 @@ The welcome chart and Looks thumbnails run on CPU workers. When a photo or video
 
 If the window stops responding, launch with `--safe-mode` to use software drawing and CPU processing for that session. The 3D crystal views require hardware-accelerated Qt Quick and may be blank in this mode. Use the 2D microscope views instead. Run without this flag to restore automatic selection.
 
-    APPIMAGE_EXTRACT_AND_RUN=1 ./LumenDesk-2.1.2-x86_64.AppImage --safe-mode
+    APPIMAGE_EXTRACT_AND_RUN=1 ./LumenDesk-2.1.3-x86_64.AppImage --safe-mode
 
 For diagnostics, `--check-startup` loads the welcome screen without opening a project, checks that the preview and Looks finish, measures event-loop pauses and exits. On Linux, `--check-open` also clicks Open and loads the bundled test chart through the file picker. Both checks support `--safe-mode`.
 
@@ -49,7 +49,7 @@ Tests_2.0.0.txt records the earlier 2.0 release run.
 
 ## GPU
 
-Vulkan compute accelerates input conversion, tone, optics, ageing, the Gold renderer, film, damage, prints, texture, the crystal engine and Tube. Tube retains target charge across video frames and can resume on the CPU if a device operation fails. Frame borders, discrete sites and the new Gold crystal statistics run on the CPU. The CPU is also the fallback for unavailable hardware or unsupported buffers. Set `LUMEN_BACKEND=auto|cpu|vulkan` for export. See [GPU design](docs/gpu.md) and [benchmarks](docs/performance.md).
+Vulkan compute accelerates input conversion, tone, optics, ageing, the Gold renderer, film, damage, prints, texture, the crystal engine and Tube. Tube retains target charge across video frames and can resume on the CPU if a device operation fails. Frame borders run on the CPU. The CPU is also the fallback for unavailable hardware or unsupported buffers. Set `LUMEN_BACKEND=auto|cpu|vulkan` for export. See [GPU design](docs/gpu.md) and [benchmarks](docs/performance.md).
 
 Earlier RTX 4060 Laptop GPU measurements used a Ryzen 7 7840HS. These medians predate the new Tube path and crystal statistics mode.
 

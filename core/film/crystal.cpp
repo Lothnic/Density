@@ -5,6 +5,9 @@
 #include <bit>
 #include <cstring>
 #include <stdexcept>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #ifdef WITH_VULKAN
 #include "film.h"
@@ -191,17 +194,41 @@ std::vector<double> setup(const CrystalStock& stock, const Develop& d, long gx, 
 // order, so overlapping regions sum identically.
 void simulate(const std::vector<double>& p, const float* planes, uint64_t seedKey, int only, std::vector<double>& density,
               CrystalInspect* inspect) {
-    Kernel k{p.data(), planes, seedKey, density.data(), inspect, false};
-    const int cx = int(p[C_CX]), cy = int(p[C_CY]), nx = int(p[C_NX]), ny = int(p[C_NY]);
-    for (int L = 0; L < int(p[C_LAYERS]); ++L) {
-        if (only >= 0 && L != only) continue;
-        const int bottom = int(p[C_L(L) + L_BOTTOM]), top = int(p[C_L(L) + L_TOP]);
-        for (int y = cy; y < cy + ny; ++y)
-            for (int x = cx; x < cx + nx; ++x)
-                for (int z = bottom; z < top; ++z) {
-                    const uint64_t key = k.cellKey(L, x, y, z);
-                    for (int i = 0, n = k.population(L, key); i < n; ++i) k.crystal(L, x, y, z, key, i);
-                }
+    const int cx = int(p[C_CX]), nx = int(p[C_NX]), ow = int(p[C_OW]), oh = int(p[C_OH]), layers = int(p[C_LAYERS]);
+    // One strip of output rows per thread. A strip visits every cell whose clouds reach it, in the global
+    // order, so each pixel sums the same terms in the same order for any number of strips.
+    int strips = 1;
+#ifdef _OPENMP
+    strips = std::clamp(omp_get_max_threads(), 1, std::max(1, oh));
+#pragma omp parallel for schedule(static, 1)
+#endif
+    for (int s = 0; s < strips; ++s) {
+        const int r0 = int(int64_t(oh) * s / strips), rows = int(int64_t(oh) * (s + 1) / strips) - r0;
+        std::vector<double> q = p, part(size_t(layers) * ow * rows);
+        q[C_GY] = p[C_GY] + r0, q[C_OH] = rows;
+        const double reach = 3 * p[C_SIGMA] * 2;  // as setup()
+        const int y0 = std::max(int(p[C_CY]), int(std::floor(q[C_GY] * p[C_PX] - reach)) - 1);
+        const int y1 = std::min(int(p[C_CY] + p[C_NY]), int(std::floor((q[C_GY] + rows) * p[C_PX] + reach)) + 1);
+        CrystalInspect mine;  // counts and masks only: list() fills the box
+        if (inspect) mine.limit = 0, mine.counts.assign(size_t(layers) * 3, 0), mine.developed.assign(size_t(ow) * rows, 0);
+        Kernel k{q.data(), planes, seedKey, part.data(), inspect ? &mine : nullptr, false};
+        for (int L = 0; L < layers; ++L) {
+            if (only >= 0 && L != only) continue;
+            const int bottom = int(p[C_L(L) + L_BOTTOM]), top = int(p[C_L(L) + L_TOP]);
+            for (int y = y0; y < y1; ++y)
+                for (int x = cx; x < cx + nx; ++x)
+                    for (int z = bottom; z < top; ++z) {
+                        const uint64_t key = k.cellKey(L, x, y, z);
+                        for (int i = 0, n = k.population(L, key); i < n; ++i) k.crystal(L, x, y, z, key, i);
+                    }
+            std::copy_n(&part[size_t(L) * ow * rows], size_t(ow) * rows, &density[(size_t(L) * oh + r0) * ow]);
+        }
+        if (!inspect) continue;
+        std::copy(mine.developed.begin(), mine.developed.end(), inspect->developed.begin() + ptrdiff_t(r0) * ow);
+#ifdef _OPENMP
+#pragma omp critical
+#endif
+        for (size_t i = 0; i < mine.counts.size(); ++i) inspect->counts[i] += mine.counts[i];
     }
 }
 
@@ -440,6 +467,29 @@ Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t
         std::vector<float> tables{float(stock.mono), grey[0], grey[1], grey[2]};
         std::vector<float> scan = gold::scanTables();
         tables.insert(tables.end(), scan.begin(), scan.end());
+        // Cell population CDF per layer (64 steps of poisson()'s recurrence, -1: use the exact sampler), then
+        // 48 floats per layer for fast() in crystal.comp: the values below, class sensitivities, class CDF.
+        for (int L = 0; L < layers; ++L) {
+            const double mean = prm[C_L(L) + L_COUNT];
+            Kernel k;
+            double q = k.dexp(-mean), c = q;
+            for (int i = 0; i < 64; ++i) {
+                tables.push_back(mean < 30 ? float(c) : -1.f);
+                q *= mean / double(i + 1);
+                c += q;
+            }
+        }
+        for (int L = 0; L < layers; ++L) {
+            const double* l = &prm[C_L(L)];
+            const double ipx = prm[C_IPX];
+            for (double v : {ipx, prm[C_IPITCH], l[L_TABULAR], l[L_DIAMETER], l[L_SPREAD], l[L_ASPECT], l[L_PHOTONS] * l[L_QE],
+                             l[L_YIELD] * prm[C_DEV] * ipx * ipx, prm[C_SIGMA] * ipx, prm[C_PDEV], prm[C_FOG], prm[C_CONSTANT],
+                             prm[C_OW], prm[C_OH], prm[C_BW], prm[C_BH]})
+                tables.push_back(float(v));
+            for (int r = 0; r < 32; ++r) tables.push_back(float(l[L_CLASS + r]));
+        }
+        uint32_t depth = 0;
+        for (int L = 0; L < layers; ++L) depth += uint32_t(prm[C_L(L) + L_TOP] - prm[C_L(L) + L_BOTTOM]);
         size_t at = prm.size() * 8;
         auto place = [&](size_t bytes, size_t unit) {
             at = (at + 7) / 8 * 8;
@@ -461,7 +511,7 @@ Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t
         std::memcpy(bytes + push.planes * 4, planes.data(), planes.size() * 4);
         std::memcpy(bytes + push.tables * 4, tables.data(), tables.size() * 4);
         try {
-            crystalDispatch(bytes, buffer.size() * 8, push, uint32_t(prm[C_NX]), uint32_t(prm[C_NY]), uint32_t(ow),
+            crystalDispatch(bytes, buffer.size() * 8, push, uint32_t(prm[C_NX]), uint32_t(prm[C_NY]), depth, uint32_t(ow),
                             uint32_t(oh));
             Image out(ow, oh);
             std::memcpy(out.data.data(), bytes + push.rgb * 4, n * 12);
@@ -486,6 +536,7 @@ Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t
 
     std::vector<double> density(layers * n);
     simulate(prm, planes.data(), seedKey(stock, seed, frame), -1, density, inspect);
+    if (inspect) list(prm, planes.data(), seedKey(stock, seed, frame), inspect);
     if (inspect) inspect->density.assign(density.begin(), density.end());
     return scan(stock, density, ow, oh);
 }
@@ -544,6 +595,25 @@ void emitClouds(double* plane, Kernel& field, int L, const std::vector<float>& p
         }
 }
 }  // namespace
+
+void crystalNoiseTables(const CrystalSettings& s, uint32_t seed, int frame, std::vector<float>& tables,
+                        uint64_t keys[3], double& largest) {
+    static const CrystalStock stock = colourStock();
+    const uint64_t noiseKey = key(seedKey(stock, seed, frame), 0x57a7);
+    std::vector<float> t[3];
+    largest = 0;
+    for (int L = 0; L < 3; ++L) {
+        const auto& record = stock.layers[L];
+        std::vector<float> mean, power, sigma;
+        if (nominal(s)) power = record.power, sigma = record.sigma;
+        else grainRecord(stock, L, s, mean, power, sigma);
+        largest = std::max(largest, double(*std::max_element(sigma.begin(), sigma.end())));
+        t[record.dye] = power;
+        t[record.dye].insert(t[record.dye].end(), sigma.begin(), sigma.end());
+        keys[record.dye] = key(noiseKey, uint64_t(L));
+    }
+    for (auto& v : t) tables.insert(tables.end(), v.begin(), v.end());
+}
 
 void addCrystalNoise(Image& noise, const std::vector<float>& exposure, const CrystalSettings& s,
                      uint32_t seed, int frame, int x, int y, double pitch, double amount) {

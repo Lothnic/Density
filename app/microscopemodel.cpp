@@ -96,18 +96,18 @@ void MicroscopeBackend::setSource(const QString& path) {
 void MicroscopeBackend::setImage(const Image& display, const QString& path, int exposure) {
     if (!display.width) return;
     exposure_ = exposure;
-    const double u = cx >= 0 ? cx / linear.width : -1, v = cy >= 0 ? cy / linear.height : -1;
+    const double u = cx >= 0 ? cx / linear->width : -1, v = cy >= 0 ? cy / linear->height : -1;
     source_ = path;
     {
         QMutexLocker hold(&lock);
         frame_ = toQImage(display);
     }
     ++sources;
-    linear = display;
-    linear.luma.clear();
-    for (float& x : linear.data) x = ::linear(x);
-    cx = u >= 0 ? u * linear.width : -1;
-    cy = v >= 0 ? v * linear.height : -1;
+    auto next = std::make_shared<Image>(display.width, display.height);  // renders in flight keep the old frame
+    for (size_t i = 0; i < display.data.size(); ++i) next->data[i] = ::linear(display.data[i]);
+    linear = std::move(next);
+    cx = u >= 0 ? u * linear->width : -1;
+    cy = v >= 0 ? v * linear->height : -1;
     emit sourceChanged();
     emit changed();
     if (cx >= 0) render();
@@ -154,9 +154,9 @@ void MicroscopeBackend::setMagnification(int m) {
 
 QRect MicroscopeBackend::region() const {
     const int side = std::max(1, view / scale);
-    const int w = std::min(side, linear.width), h = std::min(side, linear.height);
-    const int x = std::clamp(int(std::lround(cx - w / 2.)), 0, linear.width - w);
-    const int y = std::clamp(int(std::lround(cy - h / 2.)), 0, linear.height - h);
+    const int w = std::min(side, linear->width), h = std::min(side, linear->height);
+    const int x = std::clamp(int(std::lround(cx - w / 2.)), 0, linear->width - w);
+    const int y = std::clamp(int(std::lround(cy - h / 2.)), 0, linear->height - h);
     return {x, y, w, h};
 }
 
@@ -189,8 +189,8 @@ void MicroscopeBackend::setDeveloped(bool d) {
 }
 
 double MicroscopeBackend::umPerPixel() const {
-    if (!linear.width) return 0;
-    return crystalSettings(grade).gate * 1000 / std::max(linear.width, linear.height) / scale;
+    if (!linear->width) return 0;
+    return crystalSettings(grade).gate * 1000 / std::max(linear->width, linear->height) / scale;
 }
 
 double MicroscopeBackend::scaleBarUm() const {
@@ -216,9 +216,9 @@ QString MicroscopeBackend::info() const {
 }
 
 void MicroscopeBackend::pick(double u, double v) {
-    if (!linear.width) return;
-    cx = std::clamp(u, 0., 1.) * linear.width;
-    cy = std::clamp(v, 0., 1.) * linear.height;
+    if (!linear->width) return;
+    cx = std::clamp(u, 0., 1.) * linear->width;
+    cy = std::clamp(v, 0., 1.) * linear->height;
     emit changed();
     render();
 }
@@ -257,9 +257,9 @@ void MicroscopeBackend::render() {
     if (stale) return;
     MicroscopeRequest q;
     if (qEnvironmentVariable("LUMEN_BACKEND").toLower() == "cpu") q.device = CrystalDevice::Cpu;
-    q.linear = linear;  // ponytail: copies the frame per request; share it when frames get large
-    q.fullWidth = linear.width;
-    q.fullHeight = linear.height;
+    q.linear = linear;
+    q.fullWidth = linear->width;
+    q.fullHeight = linear->height;
     const QRect r = region();
     q.region = {r.x(), r.y(), r.width(), r.height(), 0, scale};
     q.grade = grade;

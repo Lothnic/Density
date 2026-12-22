@@ -3,6 +3,7 @@
 // docs/crystal.md) with inspection buffers, plus 1.0's grain inspector (inspector.py: the same grade
 // with and without grain, side by side or as an amplified difference, at 100/200/400 %).
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include "film/crystal.h"
@@ -20,7 +21,7 @@ enum class MicroscopeMode {
 };
 
 struct MicroscopeRequest {
-    Image linear;            // linear RGB of the full frame (or of region + margin, see crystalMargin)
+    std::shared_ptr<const Image> linear;  // linear RGB of the full frame (or of region + margin, see crystalMargin)
     int fullWidth = 0, fullHeight = 0;
     CrystalRegion region;    // image pixels; scale = output pixels per image pixel (zoom)
     Settings grade;          // ev, development, push, halation and gate come from the grade

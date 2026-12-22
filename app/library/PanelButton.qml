@@ -15,20 +15,19 @@ Button {
     contentItem: Row {
         spacing: 6
         leftPadding: control.sink
-        topPadding: control.sink
         PixelIcon {
             visible: control.glyph !== ""
             name: control.glyph
-            anchors.verticalCenter: parent.verticalCenter
+            anchors { verticalCenter: parent.verticalCenter; verticalCenterOffset: control.sink }
             color: label.color
         }
         Label {
             id: label
             text: control.text
             font: control.font
-            height: parent.height
+            // Never sized from the row: a height that depends on its parent's grows forever while pressed.
+            anchors { verticalCenter: parent.verticalCenter; verticalCenterOffset: control.sink }
             color: !control.enabled ? Theme.faint : control.primary ? Theme.secondaryText : Theme.text
-            verticalAlignment: Text.AlignVCenter
         }
     }
     background: PixelBox {

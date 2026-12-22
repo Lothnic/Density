@@ -59,12 +59,16 @@ MicroscopeResult inspect(const MicroscopeRequest& r) {
     const uint32_t seed = r.seed + uint32_t(r.grade.integer("Seed"));
     CrystalRegion region = r.region;
     // A full frame is cropped here with the margin the engine needs; a pre-cropped input brings its own.
-    Image input = r.linear;
-    if (r.linear.width == r.fullWidth && r.linear.height == r.fullHeight) {
+    Image cropped;
+    if (!r.linear) throw std::invalid_argument("The microscope needs an image");
+    const Image* source = r.linear.get();
+    if (r.linear->width == r.fullWidth && r.linear->height == r.fullHeight) {
         region.margin = std::max(region.margin, crystalMargin(stock, cs, r.fullWidth, r.fullHeight));
-        input = crop(r.linear, region.x - region.margin, region.y - region.margin, region.width + 2 * region.margin,
+        cropped = crop(*r.linear, region.x - region.margin, region.y - region.margin, region.width + 2 * region.margin,
                      region.height + 2 * region.margin);
+        source = &cropped;
     }
+    const Image& input = *source;
     const int ow = region.width * region.scale, oh = region.height * region.scale;
     MicroscopeResult out;
     out.device = "CPU";

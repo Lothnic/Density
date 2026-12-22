@@ -75,6 +75,13 @@ int main(int argc, char** argv) {
     // The welcome card and shortcut must open the same non-blocking picker.
     auto* open = qobject_cast<QQuickItem*>(find("emptyOpen"));
     CHECK(open && open->isVisible());
+    // Held down, the button must not grow: 2.1.2 and earlier grew every layout pass, which froze on Wayland.
+    const double resting = open->height();
+    QTest::mousePress(window, Qt::LeftButton, {}, open->mapToScene(open->boundingRect().center()).toPoint());
+    QTest::qWait(300);
+    CHECK(open->property("down").toBool() && open->height() == resting);
+    QTest::mouseRelease(window, Qt::LeftButton, {}, QPoint(2, 2));  // outside: no click
+    CHECK(!shown("openDialog"));
     QTest::mouseClick(window, Qt::LeftButton, {}, open->mapToScene(open->boundingRect().center()).toPoint());
     CHECK(QTest::qWaitFor([] { return shown("openDialog"); }, 3000));
     answer("openDialog", "reject");

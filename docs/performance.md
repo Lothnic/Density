@@ -24,6 +24,33 @@ What each section times:
 - `crystal`: Microscope `inspect` (Render mode) of a 256 px view at 1x and 4x zoom on the 24 MP frame.
 - `stages`: each graph stage on its own (profiling aid; no perf counters on this machine).
 
+## 2.1.3: CPU-bound paths
+
+RTX 4060 Laptop, 1080p frames and a 24 MP source, ms (median). Output: CPU paths and frame borders are
+bit-identical to 2.1.2; GPU parity is in `docs/gpu.md` and `docs/crystal.md`.
+
+| Path | 2.1.2 | 2.1.3 | |
+|---|---|---|---|
+| Library scan, 12 JPEGs of 24 MP | 9518 | 246 | 39x |
+| Gold, crystal statistics, 1080p | 1367 | 21 | 66x |
+| Gold, discrete sites, 1080p | 7725 | 142 | 54x |
+| Microscope 1x (Vulkan) | 4291 | 347 | 12x |
+| Microscope 4x (Vulkan) | 507 | 44 | 12x |
+| Microscope 16x (Vulkan) | 264 | 15 | 17x |
+| Microscope 64x (Vulkan) | 778 | 17 | 45x |
+| Microscope 4x (CPU) | 7000 | 1535 | 4.6x |
+| Gold on the CPU, 1080p | 1417 | 349 | 4.1x |
+| Frame borders, 1080p | 139-296 | 44-79 | 3-4x |
+
+Ordinary previews and exports (no frame border, no Gold grain option) are unchanged.
+
+- Crystal engine: float-first decisions with a double fallback, one GPU invocation per cell, and a shared
+  frame instead of a copy per request. The CPU path uses one strip of rows per thread.
+- Gold's discrete sites and crystal statistics run in `gold.comp`; Gold's CPU loops are parallel.
+- `FrameStage` keeps its masks between frames of the same size and settings.
+- Library scans index on up to 8 threads; JPEG thumbnails decode at reduced size (`decodeReduced`). Other
+  stills and videos decode one at a time, because a full decode takes hundreds of MB.
+
 ## GPU port: v2.0.0 against branch `gpu`
 
 Before: tag `v2.0.0`, built from `git archive` in its own build tree. Middle: `50438fa` (the GPU lanes

@@ -2,10 +2,24 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <string_view>
 #include "frames.h"
 #include "gpu.h"
 
 namespace {
+
+// Planes that depend only on the frame settings, seed and size (never the frame number), kept until one
+// changes. kept() calls run in the same order for the same key.
+struct Masks {
+    std::vector<double> key;
+    std::vector<Plane> planes;
+    size_t next = 0;
+};
+thread_local Masks masks;
+template <class F> const Plane& kept(F make) {
+    if (masks.next == masks.planes.size()) masks.planes.push_back(make());
+    return masks.planes[masks.next++];
+}
 
 using Fn = std::function<double(double)>;
 const uint8_t WHITE[1] = {255};
@@ -77,22 +91,20 @@ Plane holes(int w, int h, int style, double rim) {
 
 void perforations(Plane& out, int style, double rim, const Settings& p, int frame, int64_t seed) {
     int s = std::min(out.w, out.h);
-    Plane hole = holes(out.w, out.h, style, rim);
+    const Plane& hole = kept([&] { return holes(out.w, out.h, style, rim); });
     double warmth = p.number("Hole warmth") / 100, glow = p.number("Hole glow") / 100, flash = 0;
     if (style == 3) flash = (-.32 + .64 * rnd::uniform(rnd::key({seed, frame, 581}))) * p.number("Gate flicker") / 100;
     double lit[3] = {248, 240 - 63 * warmth, 223 - 121 * warmth};
     uint8_t ink[3];
     for (int k = 0; k < 3; ++k) ink[k] = uint8_t(std::clamp(lit[k] * (.94 + flash), 0.0, 255.0));
     if (glow) {
-        Plane outer = blur(hole, .32 * rim);
-        layer(out, 255, uint8_t(round2(192 - 78 * warmth)), 84, point(outer, [&](double v) { return std::min(255.0, v * glow * 2.4); }));
+        layer(out, 255, uint8_t(round2(192 - 78 * warmth)), 84, kept([&] { return point(blur(hole, .32 * rim), [&](double v) { return std::min(255.0, v * glow * 2.4); }); }));
     }
-    layer(out, 135, 80, 48, blur(hole, std::max(.65, s * .0023)));
+    layer(out, 135, 80, 48, kept([&] { return blur(hole, std::max(.65, s * .0023)); }));
     layer(out, ink[0], ink[1], ink[2], hole);
     double leak = p.number("Gate leaks") / 100;
     if (style == 3 && leak) {
-        Plane bleed = blur(hole, .82 * rim);
-        layer(out, 255, 103, 35, point(bleed, [&](double v) { return std::min(240.0, v * leak * 4); }));
+        layer(out, 255, 103, 35, kept([&] { return point(blur(hole, .82 * rim), [&](double v) { return std::min(240.0, v * leak * 4); }); }));
     }
 }
 
@@ -118,38 +130,44 @@ Plane finishPaper(Plane out, const Plane& gate, uint64_t key, const Settings& p,
     int w = out.w, h = out.h;
     double chem = p.number("Instant chemistry") * .01;
     if (chem) {
-        Plane bleed = chop(gate, blur(gate, s * .05), [](int a, int b) { return a - b; });
-        Plane stains(16, 12, 1);
-        uint64_t k = rnd::key({int64_t(key), 3});
-        for (size_t i = 0; i < stains.v.size(); ++i) stains.v[i] = uint8_t(60 + int(rnd::uniform(k, int64_t(i)) * 195));
-        Plane mask = chop(pil::resize(stains, w, h, pil::Bicubic), bleed, multiply);
-        layer(out, 251, 195, 120, point(mask, [&](double v) { return std::min(225.0, v * chem * 1.9); }));
+        layer(out, 251, 195, 120, kept([&] {
+            Plane bleed = chop(gate, blur(gate, s * .05), [](int a, int b) { return a - b; });
+            Plane stains(16, 12, 1);
+            uint64_t k = rnd::key({int64_t(key), 3});
+            for (size_t i = 0; i < stains.v.size(); ++i) stains.v[i] = uint8_t(60 + int(rnd::uniform(k, int64_t(i)) * 195));
+            Plane mask = chop(pil::resize(stains, w, h, pil::Bicubic), bleed, multiply);
+            return point(mask, [&](double v) { return std::min(225.0, v * chem * 1.9); });
+        }));
     }
     double sheen = p.number("Instant sheen") * .01;
     if (sheen) {
-        const int N = 384;
-        Plane gloss(N, N, 1);
-        for (int y = 0; y < N; ++y)
-            for (int x = 0; x < N; ++x) {
-                float u = float(x) / (N - 1), v = float(y) / (N - 1), t = u + .58f * v;
-                float g = 65 * std::exp(-((t - .49f) / .17f) * ((t - .49f) / .17f)) +
-                          28 * std::exp(-((t - .76f) / .035f) * ((t - .76f) / .035f));
-                *gloss.at(x, y) = uint8_t(g * float(sheen));
-            }
-        layer(out, 255, 255, 250, chop(gate, pil::resize(gloss, w, h, pil::Bilinear), multiply));
+        layer(out, 255, 255, 250, kept([&] {
+            const int N = 384;
+            Plane gloss(N, N, 1);
+            for (int y = 0; y < N; ++y)
+                for (int x = 0; x < N; ++x) {
+                    float u = float(x) / (N - 1), v = float(y) / (N - 1), t = u + .58f * v;
+                    float g = 65 * std::exp(-((t - .49f) / .17f) * ((t - .49f) / .17f)) +
+                              28 * std::exp(-((t - .76f) / .035f) * ((t - .76f) / .035f));
+                    *gloss.at(x, y) = uint8_t(g * float(sheen));
+                }
+            return chop(gate, pil::resize(gloss, w, h, pil::Bilinear), multiply);
+        }));
     }
     int scratch = p.integer("Instant scratches");
     if (scratch) {
-        Plane lines(w, h, 1);
-        uint64_t k = rnd::key({int64_t(key), 4});
-        int width = std::max(1, int(round2(s * .00062)));
-        for (int i = 0; i < 1 + scratch / 3; ++i) {
-            double x = rnd::uniform(k, i * 5) * w, y = rnd::uniform(k, i * 5 + 1) * h;
-            double x1 = x + rnd::normal(k, i * 5 + 2) * s * .022, y1 = y + (.01 + .14 * rnd::uniform(k, i * 5 + 3)) * s;
-            uint8_t ink[1] = {uint8_t(18 + int(rnd::uniform(k, i * 5 + 4) * 62))};
-            pil::line(lines, x, y, x1, y1, ink, width);
-        }
-        layer(out, 255, 248, 230, chop(gate, lines, multiply));
+        layer(out, 255, 248, 230, kept([&] {
+            Plane lines(w, h, 1);
+            uint64_t k = rnd::key({int64_t(key), 4});
+            int width = std::max(1, int(round2(s * .00062)));
+            for (int i = 0; i < 1 + scratch / 3; ++i) {
+                double x = rnd::uniform(k, i * 5) * w, y = rnd::uniform(k, i * 5 + 1) * h;
+                double x1 = x + rnd::normal(k, i * 5 + 2) * s * .022, y1 = y + (.01 + .14 * rnd::uniform(k, i * 5 + 3)) * s;
+                uint8_t ink[1] = {uint8_t(18 + int(rnd::uniform(k, i * 5 + 4) * 62))};
+                pil::line(lines, x, y, x1, y1, ink, width);
+            }
+            return chop(gate, lines, multiply);
+        }));
     }
     double margin = p.number("Instant margin") * .01;
     if (margin) {
@@ -201,18 +219,36 @@ Image FrameStage::apply(Image in, const Settings& p, const FrameInfo& f) const {
     const double corner[5] = {0, .036, .018, .054, .006};
     double corners = corner[style] + p.number("Frame corners") / 100;
     double radius = std::min(s * corners, .5 * std::min(w - left - right, h - top - bottom));
-    Plane gate(w, h, 1);
-    pil::roundedRectangle(gate, left, top, w - right - 1, h - bottom - 1, radius, WHITE);
-    if (style != 4 && p.number("Gate roughness")) rough(gate, s, key, p.number("Gate roughness") / 100);
-    double soft = .0006 + (style != 4 ? p.number("Gate softness") * .00015 : 0);
-    gate = blur(gate, soft * s);
+    std::vector<double> id = {double(w), double(h), double(seed)};
+    for (const Control& c : controls())
+        if (std::string_view(c.panel) == "Frames") id.push_back(p.number(c.name));
+    if (masks.key != id) masks.planes.clear();
+    masks.key = std::move(id);
+    masks.next = 0;
+    masks.planes.reserve(16);  // more than any style keeps, so references stay valid
+    // ponytail: planes past 9 MP (4K video fits, large stills do not) are freed after the frame.
+    struct Release {
+        bool large;
+        ~Release() { if (large) masks = {}; }
+    } release{size_t(w) * h > 9'000'000};
+    const Plane& gate = kept([&] {
+        Plane gate(w, h, 1);
+        pil::roundedRectangle(gate, left, top, w - right - 1, h - bottom - 1, radius, WHITE);
+        if (style != 4 && p.number("Gate roughness")) rough(gate, s, key, p.number("Gate roughness") / 100);
+        double soft = .0006 + (style != 4 ? p.number("Gate softness") * .00015 : 0);
+        return blur(gate, soft * s);
+    });
     const uint8_t bg[5][3] = {{0, 0, 0}, {10, 10, 10}, {28, 17, 13}, {20, 13, 11}, {242, 238, 227}};
-    Plane out(w, h, 3);
-    for (size_t i = 0; i < out.v.size(); ++i) out.v[i] = bg[style][i % 3];
-    if (style == 4) paper(out, gate, key, p, s);
+    Plane out = kept([&] {
+        Plane out(w, h, 3);
+        for (size_t i = 0; i < out.v.size(); ++i) out.v[i] = bg[style][i % 3];
+        if (style == 4) paper(out, gate, key, p, s);
+        return out;
+    });
     // Crop without stretching. Extend the image a little underneath feathered edges.
     int width = w - left - right, height = h - top - bottom, pad = std::max(2, int(round2(.056 * s)));
     Plane opening = fit(im, width, height);
+    #pragma omp parallel for schedule(static)
     for (int y = std::max(0, top - pad); y < std::min(h, h - bottom + pad); ++y)
         for (int x = std::max(0, left - pad); x < std::min(w, w - right + pad); ++x) {
             const uint8_t* src = opening.at(std::clamp(x - left, 0, width - 1), std::clamp(y - top, 0, height - 1));
@@ -226,8 +262,7 @@ Image FrameStage::apply(Image in, const Settings& p, const FrameInfo& f) const {
     if (style == 4) return pil::toImage(finishPaper(out, gate, key, p, s));
     double glow = p.number("Gate glow") * .01;
     if (glow) {
-        Plane fringe = chop(gate, blur(gate, s * .021), [](int a, int b) { return std::abs(a - b); });
-        layer(out, 255, 111, 43, point(fringe, [&](double v) { return std::min(255.0, v * glow * 1.6); }));
+        layer(out, 255, 111, 43, kept([&] { return point(chop(gate, blur(gate, s * .021), [](int a, int b) { return std::abs(a - b); }), [&](double v) { return std::min(255.0, v * glow * 1.6); }); }));
     }
     if (style == 2 || style == 3) perforations(out, style, std::max(left, top), p, f.frame, seed);
     return pil::toImage(out);

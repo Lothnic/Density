@@ -53,6 +53,13 @@ int main() {
         Reference ref = loadReference(dir + name);
         Image out = frames.apply(std::string(name) == "portrait" ? tall : input, ref.settings, info(ref));
         CHECK(compare(out, ref.image, name).max <= LEVEL);
+        // The second frame reuses the kept masks; another size or seed must not.
+        CHECK(frames.apply(std::string(name) == "portrait" ? tall : input, ref.settings, info(ref)).data == out.data);
+        auto numbers = ref.settings.numbers();
+        numbers["Seed"] += 1;
+        const Settings other(numbers, ref.settings.texts());
+        CHECK(frames.apply(input, other, info(ref)).data == FrameStage().apply(input, other, info(ref)).data);
+        CHECK(frames.apply(small, other, info(ref)).data == FrameStage().apply(small, other, info(ref)).data);
     }
     {
         // Instant paper: the print and sheen are deterministic; the paper fibre noise is drawn.

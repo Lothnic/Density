@@ -62,8 +62,8 @@ public:
     int exposure() const { return exposure_; }
     QString frameUrl() const { return QString("image://microscope/frame/%1").arg(sources); }
     QImage frame() const;
-    int fullWidth() const { return linear.width; }
-    int fullHeight() const { return linear.height; }
+    int fullWidth() const { return linear->width; }
+    int fullHeight() const { return linear->height; }
     QStringList modes() const;
     QString mode() const { return mode_; }
     void setMode(const QString& m);
@@ -120,7 +120,7 @@ private:
     QImage frame_;    // the frame as shown in the picker (under lock)
     int sources = 0;  // frame generation, for frameUrl
     int exposure_ = 0;
-    Image linear;  // full frame, linear RGB
+    std::shared_ptr<const Image> linear = std::make_shared<Image>();  // full frame, linear RGB
     Settings grade;
     QString mode_ = "Photo";
     int scale = 16, layer_ = -1;
