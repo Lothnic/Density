@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.FileProvider
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
@@ -68,7 +69,9 @@ class LumenCoreModule : Module() {
           if (!written || !part.renameTo(target)) throw IOException("Cannot write the photo")
           val size = photo.width to photo.height
           photo.recycle()
-          mapOf("width" to size.first, "height" to size.second, "ms" to (SystemClock.elapsedRealtime() - start).toInt())
+          val ms = (SystemClock.elapsedRealtime() - start).toInt()
+          Log.i("Lumen", "Developed ${size.first} x ${size.second} in $ms ms")
+          mapOf("width" to size.first, "height" to size.second, "ms" to ms)
         } catch (e: OutOfMemoryError) {
           throw DevelopException("Not enough memory to develop this photo", e)
         } catch (e: Exception) {

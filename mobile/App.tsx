@@ -226,7 +226,7 @@ function Lumen() {
         {width > 0 && <View style={{ width, height }}>
           <Viewfinder camera={camera} front={front} device={device} outputs={outputs} grade={grade} lut={lut} zoom={zoom} blink={blink}
             grid={grid} original={original} count={count} message={message} label={look.name}
-            onError={e => setMessage({ text: `Camera problem: ${e.message}`, error: true })} onStep={step => pick(after(LOOKS, look, step))} />
+            onError={e => setMessage({ text: `Camera problem: ${e.message.split('\n')[0]}`, error: true })} onStep={step => pick(after(LOOKS, look, step))} />
         </View>}
         <View style={[s.options, { height: Math.max(TOUCH + 8, above) }]} pointerEvents="box-none">
           {above >= TOUCH && <Text style={[s.wordmark, { flexGrow: 1 }]}>LUMEN</Text>}

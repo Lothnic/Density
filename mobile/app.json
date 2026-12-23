@@ -35,7 +35,8 @@
         "expo-build-properties",
         {
           "android": {
-            "minSdkVersion": 26
+            "minSdkVersion": 26,
+            "extraProguardRules": "# camera/Viewfinder.tsx tells cancelled camera calls by this name\n-keepnames class androidx.camera.core.CameraControl$OperationCanceledException"
           }
         }
       ],
