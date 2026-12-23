@@ -3,6 +3,7 @@
 #include "film.h"
 #include "gpu.h"
 #include "lut.h"
+#include "fastpow.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -18,35 +19,36 @@ struct Kernel {
     Params p;
     static float mix(float a,float b,float t){return a+(b-a)*t;}
 #include "pixel.inc"
-    // Passes 1 and 2 of pixel() for one row: the same sums in the same order, in blocks that suit SIMD and the cache.
-    void blur(int y){
-        const int W=3*p.w,N=W*p.h,r=p.radius,step=p.layers==3?1:3;
-        const float *in=buf+p.source*N+y*W,*weight=buf+p.weights;
-        float* out=buf+p.target*N+y*W;
-        thread_local vector<float> line;  // pass 1: the row with its end pixels repeated
-        if(p.op==1){
-            line.resize(size_t(W)+6*size_t(r));
-            for(int k=0;k<3*r;++k){line[k]=in[k%3];line[3*r+W+k]=in[W-3+k%3];}
-            copy_n(in,W,line.begin()+3*r);
-            in=line.data()+3*r;
-        }
-        float v[96];
-        for(int at=0;at<W;at+=96){
-            const int n=min(96,W-at);
-            for(int i=0;i<n;i+=step)v[i]=in[at+i]*weight[0];
-            for(int t=1;t<=r;++t){
-                const float *a=in+at-(p.op==1?3*t:min(t,y)*W),*b=in+at+(p.op==1?3*t:min(t,p.h-1-y)*W),g=weight[t];
-                if(step==1)for(int i=0;i<n;++i)v[i]+=g*(a[i]+b[i]);
-                else for(int i=0;i<n;i+=3)v[i]+=g*(a[i]+b[i]);
-            }
-            if(p.op==1)for(int i=0;i<n;i+=step)out[at+i]=v[i];
-            else for(int i=0;i<n;i+=step)out[at+i]+=v[i]*p.gain;
-        }
-    }
 };
+// Passes 1 and 2 of pixel() for one row of `n` floats: the same sums in the same order. at(t): the row t taps
+// away (t<0 the other way). Four taps a round keep the sums in registers. done(i,v): float i of the row.
+template<class At,class Done> void blur(const float* weight,int r,int n,int step,At at,Done done){
+    float v[96];
+    const float* in=at(0);
+    for(int from=0;from<n;from+=96){
+        const int m=min(96,n-from);
+        for(int i=0;i<m;i+=step)v[i]=in[from+i]*weight[0];
+        int t=1;
+        for(;t+3<=r;t+=4){
+            const float *a=at(-t)+from,*b=at(t)+from,*c=at(-t-1)+from,*d=at(t+1)+from,
+                        *e=at(-t-2)+from,*f=at(t+2)+from,*g=at(-t-3)+from,*h=at(t+3)+from,*w=weight+t;
+            const auto four=[&](int i){v[i]=v[i]+w[0]*(a[i]+b[i])+w[1]*(c[i]+d[i])+w[2]*(e[i]+f[i])+w[3]*(g[i]+h[i]);};
+            if(step==1)for(int i=0;i<m;++i)four(i);
+            else for(int i=0;i<m;i+=3)four(i);
+        }
+        for(;t<=r;++t){
+            const float *a=at(-t)+from,*b=at(t)+from,g=weight[t];
+            if(step==1)for(int i=0;i<m;++i)v[i]+=g*(a[i]+b[i]);
+            else for(int i=0;i<m;i+=3)v[i]+=g*(a[i]+b[i]);
+        }
+        if(step==1)for(int i=0;i<m;++i)done(from+i,v[i]);
+        else for(int i=0;i<m;i+=3)done(from+i,v[i]);
+    }
+}
 struct Plan {
     vector<float> tables;
     vector<Params> passes;
+    vector<double> glows;  // sigma of each halation blur, in pixels
     int border=0;
     void push(Params p,int op){p.op=op;passes.push_back(p);}
     int gaussian(Params& p,double sigma){
@@ -158,11 +160,11 @@ struct Plan {
             // radius is micrometres on film. Gate width sets the pixel pitch.
             double rad=max(.5,double(o.radius)/1000.*longSide/o.gate);
             for(auto [scale,gain]:{pair{.5,.25},pair{1.,.45},pair{2.2,.3}}){
-                border=max(border,gaussian(p,scale*rad));
+                border=max(border,gaussian(p,scale*rad));glows.push_back(scale*rad);
                 spread(p,4,float(gain));
             }
             // Secondary multiple-reflection halo, six times wider. Backing scales all halation.
-            if(o.broad>0){border=max(border,gaussian(p,6*rad));spread(p,4,o.broad);}
+            if(o.broad>0){border=max(border,gaussian(p,6*rad));glows.push_back(6*rad);spread(p,4,o.broad);}
             p.red=o.halo*o.red*o.keep;p.green=o.halo*o.green*o.keep;p.blue=o.halo*o.blue*o.keep;
             push(p,3);
         }
@@ -172,26 +174,6 @@ struct Plan {
         push(p,7);
     }
 };
-void cpu(float* buf,const vector<Params>& passes,int n){
-    #ifdef _OPENMP
-    int threads=min(omp_get_max_threads(),min(12,1+n/32000));
-    #pragma omp parallel num_threads(threads)
-    #endif
-    {
-        for(const auto& pass:passes){
-            Kernel k{buf,pass};
-            if(pass.op==1 || pass.op==2){
-                #pragma omp for schedule(static)
-                for(int y=0;y<pass.h;y++) k.blur(y);
-                continue;
-            }
-            #ifdef _OPENMP
-            #pragma omp for schedule(static)
-            #endif
-            for(int i=0;i<n;i++) k.pixel(i);
-        }
-    }
-}
 void validate(const Options& o,int w,int h,int edge,const float* lut){
     if(w<=0 || h<=0 || edge<0 || edge>65 || edge==1 || (edge && !lut))
         throw invalid_argument("Invalid frame or LUT");
@@ -223,46 +205,269 @@ vector<Params> place(const Plan& plan,int W,int H,int x0,int y0,int off){
     return passes;
 }
 int planes(const Plan& plan){return plan.passes.size()==1?1:5;}
+// A blur of the plan: its row and column passes and, for a dye cloud, the pass that deposits the crystals.
+struct Spread {Params deposit,rows,columns;};
+// The phone build may differ from the desktop by one 8-bit level, as the GPU may (tests/test_develop.cpp).
+#ifdef LUMEN_LITE
+constexpr bool lite=true;
+#else
+constexpr bool lite=false;
+#endif
+typedef float Vec4 __attribute__((vector_size(16)));
+inline Vec4 load(const float* p){Vec4 v;memcpy(&v,p,16);return v;}
+// A wide glow on a grid `cell` times coarser: box average, a narrower blur, cubic B-spline back up. Their
+// variances add up to sigma^2, and at two cells or more per sigma nothing of the grid is left to see.
+struct Coarse {
+    int cell=1,radius=0;
+    vector<float> weights,spline;  // spline: four per pixel of a cell
+    Coarse(double sigma){
+        cell=lite?min(64,int(sigma/2)):1;
+        if(cell<2){cell=1;return;}
+        const double s=sqrt(sigma*sigma-(cell*cell-1)/12.-cell*cell/3.)/cell;
+        radius=int(ceil(3*s));
+        double sum=0;
+        for(int k=0;k<=radius;++k){weights.push_back(float(exp(-.5*k*k/(s*s))));sum+=(k?2:1)*double(weights[k]);}
+        for(float& w:weights)w/=float(sum);
+        for(int i=0;i<cell;++i){
+            double t=(i+.5)/cell+.5;t-=floor(t);
+            for(double v:{(1-t)*(1-t)*(1-t),3*t*t*t-6*t*t+4,-3*t*t*t+3*t*t+3*t+1,t*t*t})spline.push_back(float(v/6));
+        }
+    }
+    int reach()const{return (radius+3)*cell;}
+    // The second of the four grid points around pixel i, i>=0.
+    int at(int i)const{return (2*i+1+cell)/(2*cell)-1;}
+};
+// The latest rows of a plane, by y.
+struct Ring {
+    vector<float> data;
+    int count=0,width=0;
+    void size(int rows,int floats){count=rows;width=floats;if(data.size()<size_t(rows)*floats)data.resize(size_t(rows)*floats);}
+    float* row(int y){return data.data()+size_t(y%count)*width;}
+};
 // 1.0 lumen_render. longSide is the full image's long side; (ox,oy) the region offset in it.
+// The frame is cut into blocks. In a block every pass runs row by row, as soon as the rows it reads are there, so
+// only the rows within reach of the blurs are held (about 1 MB: they stay in the cache) and borders are
+// computed only by the passes that need them. Same output for every block size.
 void render(const float* src,float* dst,int w,int h,const float* lut,int edge,const Options& o,int longSide,int ox,int oy){
     validate(o,w,h,edge,lut);
-    Plan plan(o,longSide,lut,edge);
-    struct Tile {int x,y,tw,th,x0,y0,W,H;};
-    vector<Tile> list;
-    int most=1;
-    tiles(w,h,o.tile,plan.border,[&](int x,int y,int tw,int th,int x0,int y0,int W,int H){
-        list.push_back({x,y,tw,th,x0,y0,W,H});most=max(most,W*H);
-    });
-    // With a tile or more for every thread, each renders whole tiles alone: sharing one tile's pixels means a
-    // wait after every pass, which on a phone's mixed cores costs more than the work. At most 512 MB of scratch.
+    const Plan plan(o,longSide,lut,edge);
+    const Params *flare=nullptr,*plain=nullptr;
+    vector<Spread> glows,clouds;
+    int reachGlow=0,reachCloud=0;
+    {
+        Params deposit{},rows{};
+        for(const auto& p:plan.passes){
+            if(p.op==1)rows=p;
+            if(p.op==2){
+                (p.target==4?glows:clouds).push_back({deposit,rows,p});
+                int& reach=p.target==4?reachGlow:reachCloud;
+                reach=max(reach,p.radius);
+            }
+            if(p.op==3)flare=&p;
+            if(p.op==4){deposit=p;if(!p.radius)plain=&p;}
+        }
+    }
+    vector<Coarse> coarse;
+    reachGlow=0;
+    for(size_t k=0;k<glows.size();++k){
+        coarse.emplace_back(plan.glows[k]);
+        reachGlow=max(reachGlow,coarse[k].cell>1?coarse[k].reach():glows[k].rows.radius);
+    }
+    const bool gradeOnly=plan.passes.size()==1,emulsion=plain || !clouds.empty();
+    const int blockW=min(o.tile,256),blockH=o.tile,both=reachGlow+reachCloud,W=min(w,blockW+2*both),F=3*W,off=5*F;
+    const int across=(w+blockW-1)/blockW,down=(h+blockH-1)/blockH;
+    size_t held=size_t(off)+plan.tables.size()+size_t(2)*(both+2)*F;
+    for(const auto& k:glows)held+=size_t(reachGlow+k.rows.radius+1)*F;
+    for(const auto& k:clouds)held+=size_t(reachCloud+k.rows.radius+1)*F;
     int threads=1;
     #ifdef _OPENMP
-    threads=int(min<size_t>(omp_get_max_threads(),(size_t(128)<<20)/(size_t(most)*3*planes(plan)+plan.tables.size())));
+    threads=int(min<size_t>(min(omp_get_max_threads(),across*down),max<size_t>(1,(size_t(128)<<20)/held)));  // at most 512 MB
     #endif
-    const bool alone=threads>1 && list.size()>=size_t(threads);
+    vector<float> table;  // the stock's, four floats a colour: one SIMD load each
+    if(lite && edge)for(int i=0;i<edge*edge*edge;++i)table.insert(table.end(),{lut[3*i],lut[3*i+1],lut[3*i+2],0});
     exception_ptr failed;  // out of memory must not leave the parallel region
-    #pragma omp parallel num_threads(threads) if(alone)
+    #pragma omp parallel num_threads(threads) if(threads>1)
     {
-        thread_local vector<float> buf;  // kept between renders: no page faults per frame
+        // Kept between renders: no page faults per frame.
+        thread_local vector<float> buf,line;
+        thread_local Ring image,source,graded,density;
+        thread_local vector<Ring> glowRows,cloudRows,smooth;  // of a coarse glow: rows blurred along x, then along y too
+        vector<vector<float>> box(glows.size());
+        vector<int> made(glows.size());
+        bool ready=false;
         #pragma omp for schedule(dynamic,1)
-        for(int i=0;i<int(list.size());++i)try{
-            const Tile t=list[size_t(i)];
-            const int x=t.x,y=t.y,tw=t.tw,th=t.th,x0=t.x0,y0=t.y0,W=t.W,H=t.H;
-            int off=W*H*3*planes(plan);
-            buf.resize(off+plan.tables.size());
-            copy(plan.tables.begin(),plan.tables.end(),buf.begin()+off);
-            float* b=buf.data();
-            for(int j=0;j<H;++j)
-                copy_n(src+3*(size_t(y0+j)*w+x0),W*3,b+3*j*W);
-            cpu(b,place(plan,W,H,ox+x0,oy+y0,off),W*H);  // one thread when nested in this region
-            for(int j=0;j<th;++j)
-                copy_n(b+3*((y-y0+j)*W+x-x0),3*tw,dst+3*(size_t(y+j)*w+x));
+        for(int block=0;block<across*down;++block)try{
+            // buf: one row of each of the five planes, then the tables.
+            if(!ready){
+                buf.resize(off+plan.tables.size());
+                copy(plan.tables.begin(),plan.tables.end(),buf.begin()+off);
+                image.size(reachGlow+1,F);source.size(reachGlow+1,F);graded.size(reachCloud+1,F);density.size(reachCloud+1,F);
+                if(glowRows.size()<glows.size())glowRows.resize(glows.size());
+                if(cloudRows.size()<clouds.size())cloudRows.resize(clouds.size());
+                if(smooth.size()<glows.size())smooth.resize(glows.size());
+                for(size_t k=0;k<glows.size();++k){
+                    const Coarse& c=coarse[k];
+                    if(c.cell==1){glowRows[k].size(reachGlow+glows[k].rows.radius+1,F);continue;}
+                    const int cells=4*(W/c.cell+2);
+                    glowRows[k].size(reachGlow/c.cell+c.radius+6,cells);smooth[k].size(4,cells);
+                }
+                for(size_t k=0;k<clouds.size();++k)cloudRows[k].size(reachCloud+clouds[k].rows.radius+1,F);
+                ready=true;
+            }
+            float* const b=buf.data();
+            const int xa=block%across*blockW,xb=min(w,xa+blockW),ya=block/across*blockH,yb=min(h,ya+blockH);
+            const int gx=max(0,xa-reachCloud),gX=min(w,xb+reachCloud),gy=max(0,ya-reachCloud),gY=min(h,yb+reachCloud);  // graded light
+            const int sx=max(0,gx-reachGlow),sX=min(w,gX+reachGlow),sy=max(0,gy-reachGlow),sY=min(h,gY+reachGlow);     // its source
+            const auto pixels=[&](Params p,int y,int from,int to){
+                if(lite && p.op==0 && p.threshold<=0 && p.clip<=0){
+                    float* q=b;
+                    for(int i=3*(from-sx);i<3*(to-sx);++i){const float v=fast::linear(q[i]),v2=v*v;q[i]=v;q[F+i]=v2*v2;}
+                    fill_n(b+3*F,2*F,0.f);
+                    return;
+                }
+                if(lite && p.op==7 && p.amount<=0){
+                    for(int i=3*(from-sx);i<3*(to-sx);++i)b[i]=fast::display(b[i]);
+                    p.op=8;
+                }
+                if(lite && p.op==3){
+                    const float absorb[3]={p.red,p.green,p.blue};
+                    const float* flare=b+4*F;
+                    for(int i=3*(from-sx);i<3*(to-sx);i+=3)for(int c=0;c<3;++c)
+                        b[i+c]=fast::clip(b[i+c]+absorb[c]*max(0.f,flare[i+c]-b[F+i+c]));
+                    return;
+                }
+                if(lite && p.op==8 && p.mixStock>0){  // Kernel::grade, a colour at a time
+                    const int n=edge;
+                    const float scale=float(n-1);
+                    const auto mix=[](Vec4 a,Vec4 b,float t){return a+(b-a)*t;};
+                    for(int i=3*(from-sx);i<3*(to-sx);i+=3){
+                        const Vec4 in{fast::clip(b[i]),fast::clip(b[i+1]),fast::clip(b[i+2]),0};
+                        float x=in[0]*scale,y=in[1]*scale,z=in[2]*scale;
+                        const int ix=min(int(x),n-2),iy=min(int(y),n-2),iz=min(int(z),n-2);
+                        x-=float(ix);y-=float(iy);z-=float(iz);
+                        const float *k=&table[4*size_t(ix+n*(iy+n*iz))],*kz=k+4*n*n;
+                        const int dy=4*n;
+                        const Vec4 near=mix(mix(load(k),load(k+4),x),mix(load(k+dy),load(k+dy+4),x),y),
+                                   far=mix(mix(load(kz),load(kz+4),x),mix(load(kz+dy),load(kz+dy+4),x),y),
+                                   v=mix(in,mix(near,far,z),p.mixStock);
+                        b[i]=v[0];b[i+1]=v[1];b[i+2]=v[2];
+                    }
+                    return;
+                }
+                p.w=W;p.h=1;p.x0=ox+sx;p.y0=oy+y;
+                p.lut=off;p.weights+=off;p.curve+=off;p.normal+=off;
+                Kernel k{b,p};
+                for(int i=from-sx;i<to-sx;++i)k.pixel(i);
+            };
+            // Plane 1's row blurred along x into `out`, for x in [from,to).
+            const auto along=[&](const Params& p,float* out,int from,int to){
+                const int r=p.radius,n=3*(to-from);
+                const float* in=b+F-3*sx;
+                if(from-r<0 || to+r>w){  // the frame's end pixels repeat
+                    line.resize(size_t(n)+6*size_t(r));
+                    for(int x=from-r;x<to+r;++x)copy_n(in+3*min(max(x,0),w-1),3,line.data()+3*(x-from+r));
+                    in=line.data()+3*(r-from);
+                }
+                in+=3*from;out+=3*(from-sx);
+                blur(b+off+p.weights,r,n,p.layers==3?1:3,[&](int t){return in+3*t;},[&](int i,float v){out[i]=v;});
+            };
+            // Coarse glows. Grid rows and columns count from the frame's corner; a ring row starts at column sx/cell.
+            const auto gather=[&](size_t k,int y){  // plane 1's row into the box averages; a full box is blurred along x
+                const Coarse& c=coarse[k];
+                auto& sum=box[k];
+                if(y%c.cell==0 || y==sy)sum.assign(F,0.f);
+                for(int i=0;i<3*(sX-sx);++i)sum[i]+=b[F+i];
+                if(y%c.cell!=c.cell-1 && y!=h-1)return;
+                const int first=sx/c.cell,n=(sX-1)/c.cell+1-first,r=c.radius;
+                line.assign(4*size_t(n+2*r),0.f);
+                float* cells=line.data()+4*r;
+                for(int i=0;i<n;++i){
+                    const int from=max(sx,(first+i)*c.cell),to=min(sX,(first+i+1)*c.cell);
+                    Vec4 v{};
+                    for(int x=from;x<to;++x){const float* q=&sum[3*(x-sx)];v+=Vec4{q[0],q[1],q[2],0};}
+                    v*=1.f/float((to-from)*(y%c.cell+1));
+                    memcpy(cells+4*i,&v,16);
+                }
+                for(int i=1;i<=r;++i){copy_n(cells,4,cells-4*i);copy_n(cells+4*(n-1),4,cells+4*(n-1+i));}
+                float* out=glowRows[k].row(y/c.cell);
+                blur(c.weights.data(),r,4*n,1,[&](int t){return cells+4*t;},[&](int i,float v){out[i]=v;});
+            };
+            const auto lift=[&](size_t k,int y,float gain){  // the glow's row y, added to plane 4
+                const Coarse& c=coarse[k];
+                const int first=sx/c.cell,n=(sX-1)/c.cell+1-first,last=(h-1)/c.cell,j=c.at(y);
+                for(int& m=made[k];m<=min(j+2,last);++m){
+                    float* out=smooth[k].row(m);
+                    blur(c.weights.data(),c.radius,4*n,1,[&](int t){return glowRows[k].row(min(max(m+t,0),last));},[&](int i,float v){out[i]=v;});
+                }
+                line.resize(4*size_t(n));
+                const float *w4=&c.spline[4*(y%c.cell)],*q[4];
+                for(int t=0;t<4;++t)q[t]=smooth[k].row(min(max(j-1+t,0),last));
+                for(int i=0;i<4*n;++i)line[i]=gain*(w4[0]*q[0][i]+w4[1]*q[1][i]+w4[2]*q[2][i]+w4[3]*q[3][i]);
+                float* out=b+4*F-3*sx;
+                for(int x=gx;x<gX;++x){
+                    const int i=c.at(x)-1-first;
+                    const float* wx=&c.spline[4*(x%c.cell)];
+                    Vec4 v;
+                    if(i>=0 && i+3<n)v=wx[0]*load(&line[4*i])+wx[1]*load(&line[4*i+4])+wx[2]*load(&line[4*i+8])+wx[3]*load(&line[4*i+12]);
+                    else{v=Vec4{};for(int t=0;t<4;++t)v+=wx[t]*load(&line[4*min(max(i+t,0),n-1)]);}
+                    out[3*x]+=v[0];out[3*x+1]+=v[1];out[3*x+2]+=v[2];
+                }
+            };
+            // The blurred rows summed along y, added to `plane`'s row.
+            const auto down=[&](const Params& p,Ring& rows,int y,int plane,int from,int to){
+                float* out=b+plane*F+3*(from-sx);
+                const float gain=p.gain;
+                blur(b+off+p.weights,p.radius,3*(to-from),p.layers==3?1:3,
+                     [&](int t){return rows.row(min(max(y+t,0),h-1))+3*(from-sx);},[&](int i,float v){out[i]+=v*gain;});
+            };
+            const auto develop=[&](int y){
+                if(emulsion){
+                    copy_n(graded.row(y),F,b);copy_n(density.row(y),F,b+3*F);
+                    for(size_t k=0;k<clouds.size();++k)down(clouds[k].columns,cloudRows[k],y,3,xa,xb);
+                }
+                pixels(plan.passes.back(),y,xa,xb);
+                copy_n(b+3*(xa-sx),3*(xb-xa),dst+3*(size_t(y)*w+xa));
+            };
+            int nextLight=gy,nextOut=ya;
+            for(size_t k=0;k<glows.size();++k)if(coarse[k].cell>1)made[k]=max(0,coarse[k].at(gy)-1);
+            const auto light=[&](int y){
+                if(flare){
+                    copy_n(image.row(y),F,b);copy_n(source.row(y),F,b+F);
+                    fill_n(b+4*F,F,0.f);
+                    for(size_t k=0;k<glows.size();++k)
+                        if(coarse[k].cell>1)lift(k,y,glows[k].columns.gain);
+                        else down(glows[k].columns,glowRows[k],y,4,gx,gX);
+                    pixels(*flare,y,gx,gX);
+                }
+                if(!emulsion){develop(y);return;}
+                copy_n(b,F,graded.row(y));
+                fill_n(b+3*F,F,0.f);
+                if(plain)pixels(*plain,y,gx,gX);
+                copy_n(b+3*F,F,density.row(y));
+                for(size_t k=0;k<clouds.size();++k){
+                    pixels(clouds[k].deposit,y,gx,gX);
+                    along(clouds[k].rows,cloudRows[k].row(y),xa,xb);
+                }
+                for(;nextOut<yb && (nextOut+reachCloud<=y || y==gY-1);++nextOut)develop(nextOut);
+            };
+            for(int y=sy;y<sY;++y){
+                copy_n(src+3*(size_t(y)*w+sx),3*(sX-sx),b);
+                if(gradeOnly){develop(y);continue;}
+                pixels(plan.passes.front(),y,sx,sX);
+                if(flare){
+                    copy_n(b,F,image.row(y));copy_n(b+F,F,source.row(y));
+                    for(size_t k=0;k<glows.size();++k)
+                        if(coarse[k].cell>1)gather(k,y);
+                        else along(glows[k].rows,glowRows[k].row(y),gx,gX);
+                }
+                for(;nextLight<gY && (nextLight+reachGlow<=y || y==sY-1);++nextLight)light(nextLight);
+            }
         }catch(...){
             #pragma omp critical
             failed=current_exception();
         }
-        // ponytail: a buffer past 64 MB (export-size halation borders) is released, not kept per thread.
-        if(buf.size()>(size_t(16)<<20))vector<float>().swap(buf);
+        // ponytail: past 16 MB (the widest export halos) the rows are released, not kept per thread.
+        if(held>(size_t(4)<<20))vector<Ring>().swap(glowRows),smooth.clear(),image=source=graded=density=Ring();
     }
     if(failed)rethrow_exception(failed);
 }

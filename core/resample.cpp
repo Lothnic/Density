@@ -10,7 +10,7 @@ namespace {
 template <class T>
 vector<T> transpose(const vector<T>& in, int w, int h) {
     vector<T> out(in.size());
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x)
             for (int c = 0; c < 3; ++c) out[(size_t(x) * h + y) * 3 + c] = in[(size_t(y) * w + x) * 3 + c];
@@ -65,7 +65,7 @@ vector<uint8_t> pass(const vector<uint8_t>& in, int w, int h, int outW, const Co
     vector<int32_t> k(c.k.size());
     for (size_t i = 0; i < k.size(); ++i) k[i] = fixed22(c.k[i]);
     vector<uint8_t> out(size_t(outW) * h * 3);
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int y = 0; y < h; ++y)
         for (int xx = 0; xx < outW; ++xx)
             for (int ch = 0; ch < 3; ++ch) {
@@ -80,7 +80,7 @@ vector<uint8_t> pass(const vector<uint8_t>& in, int w, int h, int outW, const Co
 
 vector<float> pass(const vector<float>& in, int w, int h, int outW, const Coeffs& c) {
     vector<float> out(size_t(outW) * h * 3);
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int y = 0; y < h; ++y)
         for (int xx = 0; xx < outW; ++xx)
             for (int ch = 0; ch < 3; ++ch) {
@@ -93,11 +93,53 @@ vector<float> pass(const vector<float>& in, int w, int h, int outW, const Coeffs
     return out;
 }
 
+// The same passes down the columns, a whole row at a time: the sums are the transposed ones, without transposing.
+vector<uint8_t> passDown(const vector<uint8_t>& in, int w, int outH, const Coeffs& c) {
+    vector<uint8_t> out(size_t(w) * outH * 3);
+    const int n = 3 * w;
+#pragma omp parallel
+    {
+    vector<int32_t> sum(n);
+#pragma omp for schedule(guided)
+    for (int y = 0; y < outH; ++y) {
+        fill(sum.begin(), sum.end(), 1 << 21);
+        for (int t = 0; t < c.bounds[y * 2 + 1]; ++t) {
+            const uint8_t* row = &in[size_t(c.bounds[y * 2] + t) * n];
+            const int32_t k = fixed22(c.k[size_t(y) * c.ksize + t]);
+            for (int i = 0; i < n; ++i) sum[i] += row[i] * k;
+        }
+        uint8_t* to = &out[size_t(y) * n];
+        for (int i = 0; i < n; ++i) to[i] = uint8_t(clamp(sum[i] >> 22, 0, 255));
+    }
+    }
+    return out;
+}
+
+vector<float> passDown(const vector<float>& in, int w, int outH, const Coeffs& c) {
+    vector<float> out(size_t(w) * outH * 3);
+    const int n = 3 * w;
+#pragma omp parallel
+    {
+    vector<double> sum(n);
+#pragma omp for schedule(guided)
+    for (int y = 0; y < outH; ++y) {
+        fill(sum.begin(), sum.end(), 0.);
+        for (int t = 0; t < c.bounds[y * 2 + 1]; ++t) {
+            const float* row = &in[size_t(c.bounds[y * 2] + t) * n];
+            const double k = c.k[size_t(y) * c.ksize + t];
+            for (int i = 0; i < n; ++i) sum[i] += row[i] * k;
+        }
+        for (int i = 0; i < n; ++i) out[size_t(y) * n + i] = float(sum[i]);
+    }
+    }
+    return out;
+}
+
 // Pillow ImagingResampleInner: horizontal pass, then vertical, each only when the size changes.
 template <class T>
 vector<T> resize(vector<T> v, int w, int h, int outW, int outH, double (*filter)(double), double support) {
     if (outW != w) v = pass(v, w, h, outW, coeffs(w, outW, filter, support));
-    if (outH != h) v = transpose(pass(transpose(v, outW, h), h, outW, outH, coeffs(h, outH, filter, support)), outH, outW);
+    if (outH != h) v = passDown(v, outW, outH, coeffs(h, outH, filter, support));
     return v;
 }
 
@@ -132,15 +174,15 @@ Box boxWeights(float radius) {
 
 // Pillow ImagingHorizontalBoxBlur, `passes` times on every row.
 void boxRows(vector<uint8_t>& v, int w, int h, float radius, int passes) {
-    const auto [r, ww, fw] = boxWeights(radius);
+    const Box b = boxWeights(radius);  // not a structured binding: the Android NDK's clang 18 crashes on those in OpenMP
 #pragma omp parallel
     {
     vector<uint8_t> line(w), scratch;
-#pragma omp for
+#pragma omp for schedule(guided)
     for (int y = 0; y < h; ++y)
         for (int c = 0; c < 3; ++c) {
             for (int x = 0; x < w; ++x) line[x] = v[(size_t(y) * w + x) * 3 + c];
-            for (int i = 0; i < passes; ++i) boxLine(line.data(), w, r, ww, fw, scratch);
+            for (int i = 0; i < passes; ++i) boxLine(line.data(), w, b.r, b.ww, b.fw, scratch);
             for (int x = 0; x < w; ++x) v[(size_t(y) * w + x) * 3 + c] = line[x];
         }
     }
@@ -163,7 +205,7 @@ vector<float> gaussRows(const vector<float>& in, int w, int h, const vector<doub
 #pragma omp parallel
     {
     vector<double> line(size_t(w) + 2 * r);
-#pragma omp for
+#pragma omp for schedule(guided)
     for (int y = 0; y < h; ++y)
         for (int c = 0; c < 3; ++c) {
             for (int x = -r; x < w + r; ++x) line[x + r] = in[(size_t(y) * w + clamp(x, 0, w - 1)) * 3 + c];
@@ -192,7 +234,7 @@ float display(float v) {
 
 Bytes toBytes(const Image& x) {
     Bytes b{x.width, x.height, vector<uint8_t>(x.data.size())};
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (size_t i = 0; i < x.data.size(); ++i) b.data[i] = uint8_t(clamp(x.data[i] * 255.f + .5f, 0.f, 255.f));
     return b;
 }

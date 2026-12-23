@@ -9,14 +9,14 @@ namespace pil {
 
 Plane fromImage(const Image& x) {
     Plane p(x.width, x.height, 3);
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(guided)
     for (size_t i = 0; i < p.v.size(); ++i) p.v[i] = uint8_t(std::clamp(x.data[i] * 255.0f + .5f, 0.0f, 255.0f));
     return p;
 }
 
 Image toImage(const Plane& p) {
     Image x(p.w, p.h);
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(guided)
     for (size_t i = 0; i < x.data.size(); ++i) x.data[i] = p.v[i] / 255.0f;
     return x;
 }
@@ -161,7 +161,7 @@ static std::vector<T> resample(const std::vector<T>& src, int iw, int ih, int ch
             for (size_t i = 0; i < ik.size(); ++i)
                 ik[i] = c.k[i] < 0 ? int(-0.5 + c.k[i] * (1 << 22)) : int(0.5 + c.k[i] * (1 << 22));
         }
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(guided)
         for (int yy = 0; yy < outh; ++yy)
             for (int xx = 0; xx < outw; ++xx) {
                 int o = horizontal ? xx : yy, mn = c.bounds[o * 2], cnt = c.bounds[o * 2 + 1];
@@ -447,7 +447,7 @@ void line(Plane& m, double x0, double y0, double x1, double y1, const uint8_t* i
 // ---- Paste.c, Geometry.c ----------------------------------------------------------------------
 
 void fill(Plane& out, const uint8_t* ink, const Plane& mask) {
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(guided)
     for (int y = 0; y < out.h; ++y)
         for (int x = 0; x < out.w; ++x) {
             unsigned a = *mask.at(x, y);

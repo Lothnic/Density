@@ -149,7 +149,7 @@ void bloom(Image& x, const Settings& s, const vector<float>& y) {
     const int sw = max(1, int(w / scale)), sh = max(1, int(h / scale));
     auto source = [&](auto weight) {  // toBytes of the weighted image, without the float copy
         Bytes m{w, h, vector<uint8_t>(x.data.size())};
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
         for (size_t p = 0; p < y.size(); ++p)
             for (int c = 0; c < 3; ++c) {
                 const float v = weight(x.data[p * 3 + c], y[p]);
@@ -175,13 +175,13 @@ void bloom(Image& x, const Settings& s, const vector<float>& y) {
     auto glow = [&](double rad, const Bytes& b) {
         const Bytes g = glow8(rad, b);
         vector<float> out(g.data.size());
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
         for (size_t i = 0; i < out.size(); ++i) out[i] = float(g.data[i]) / 255.f;
         return out;
     };
     if (amount) {
         const Bytes g = glow8(15, sm);
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
         for (size_t i = 0; i < g.data.size(); ++i) x.data[i] += float(g.data[i]) / 255.f * float(amount) * .009f;
     }
     if (halo) {
@@ -192,13 +192,13 @@ void bloom(Image& x, const Settings& s, const vector<float>& y) {
         vector<float> spread = glow(rad, hs);
         if (broad) {
             const vector<float> wide = glow(rad * 6, hs);  // halation.BROAD
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
             for (size_t i = 0; i < spread.size(); ++i) spread[i] += float(broad) * wide[i];
         }
         const vector<float> core = glow(1, hs);
         const float tint[3] = {float(s.number("profile.halation_red", 1)), float(s.number("profile.halation_green", .35)),
                                float(s.number("profile.halation_blue", .12))};
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
         for (size_t i = 0; i < spread.size(); ++i)
             x.data[i] += max(0.f, spread[i] - core[i]) * float(1 + boost) * tint[i % 3] * float(halo) * .024f * float(keep);
     }
@@ -408,7 +408,7 @@ Image OpticsStage::apply(Image in, const Settings& s, const FrameInfo& f) const 
     if (lens) {
         const vector<float> r = radius(x, f);
         const Image b = labBlur(x, max(1., max(x.width, x.height) / 750.));
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
         for (size_t i = 0; i < x.data.size(); ++i)
             x.data[i] += (b.data[i] * .86f - x.data[i]) * (min(1.f, r[i / 3]) * float(lens) * .01f);
     }
@@ -417,13 +417,13 @@ Image OpticsStage::apply(Image in, const Settings& s, const FrameInfo& f) const 
     if (glows) bloom(x, s, y);
     if (vignette) {
         const vector<float> r = radius(x, f);
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
         for (size_t i = 0; i < x.data.size(); ++i) x.data[i] *= 1 - pow(r[i / 3], 1.5f) * .0029f * float(vignette);
     }
     if (acutance) {
         const Image b = labBlur(x, .9);
         const float k = float(acutance * .02);
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
         for (size_t i = 0; i < x.data.size(); ++i) x.data[i] += k * (x.data[i] - b.data[i]);
     }
     return x;
