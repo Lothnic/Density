@@ -65,6 +65,12 @@ Old and new run in turn; the phone was asleep, at about half its clock, so times
 | Engine: with exposure and bloom | 2410-2720 ms | 944-1003 ms | 2.6-2.7x |
 | Turning the photo upright | about 145 ms | 8-16 ms | 9-18x |
 | Reading the 24 film tables | 1078-1385 ms | 138-197 ms | 7-8x |
+| In the app: launch until its code runs | 4.5-5.5 s (development build) | 0.42-0.58 s (release build) | about 10x |
+| In the app: a 5 MP photo, load to saved | 2.24-2.32 s | 1.39 s (one shot, the first after launch) | 1.6x |
+
+In the app the camera is on about 1 s after the tap (0.91-1.36 s), and 4 MP photos take 0.80-0.82 s. The live
+viewfinder shares the processor with the engine, so photos take longer than in `phonebench`. The app logs each
+one: `adb logcat -s Lumen`.
 
 The phone build (`LUMEN_LITE`) computes wide halos at reduced size and uses `core/fastpow.h` curves. It may
 differ from the desktop by one 8-bit level (`tests/test_develop.cpp` allows no more; 0.08 % of values do).
