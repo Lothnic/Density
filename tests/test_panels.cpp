@@ -324,6 +324,35 @@ int main(int argc, char** argv) {
           "That name is in use. Give the new profile a version or scan name.");
     CHECK(grade->addProfile(profiles.filePath("missing.cube"), "Missing", 200, "negative", 1, "") != "");
 
+    // One control's own reset: the button and Delete, one undo step; Shift+arrow moves ten; Escape drops a typed value.
+    {
+        resetAll();
+        QQuickItem* row = find(develop, "control:Contrast");
+        QQuickItem* slider = find(row, "slider");
+        QQuickItem* entry = find(row, "entry");
+        CHECK(!row->property("changed").toBool());
+        ::key(slider, Qt::Key_Right, Qt::ShiftModifier);
+        CHECK(grade->value("Contrast") == 10 && row->property("changed").toBool());
+        ::key(slider, Qt::Key_Right);
+        CHECK(grade->value("Contrast") == 11);
+        call(find(row, "resetControl"), "clicked");
+        CHECK(grade->value("Contrast") == 0 && !row->property("changed").toBool());
+        call(undo, "clicked");
+        CHECK(grade->value("Contrast") == 11);
+        ::key(row, Qt::Key_Delete);  // test_shell presses it on the focused slider
+        CHECK(grade->value("Contrast") == 0);
+        entry->forceActiveFocus();
+        entry->setProperty("text", "33");
+        ::key(entry, Qt::Key_Escape);
+        CHECK(grade->value("Contrast") == 0 && entry->property("text") == "0");
+        grade->adjust("Contrast", 12);
+        CHECK(entry->property("text") == "12");  // still follows the edit
+        QQuickItem* storage = find(filmLab, "control:Storage");
+        grade->choice("Storage", 2);
+        call(storage, "reset");
+        CHECK(grade->value("Storage") == findControl("Storage")->initial);
+    }
+
     // Keyframes: a keyed control re-keys at the playhead on edit; easing cycles; undo restores.
     resetAll();
     grade->setVideo(true);

@@ -53,8 +53,21 @@ ApplicationWindow {
     // shell.toggle: text fields keep Tab for focus traversal; elsewhere Tab collapses the sidebars.
     function toggleSidebars() {
         const item = window.activeFocusItem
-        if (item instanceof TextInput || item instanceof TextEdit) item.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+        // Text fields, and any control reached with the keyboard (F6), keep Tab for moving on.
+        if (item instanceof TextInput || item instanceof TextEdit || item?.visualFocus) item.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
         else collapsed = !collapsed
+    }
+    // F6: into the left panel, then the right one, then back to the photo.
+    function nextPanel() {
+        if (collapsed) collapsed = false
+        const inside = (item, panel) => { for (; item; item = item.parent) if (item === panel) return true; return false }
+        const panels = [recipesPanel, rightColumn].filter(p => p.visible)
+        const at = panels.findIndex(p => inside(window.activeFocusItem, p))
+        if (at + 1 >= panels.length) return content.forceActiveFocus()
+        // The panel's first control: the right one opens on its first section, past the histogram.
+        const panel = panels[at + 1] === rightColumn ? stack.children[stack.currentIndex] : panels[at + 1]
+        const first = panel.nextItemInFocusChain(true)
+        if (first) first.forceActiveFocus(Qt.TabFocusReason)
     }
     readonly property var transportBackend: transport  // Motion: context property from setupEngine
     readonly property var gradeModel: grade  // context property, unshadowed inside workspaces with a `grade`
@@ -116,6 +129,9 @@ ApplicationWindow {
     Shortcut { objectName: "keyCompare"; sequence: "B"; onActivated: desk.compare = desk.compare === 1 ? 0 : 1 }
     Shortcut { objectName: "keyLibrary"; sequence: "Ctrl+L"; onActivated: desk.workspace = 0 }
     Shortcut { objectName: "keySidebars"; sequence: "Tab"; onActivated: window.toggleSidebars() }
+    Shortcut { objectName: "keyHelp"; sequences: ["F1", "?"]; onActivated: shortcuts.open() }
+    Shortcut { objectName: "keyPanel"; sequence: "F6"; onActivated: window.nextPanel() }
+    ShortcutsDialog { id: shortcuts; objectName: "shortcuts" }
     // The workspace tabs take no focus (Tab is the sidebars): the next and previous workspace by key.
     Shortcut {
         objectName: "keyNextWorkspace"
@@ -290,6 +306,7 @@ ApplicationWindow {
                     MenuItem { text: "Save edit…    Ctrl+S"; onTriggered: window.saveEdit() }
                     MenuItem { text: "Export…    Ctrl+E"; onTriggered: desk.requestExport() }
                     MenuSeparator {}
+                    MenuItem { text: "Keyboard and mouse…    F1"; onTriggered: shortcuts.open() }
                     // Appearance: follow the desktop, or pin light or dark (saved between runs).
                     Menu {
                         objectName: "appearanceMenu"
@@ -324,6 +341,7 @@ ApplicationWindow {
                 onCanceled: if (held) { held = false; desk.compare = 0 }
                 onClicked: desk.compare = desk.compare === 2 ? 0 : 2
             }
+            ShellButton { objectName: "help"; text: "?"; glyph: "help"; iconOnly: true; tip: "Keyboard and mouse  (F1)"; Accessible.name: "Keyboard and mouse shortcuts"; onClicked: shortcuts.open() }
             PanelButton {
                 objectName: "export"
                 text: "Export"
@@ -340,8 +358,10 @@ ApplicationWindow {
     }
 
     ColumnLayout {
+        id: content
         anchors.fill: parent
         spacing: 0
+        Keys.onEscapePressed: forceActiveFocus()  // out of a panel: single keys act on the photo again
         // main.Desk.keyPressEvent: frame keys no focused control takes reach the transport.
         focus: true
         Keys.onPressed: e => { if (transportBar.visible) transportBar.handleKey(e) }
@@ -356,6 +376,8 @@ ApplicationWindow {
                 visible: !window.collapsed
                 grade: window.gradeModel.map
                 image: viewer.sourceImage
+                edit: window.gradeModel
+                hold: viewer.busy
                 onApplied: window.gradeModel.applyMap(model.grade)
                 Layout.preferredWidth: Theme.sidebar
                 Layout.fillHeight: true
@@ -407,6 +429,7 @@ ApplicationWindow {
                     }
                     // Deliver (Ctrl+E, 1.0 main.Desk.export): the edit, its keyframes and the transport's trims.
                     DeliverWorkspace {
+                        id: deliver
                         objectName: "deliver"
                         anchors.fill: parent
                         visible: desk.workspace === 5
@@ -420,6 +443,26 @@ ApplicationWindow {
                             model.start = window.transportBackend.inPoint
                             model.end = window.transportBackend.outPoint
                         }
+                        onFinished: (text) => { if (!visible) toast.show(text) }
+                    }
+                    // What just happened (undo, redo, a reset, a finished export), for a moment.
+                    Label {
+                        id: toast
+                        objectName: "toast"
+                        property alias running: fade.running
+                        function show(message) { text = message; fade.restart(); Accessible.announce(message) }
+                        visible: running
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 58 }
+                        width: Math.min(implicitWidth, parent.width - 24)
+                        elide: Text.ElideMiddle
+                        color: Theme.text
+                        font.pixelSize: 13
+                        padding: 8; leftPadding: 12; rightPadding: 12
+                        background: PixelBox { color: Theme.window; border: Theme.accent; shadow: 1 }
+                        Accessible.role: Accessible.AlertMessage
+                        Accessible.name: text
+                        Timer { id: fade; interval: 2600 }
+                        Connections { target: window.gradeModel; function onNotice(text) { toast.show(text) } }
                     }
                 }
                 // main.Desk: the transport row sits under the canvas whenever a clip is open, so the

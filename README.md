@@ -1,10 +1,10 @@
-# Lumen Desk 2.1.4
+# Lumen Desk 0.2.14
 
 Lumen Desk is a desktop photo and single-clip video editor with a C++20 rendering engine and a Qt 6 interface. This integration build combines the redesigned controls, Vulkan rendering, camera simulation and two zoomable workspaces. The [2.0 reference results](docs/2.0.md) describe compatibility with the Python renderer. The [crystal model](docs/crystal.md) remains experimental. Its granularity target is an estimate pending independent film measurements.
 
 ## Run
 
-Download LumenDesk-2.1.4-x86_64.AppImage, make it executable and run it. `LumenDesk-2.1.4-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
+Download LumenDesk-0.2.14-x86_64.AppImage, make it executable and run it. `LumenDesk-0.2.14-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
 
 Workspaces: Library (Ctrl+L), Develop, Film Lab, Motion, Microscope and Deliver (Ctrl+E). Projects are 1.0's v5 `.lumen` files, and recipes and user stocks use the 1.0 formats.
 
@@ -12,13 +12,13 @@ Workspaces: Library (Ctrl+L), Develop, Film Lab, Motion, Microscope and Deliver 
 
 On Linux, Open uses the bundled Qt file picker. Opening a photo or video from the picker, a drop or the Library decodes the first preview in the background. The status bar shows the filename while it loads.
 
-The welcome chart and Looks thumbnails run on CPU workers. When a photo or video opens, a worker selects the preview backend. The status bar displays the preview selection and can change from CPU to GPU after opening media.
+The welcome chart and the Films and Looks thumbnails run on CPU workers. When a photo or video opens, a worker selects the preview backend. The status bar displays the preview selection and can change from CPU to GPU after opening media.
 
 If the window stops responding, launch with `--safe-mode` to use software drawing and CPU processing for that session. The 3D crystal views require hardware-accelerated Qt Quick and may be blank in this mode. Use the 2D microscope views instead. Run without this flag to restore automatic selection.
 
-    APPIMAGE_EXTRACT_AND_RUN=1 ./LumenDesk-2.1.4-x86_64.AppImage --safe-mode
+    APPIMAGE_EXTRACT_AND_RUN=1 ./LumenDesk-0.2.14-x86_64.AppImage --safe-mode
 
-For diagnostics, `--check-startup` loads the welcome screen without opening a project, checks that the preview and Looks finish, measures event-loop pauses and exits. On Linux, `--check-open` also clicks Open and loads the bundled test chart through the file picker. Both checks support `--safe-mode`.
+For diagnostics, `--check-startup` loads the welcome screen without opening a project, checks that the preview and film thumbnails finish, measures event-loop pauses and exits. On Linux, `--check-open` also clicks Open and loads the bundled test chart through the file picker. Both checks support `--safe-mode`.
 
 ## Inspect a photo
 
@@ -115,7 +115,7 @@ The render and encoding devices are independent. Select Auto H.264, NVIDIA NVENC
 
 ## Desk layout
 
-The header tabs switch workspaces: Library (imported folders, search, thumbnails and relink; Ctrl+L), Develop, Film Lab, Motion and Deliver. Tab collapses the sidebars, except while typing in a value field. Each Film Lab module has Bypass (render it at its defaults, settings kept) and Reset. Type a value into the field beside a slider to set it exactly.
+The header tabs switch workspaces: Library (imported folders, search, thumbnails and relink; Ctrl+L), Develop, Film Lab, Motion and Deliver. Tab collapses the sidebars, except while typing in a value field or once F6 has moved the keyboard into a panel; Escape returns to the photo. F1 or ? lists every shortcut. Each Film Lab module has Bypass (render it at its defaults, settings kept) and Reset; a control off its default shows a salmon square and its own reset button. Type a value into the field beside a slider to set it exactly.
 
 For a clip, the ◇ button beside a slider sets a keyframe at the playhead; right-click it to cycle linear, ease-in-out and hold. Once a setting has keyframes, any change to it (slider, typed value, reset, preset or recipe) keys it at the playhead. Undo covers keyframe edits. Export and batch --project follow the keyframes; a bypassed module ignores them.
 
@@ -126,12 +126,12 @@ Start from Clean and choose Film → Stock → Add film profile. Try Delta100_st
 ## Make an edit
 
 1. Open a photo or video with Ctrl+O or drop it onto the canvas. The Test chart button loads a new source. Save edits before changing sources.
-2. In Film → Stock, select a profile. A new stock recipe starts with classic grain. Use Texture → Physical grain to activate the crystal simulation. Stock intensity blends the colour table. It leaves grain and optical effects independent. Isolate colour table resets the rest of the edit.
+2. Pick a film from Films on the left, where each one is shown on your photo (search, filter, star), or select a profile in Film → Stock. A new stock recipe starts with classic grain. Use Texture → Physical grain to activate the crystal simulation. Stock intensity blends the colour table. It leaves grain and optical effects independent. Isolate colour table resets the rest of the edit.
 3. Explore Expired, Diffuse and Prints. See Film_Controls.md for ranges. Use Light for exposure and master or RGB curves. Drag the three interior points or adjust a selected point with the arrow keys. Color has eight selectable HSL bands. Expand the histogram to inspect the rendered preview.
 4. Texture contains Grain ISO, grain scale, color grain, seed, dust, motion and framing. Auto ISO uses the stored model value, which can differ from the film name. Gate, 35 mm, Super 8 and Instant paper fit a center crop into the frame. Optics has halation, bloom, acutance, lens effects, light leaks and burns.
 5. For a clip, scrub and set In and Out in seconds. Left and Right (or , and .) step one source frame, Shift+I and Shift+O go to In and Out, and the strip under the scrubber shows the audio waveform. Space plays a silent proxy targeting 12 fps. Export uses the source average frame rate and first audio stream when present. The preview may run slower while rendering.
 6. Ctrl+Z and Ctrl+Shift+Z undo and redo grade settings. Trims are separate. Ctrl+S writes a v5 .lumen project that references the media by a path relative to the project, its absolute path and a fingerprint (size and SHA-256 of the first and last MiB). Readers accept v1–5. Older projects can render differently with the new engine. Opening tries the relative path, then the absolute one, and otherwise offers to relink the file, checking its fingerprint. A changed edit is snapshotted every 60 s (LUMEN_AUTOSAVE seconds, 0 disables) into LumenDesk/recovery in the user data folder, keeping the last five. Launching without arguments offers to restore an unsaved snapshot.
-7. Ctrl+E exports PNG, JPEG, WebP, 16-bit TIFF, OpenEXR (half float, linear) or MP4 to a new path using a snapshot of the current grade. TIFF and EXR take the unquantized float render unless dust, motion or a frame style is active. Clips can also export a PNG, TIFF or EXR sequence: frames named <name>_000123.ext appear in a new <name> folder once complete. Formats whose library is missing are not offered. Existing media outputs are protected. Outputs are published only when complete. Drives without hard links (FAT/exFAT, some network mounts) use an exclusive-create fallback.
+7. Ctrl+E exports PNG, JPEG, WebP, 16-bit TIFF, OpenEXR (half float, linear) or MP4 to a new path using a snapshot of the current grade. The dialog suggests a free name in the folder used last, and starts with JPEG or MP4 until you choose another format. TIFF and EXR take the unquantized float render unless dust, motion or a frame style is active. Clips can also export a PNG, TIFF or EXR sequence: frames named <name>_000123.ext appear in a new <name> folder once complete. Formats whose library is missing are not offered. Existing media outputs are protected. Outputs are published only when complete. Drives without hard links (FAT/exFAT, some network mounts) use an exclusive-create fallback.
 
 ## Batch processing
 
@@ -178,7 +178,7 @@ Everything in this package is original or derived from public datasheets (see Ph
 
 ## Built-in catalogue (Experimental)
 
-The physical built-in is now listed as Harvest 200. Its stock_id stays GOLD_200, and the old preset name "Kodak Gold 200" still works in batch and scripts. The other 23 stocks are original parameter sets for the same negative and scanner model (catalogue.py), baked to 33³ cubes: Sitter 160 (portrait negative), Lamplight 500T (tungsten night, strong red halation), Clearwater 100 (daylight slide), Silverpoint 100 (fine-grain B&W), Monolith 250 (high-contrast monochrome cine), Attic 400 (warm expired negative) and Homereel 50 (Super 8 reversal). 2.1.4 adds sixteen:
+The physical built-in is now listed as Harvest 200. Its stock_id stays GOLD_200, and the old preset name "Kodak Gold 200" still works in batch and scripts. The other 23 stocks are original parameter sets for the same negative and scanner model (catalogue.py), baked to 33³ cubes: Sitter 160 (portrait negative), Lamplight 500T (tungsten night, strong red halation), Clearwater 100 (daylight slide), Silverpoint 100 (fine-grain B&W), Monolith 250 (high-contrast monochrome cine), Attic 400 (warm expired negative) and Homereel 50 (Super 8 reversal). 0.2.14 adds sixteen:
 
 - Colour negative: Sitter 400 and 800 (portrait), Atelier 160 (soft studio portrait), Cornershop 400 (consumer daylight), Skylight 250D (daylight cine), Neon 800T (tungsten without a halation backing, the strongest glow) and Crossbath 250 (cross-processed cine).
 - Colour reversal: Softwater 100 (soft), Daytrip 100 (consumer), Rainforest 100 (vivid), Glacier 100 (cool) and Postcard 64 (mid-century).

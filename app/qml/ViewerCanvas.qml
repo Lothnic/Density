@@ -41,6 +41,15 @@ Rectangle {
         background: PixelBox { implicitWidth: 40; visible: tb.hovered || tb.checked; color: tb.checked ? Theme.accentSoft : Theme.hover; border: tb.checked ? Theme.accent : Theme.hover }
     }
 
+    component SideLabel: Label {
+        y: Math.max(0, viewer.imageRect.y) + 10
+        color: Theme.text
+        font.pixelSize: 12
+        font.weight: Font.Medium
+        padding: 5; leftPadding: 8; rightPadding: 8
+        background: PixelBox { color: Theme.window }
+    }
+
     Binding { target: viewer; property: "dpr"; value: Screen.devicePixelRatio }
 
     ColumnLayout {
@@ -108,17 +117,45 @@ Rectangle {
                     if (active) viewer.pan(delta.x, delta.y)
                 }
             }
-            Rectangle {  // split divider
+            Rectangle {  // split divider, over the photo only
                 objectName: "divider"
                 visible: viewer.compare === 2
-                x: area.splitX - 1; width: 2; height: area.height
+                x: area.splitX - 1; width: 2
+                y: Math.max(0, viewer.imageRect.y)
+                height: Math.min(area.height, viewer.imageRect.y + viewer.imageRect.height) - y
                 color: Theme.accent
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -6
-                    cursorShape: Qt.SplitHCursor
-                    onPositionChanged: (m) => viewer.split = mapToItem(area, m.x, m.y).x / area.width
+                PixelBox {  // the grip
+                    anchors.centerIn: parent
+                    width: 20; height: 28
+                    color: grip.containsMouse || grip.pressed ? Theme.hover : Theme.panel
+                    border: Theme.accent
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 2
+                        Repeater { model: 2; Rectangle { width: 2; height: 10; color: Theme.text } }
+                    }
                 }
+                MouseArea {
+                    id: grip
+                    anchors.fill: parent
+                    anchors.margins: -10
+                    hoverEnabled: true
+                    cursorShape: Qt.SplitHCursor
+                    onPositionChanged: (m) => { if (pressed) viewer.split = mapToItem(area, m.x, m.y).x / area.width }
+                }
+            }
+            // Which side is which: on either side of the divider, or alone while the original shows.
+            SideLabel {
+                objectName: "beforeLabel"
+                visible: viewer.compare === 1 || (viewer.compare === 2 && area.splitX > width + 24)
+                x: viewer.compare === 1 ? Math.max(0, viewer.imageRect.x) + 12 : area.splitX - width - 12
+                text: viewer.compare === 1 ? "Original" : "Before"
+            }
+            SideLabel {
+                objectName: "afterLabel"
+                visible: viewer.compare === 2 && area.width - area.splitX > width + 24
+                x: area.splitX + 12
+                text: "After"
             }
             Label {
                 anchors.centerIn: parent
@@ -216,12 +253,13 @@ Rectangle {
                     anchors.bottomMargin: 24
                     spacing: 12
                     Label { text: "Open a photo or drop one here"; color: Theme.heading; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 20; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
+                    Label { text: "Then pick a film on the left. It shows your photo on each one."; color: Theme.text; font.pixelSize: 13; Layout.alignment: Qt.AlignHCenter }
                     Label { text: "Photos, camera RAW files and video clips. Your originals are never changed."; color: Theme.muted; font.pixelSize: 12; Layout.alignment: Qt.AlignHCenter }
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
                         spacing: 8
                         PanelButton { objectName: "emptyOpen"; enabled: !desk.opening; text: desk.opening ? "Opening…" : "Open…"; glyph: "folder"; primary: true; onClicked: root.openRequested() }
-                        PanelButton { objectName: "emptyDemo"; text: "Edit the test chart"; onClicked: root.demoRequested() }
+                        PanelButton { objectName: "emptyDemo"; text: "Try it on a test chart"; onClicked: root.demoRequested() }
                     }
                 }
             }

@@ -41,6 +41,7 @@ ColumnLayout {
         implicitHeight: 178
         Layout.fillWidth: true
         activeFocusOnTab: true
+        readonly property bool visualFocus: activeFocus
         Accessible.name: "Tone curve"
 
         function level(y) { return Math.round((height - 10 - y) * 255 / (height - 20)) }

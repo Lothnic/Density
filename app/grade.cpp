@@ -191,7 +191,7 @@ QVariantMap GradeModel::control(const QString& k) const {
     if (!c) return {};
     QStringList choices;
     for (const auto& s : split(c->choices)) choices << QString::fromStdString(s);
-    return {{"name", c->name}, {"label", QString::fromUtf8(c->label)}, {"min", c->min}, {"max", c->max},
+    return {{"name", c->name}, {"label", QString::fromUtf8(c->label)}, {"min", c->min}, {"max", c->max}, {"initial", c->initial},
             {"scale", c->scale}, {"unit", QString::fromUtf8(c->unit)}, {"decimals", c->decimals}, {"choices", choices}};
 }
 
@@ -244,17 +244,8 @@ QString GradeModel::info(const QString& which) const {
     if (which == "stock") {
         if (p_.integer("Renderer") == 1) return "Gold 200  ·  31 wavelengths  ·  16 grain classes per layer";
         const Stock* r = stock();
-        if (!r) return "Digital base   /   Choose a stock for LUT intensity.";
-        int& edge = edges_[r->key];
-        if (!edge) {
-            try {
-                edge = stockTable(r->cube).edge;
-            } catch (const std::exception&) {
-                edge = -1;
-            }
-        }
-        return QString::fromStdString(r->category + "  ·  ISO " + std::to_string(r->iso) + "  ·  " +
-                                      (edge > 0 ? std::to_string(edge) : "?") + "³");
+        if (!r) return "No film yet. Pick one from Films on the left.";
+        return QString::fromStdString(r->category + "  ·  ISO " + std::to_string(r->iso));
     }
     if (which == "stockSource") return stock() ? QString::fromStdString(stock()->source) : QString();
     if (which == "summary")
@@ -329,6 +320,7 @@ void GradeModel::reset(const QString& module) {
         if (module == c.module && !string(c.name).starts_with("Bypass ")) set(c.name, c.initial);
     set("Bypass " + module.toStdString(), 0);
     sync();
+    emit notice("Section reset. Ctrl+Z brings it back.");
 }
 
 // engine.stock_recipe
@@ -340,6 +332,47 @@ static Look stockRecipe(const Stock& r, int index) {
             {"Halation", std::nearbyint(std::min(100., r.strength * 60))}, {"Bloom", std::nearbyint(100 * r.bloom)}};
 }
 
+Settings GradeModel::picked(int index) const {
+    Settings p = p_;
+    const auto put = [&](const string& k, double v) { p = p.with(k, v); };
+    const Stock& r = stocks_[size_t(index) - 1];
+    const Look recipe = stockRecipe(r, index);
+    if (r.key != "GOLD_200") put("Renderer", 0);
+    if (same(p, {}) || same(p, {{"Stock", p.number("Stock")}, {"Camera", 0}})) return withLook(recipe);
+    // Preserve independent Film modules, light and colour adjustments.
+    if (!p.integer("Stock") && p.integer("Grain") == 0 && p.integer("Size") == 1) {
+        put("Grain", 32);
+        put("Size", 4);
+    }
+    const bool oldCustom = stock() && stock()->key.starts_with("USER_");
+    for (const char* k : {"Stock", "Bloom", "Halation"})
+        if (recipe.count(k)) put(k, recipe.at(k));
+    if (recipe.count("Camera")) put("Camera", 0);
+    else if (oldCustom) put("Camera", defaultValue("Camera"));
+    return p;
+}
+
+Settings GradeModel::withFilm(int index) const {
+    const bool film = index > 0 && index <= int(stocks_.size());
+    Settings p = film ? picked(index) : p_;
+    if (film) {  // a film chosen by eye must show: leave the tube process and turn the module on
+        if (p.integer("Renderer") == 2) p = p.with("Renderer", 0);
+        return p.with("Bypass Stock", 0);
+    }
+    // No film: take back what picking one brings (stockRecipe), keep every other adjustment.
+    p = p.with("Renderer", 0);
+    if (!p.integer("Stock")) return p;
+    for (const char* k : {"Stock", "Bloom", "Halation"}) p = p.with(k, defaultValue(k));
+    if (p.integer("Grain") == 32 && p.integer("Size") == 4)
+        p = p.with("Grain", defaultValue("Grain")).with("Size", defaultValue("Size"));
+    return p;
+}
+
+void GradeModel::film(int index) {
+    const Settings p = withFilm(index);
+    if (std::ranges::any_of(controls(), [&](const Control& c) { return p.integer(c.name) != p_.integer(c.name); })) apply(p);
+}
+
 void GradeModel::preset(const QString& name) {
     const string n = name.toStdString() == "Kodak Gold 200" ? "Harvest 200" : name.toStdString();  // stocks.aliases
     int index = 0;
@@ -347,25 +380,11 @@ void GradeModel::preset(const QString& name) {
         if (stocks_[i].name == n) index = int(i) + 1;
     if (index) {
         remember();
-        const Look recipe = stockRecipe(stocks_[size_t(index) - 1], index);
-        if (stocks_[size_t(index) - 1].key != "GOLD_200") set("Renderer", 0);
-        if (same(p_, {}) || same(p_, {{"Stock", p_.number("Stock")}, {"Camera", 0}})) {
-            p_ = withLook(recipe);
-        } else {
-            // Preserve independent Film modules, light and colour adjustments.
-            if (!p_.integer("Stock") && p_.integer("Grain") == 0 && p_.integer("Size") == 1) {
-                set("Grain", 32);
-                set("Size", 4);
-            }
-            const bool oldCustom = stock() && stock()->key.starts_with("USER_");
-            for (const char* k : {"Stock", "Bloom", "Halation"})
-                if (recipe.count(k)) set(k, recipe.at(k));
-            if (recipe.count("Camera")) set("Camera", 0);
-            else if (oldCustom) set("Camera", defaultValue("Camera"));
-        }
+        p_ = picked(index);
     } else if (n == "Clean") {
         remember();
         p_ = Settings();
+        emit notice("Everything reset. Ctrl+Z brings it back.");
     } else {
         const auto it = std::find_if(looks.begin(), looks.end(), [&](const auto& l) { return n == l.first; });
         if (it == looks.end()) return sync();
@@ -419,19 +438,42 @@ void GradeModel::agePad(int years, int damage, bool record) {
     sync();
 }
 
+QString GradeModel::difference(const Settings& from, const Settings& to) const {
+    std::vector<const Control*> d;
+    for (const Control& c : controls())
+        if (from.integer(c.name) != to.integer(c.name)) d.push_back(&c);
+    const auto film = [&](const Settings& s) {
+        const int i = s.integer("Stock");
+        return i > 0 && i <= int(stocks_.size()) ? QString::fromStdString(stocks_[size_t(i) - 1].name) : QStringLiteral("No film");
+    };
+    if (from.integer("Stock") != to.integer("Stock")) return QStringLiteral("film: %1 → %2").arg(film(from), film(to));
+    if (d.empty()) return QStringLiteral("keyframe change");
+    if (d.size() > 1) return QStringLiteral("%1 settings").arg(d.size());
+    const string k = d[0]->name;
+    if (k.starts_with("Bypass ")) return QString::fromStdString(k.substr(7)) + (to.integer(k) ? " turned off" : " turned on");
+    const QString label = k == "Renderer" ? "Process" : QString::fromUtf8(d[0]->label);  // ControlRow's plainer name
+    if (*d[0]->choices) return label;
+    return QStringLiteral("%1: %2 → %3").arg(label, QString::fromStdString(displayValue(k, from.integer(k))),
+                                             QString::fromStdString(displayValue(k, to.integer(k))));
+}
+
 void GradeModel::undo() {
     if (auto e = history_.undo({p_, kf_})) {
+        const Settings before = p_;
         kf_ = e->keyframes;
         p_ = evaluate(e->settings, kf_, now());
         sync();
+        emit notice("Undid " + difference(before, p_));
     }
 }
 
 void GradeModel::redo() {
     if (auto e = history_.redo({p_, kf_})) {
+        const Settings before = p_;
         kf_ = e->keyframes;
         p_ = evaluate(e->settings, kf_, now());
         sync();
+        emit notice("Redid " + difference(before, p_));
     }
 }
 

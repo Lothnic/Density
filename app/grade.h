@@ -56,7 +56,7 @@ public:
     // A grade from QML (a recipe applied in the browser): its controls replace the settings as one undo step.
     Q_INVOKABLE void applyMap(const QVariantMap& m);
 
-    // Control spec (core/controls.inc): {name, label, min, max, scale, unit, decimals, choices}.
+    // Control spec (core/controls.inc): {name, label, min, max, initial, scale, unit, decimals, choices}.
     Q_INVOKABLE QVariantMap control(const QString& k) const;
     // Controls of a 1.0 panel in controls.inc order; module "*" = any.
     Q_INVOKABLE QStringList names(const QString& panel, const QString& module = "*") const;
@@ -74,6 +74,10 @@ public:
     Q_INVOKABLE void reset(const QString& module);                            // filmlab.reset
     Q_INVOKABLE bool edited(const QString& module) const;                     // any control off its default
     Q_INVOKABLE void preset(const QString& name);                             // main.Desk.preset
+    // The settings that choosing film `index` (a Stock value, 0 = no film) gives, without choosing it:
+    // the Films panel previews these. film() applies them as one undo step.
+    Settings withFilm(int index) const;
+    void film(int index);
     Q_INVOKABLE void isolate();                                               // main.Desk.isolate
     Q_INVOKABLE void agePad(int years, int damage, bool record);              // panel.AgePad
     Q_INVOKABLE void undo();
@@ -103,12 +107,15 @@ public:
 signals:
     void changed();
     void message(const QString& text);  // status line or warning (1.0 status / warn)
+    void notice(const QString& text);   // what undo, redo or a reset just did, shown briefly on the canvas
 
 private:
     void set(const std::string& k, double v) { p_ = p_.with(k, v); }
     void sync();  // main.Desk.sync: re-key keyed controls, publish
     double now() const { return video_ ? time_ : 0; }
     const Stock* stock() const;
+    Settings picked(int index) const;  // main.Desk.preset for a stock
+    QString difference(const Settings& from, const Settings& to) const;  // "Contrast: 20 → 0"
     int stockIndex(const std::string& key) const;
 
     Settings p_;
@@ -121,5 +128,4 @@ private:
     mutable std::mutex lock_;
     Settings graded_;
     Keyframes keysShared_;  // kf_ as of the last sync, for gradedAt (under lock_)
-    mutable std::map<std::string, int> edges_;  // stock key -> table edge, for the info line
 };

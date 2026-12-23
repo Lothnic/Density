@@ -70,8 +70,8 @@ int main(int argc, char** argv) {
     if (checkOpen || args == QStringList{"--check-startup"}) {
         auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
         auto* viewer = engine.rootContext()->contextProperty("viewer").value<Viewer*>();
-        auto* recipes = window ? window->findChild<RecipeModel*>() : nullptr;
-        if (!viewer || !recipes) return 2;
+        auto* films = window ? window->findChild<FilmModel*>() : nullptr;
+        if (!viewer || !films) return 2;
         auto* button = window->findChild<QObject*>("emptyOpen");
         auto* picker = window->findChild<QObject*>("openDialog");
         if (checkOpen && (!button || !picker)) return 2;
@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
         if (checkOpen && (!folder.isValid() ||
             !QFile::copy(QString::fromStdString(shareDir() + "/Test_chart.png"), chart.absoluteFilePath()))) return 2;
         elapsed.start();
-        QObject::connect(&pulse, &QTimer::timeout, &app, [&, window, viewer, recipes, button, picker, chart] {
+        QObject::connect(&pulse, &QTimer::timeout, &app, [&, window, viewer, films, button, picker, chart] {
             const auto now = elapsed.elapsed();
             longest = std::max(longest, now - last);
             last = now;
@@ -120,11 +120,11 @@ int main(int argc, char** argv) {
                 if (desk->opening() || picker->property("visible").toBool()) return;
                 if (QFileInfo(desk->mediaPath()) != chart) return app.exit(6);
             }
-            if (now < 6000 || !window->isExposed() || viewer->busy() || recipes->rendering() ||
+            if (now < 6000 || !window->isExposed() || viewer->busy() || films->rendering() || !films->renders() ||
                 viewer->image(false).isNull()) return;
-            std::printf("%s responsive. %d callbacks, longest pause %lld ms, %d looks, %s\n",
+            std::printf("%s responsive. %d callbacks, longest pause %lld ms, %d films, %s\n",
                         checkOpen ? "Open" : "Startup",
-                        beats, static_cast<long long>(longest), recipes->rowCount(), qPrintable(desk->renderer()));
+                        beats, static_cast<long long>(longest), films->rowCount() - 1, qPrintable(desk->renderer()));
             app.quit();
         });
         pulse.start(50);

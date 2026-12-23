@@ -210,7 +210,7 @@ Settings resolveGrade(const Project& p, const std::vector<Stock>& stocks) {
             throw std::invalid_argument("This film profile is missing. Import the same LUT with the original profile details.");
         s["Stock"] = int(it - stocks.begin()) + 1;  // stocks.ids has '' first
     } else if (s.contains("Stock") && s["Stock"].is_number_integer()) {
-        // Files without a stock_id predate the films added in 2.1.4: number 9 was a user's film, not today's ninth.
+        // Files without a stock_id predate the films added in 0.2.14: number 9 was a user's film, not today's ninth.
         if (s["Stock"].get<int64_t>() > 8) throw std::invalid_argument("Missing custom film identity");
     }
     std::map<std::string, double> numbers;

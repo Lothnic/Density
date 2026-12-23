@@ -4,6 +4,7 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import Lumen
 
+// Left sidebar, two tabs. Films: FilmsPanel, when `edit` (the GradeModel) is bound.
 // Looks (1.0 recipe_dialog.RecipeBrowser): every recipe rendered live over the current media and
 // grade, missing dependencies flagged. A click applies one (optionally keeping exposure and white
 // balance, from the "…" menu); "Save look…" saves the chosen modules of the current grade. Bind
@@ -15,10 +16,15 @@ Rectangle {
     readonly property alias grid: grid
     property alias grade: recipes.grade
     property alias image: recipes.image
+    property alias edit: films.edit
+    property alias hold: films.hold
+    readonly property alias films: films
+    property bool showFilms: edit !== null
     signal applied()
 
     RecipeModel {
         id: recipes
+        active: root.visible && !root.showFilms
         onApplied: root.applied()
         onWarning: message => { warn.text = message; warn.open() }
     }
@@ -43,6 +49,25 @@ Rectangle {
         if (index >= 0) recipes.apply(index)
     }
 
+    component SideTab: AbstractButton {
+        id: sideTab
+        focusPolicy: Qt.TabFocus
+        implicitHeight: 32
+        Accessible.role: Accessible.PageTab
+        Accessible.name: text
+        contentItem: Label {
+            objectName: sideTab.text.toLowerCase() + "Title"
+            text: sideTab.text
+            color: sideTab.checked || sideTab.hovered ? Theme.text : Theme.faint
+            font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 20; font.weight: Font.DemiBold
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Item {
+            PixelBox { visible: sideTab.visualFocus; anchors.fill: parent; anchors.margins: -4; color: Theme.raised; border: Theme.accent }
+            Rectangle { visible: sideTab.checked && root.edit !== null; anchors.bottom: parent.bottom; width: parent.width; height: Theme.px; color: Theme.accent }
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -52,9 +77,12 @@ Rectangle {
             Layout.rightMargin: 8
             Layout.topMargin: 10
             Layout.bottomMargin: 6
-            Label { objectName: "looksTitle"; text: "Looks"; color: Theme.text; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 20; font.weight: Font.DemiBold; Layout.fillWidth: true }
+            SideTab { objectName: "filmsTab"; text: "Films"; visible: root.edit !== null; checked: root.showFilms; onClicked: root.showFilms = true; Layout.rightMargin: 12 }
+            SideTab { objectName: "looksTab"; text: "Looks"; checked: !root.showFilms; onClicked: root.showFilms = false }
+            Item { Layout.fillWidth: true }
             ToolButton {
                 id: optionsButton
+                visible: !root.showFilms
                 text: "…"
                 implicitWidth: 32
                 implicitHeight: 32
@@ -77,9 +105,18 @@ Rectangle {
                 }
             }
         }
+        FilmsPanel {
+            id: films
+            objectName: "filmsPanel"
+            visible: root.visible && root.showFilms
+            image: recipes.image
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+        }
         GridView {
             id: grid
             objectName: "recipes"
+            visible: !root.showFilms
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -90,6 +127,7 @@ Rectangle {
             ScrollBar.vertical: ScrollBar {}
             // Keyboard: Tab focuses the grid, arrows select, Return applies.
             activeFocusOnTab: true
+            readonly property bool visualFocus: activeFocus
             Keys.onReturnPressed: root.applyAt(currentIndex)
             Keys.onEnterPressed: root.applyAt(currentIndex)
             delegate: Item {
@@ -148,9 +186,10 @@ Rectangle {
                 }
             }
         }
-        Rectangle { Layout.fillWidth: true; implicitHeight: Theme.px; color: Theme.line }
+        Rectangle { visible: !root.showFilms; Layout.fillWidth: true; implicitHeight: Theme.px; color: Theme.line }
         PanelButton {
             objectName: "saveLook"
+            visible: !root.showFilms
             text: "Save look…"
             Layout.fillWidth: true
             Layout.margins: 10

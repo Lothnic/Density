@@ -99,6 +99,7 @@ int main(int argc, char** argv) {
         auto* scope = engine.singletonInstance<MicroscopeBackend*>("Lumen", "MicroscopeBackend");
         CHECK(scope && QFileInfo(scope->source()) == QFileInfo(clip) && scope->frame().size() == QSize(160, 96));
     }
+    window->findChild<QObject*>("leftSidebar")->setProperty("showFilms", false);  // Looks render while shown
     {  // so do the recipe thumbnails (1.0 RecipeBrowser.source: desk.raw), 240 x 144 rather than the chart's 240 x 165
         auto* recipes = qobject_cast<QAbstractItemModel*>(window->findChild<QObject*>("leftSidebar")->property("model").value<QObject*>());
         CHECK(recipes && recipes->rowCount() > 0);

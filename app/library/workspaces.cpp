@@ -1,6 +1,8 @@
 #include "workspaces.h"
 #include <QPainter>
+#include <QSettings>
 #include <memory>
+#include <QRegularExpression>
 #include <QUrl>
 #include <cstdlib>
 #include "app.h"
@@ -33,8 +35,9 @@ static std::vector<Stock> stocks() { return appStocks(); }  // the registry Grad
 
 void ThumbItem::paint(QPainter* p) {
     if (image_.isNull()) return;
-    const QSizeF s = QSizeF(image_.size()).scaled(size(), Qt::KeepAspectRatio);
+    const QSizeF s = QSizeF(image_.size()).scaled(size(), Qt::KeepAspectRatioByExpanding);
     p->setRenderHint(QPainter::SmoothPixmapTransform);
+    p->setClipRect(boundingRect());
     p->drawImage(QRectF(QPointF((width() - s.width()) / 2, (height() - s.height()) / 2), s), image_);
 }
 
@@ -282,7 +285,16 @@ void RecipeModel::reload() {
 // RecipeBrowser.populate: each recipe applied to the current grade over a 240 x 180 thumbnail of
 // the media (the chart when none), off the UI thread. A recipe that fails to apply shows the plain
 // thumbnail and its error as a problem.
+void RecipeModel::setActive(bool on) {
+    if (on == active_) return;
+    active_ = on;
+    emit activeChanged();
+    if (on && stale_) render();
+}
+
 void RecipeModel::render() {
+    stale_ = !active_;
+    if (!active_) return;
     if (worker_) {
         again_ = true;
         return;
@@ -357,6 +369,225 @@ QString RecipeModel::save(const QString& name, bool replace) {
     return {};
 }
 
+// ---- Films ----
+
+FilmModel::FilmModel(QObject* parent) : QAbstractListModel(parent) {
+    const QSettings saved;
+    starred_ = saved.value("films/starred").toStringList();
+    recent_ = saved.value("films/recent").toStringList();
+    timer_.setSingleShot(true);
+    timer_.setInterval(300);
+    connect(&timer_, &QTimer::timeout, this, &FilmModel::render);
+    list();
+}
+
+FilmModel::~FilmModel() {
+    cancel_ = true;
+    if (worker_) worker_->wait();
+}
+
+QHash<int, QByteArray> FilmModel::roleNames() const {
+    return {{NameRole, "name"}, {NoteRole, "note"}, {InfoRole, "info"},
+            {StarredRole, "starred"}, {CurrentRole, "current"}, {ThumbRole, "thumb"}};
+}
+
+// "Color Negative · portrait" -> colour. User profiles carry "Positive" or "Monochrome".
+static QString filmKind(const Stock& s) {
+    const QString c = QString::fromStdString(s.category).toLower();
+    return s.bw || c.contains("monochrome") ? "mono" : c.contains("reversal") || c.contains("positive") ? "slide" : "colour";
+}
+
+QVariant FilmModel::data(const QModelIndex& index, int role) const {
+    if (!index.isValid() || index.row() >= rowCount()) return {};
+    const int film = rows_[size_t(index.row())];
+    if (role == CurrentRole) return edit_ && edit_->value("Stock") == film;
+    if (role == ThumbRole) {
+        const auto it = thumbs_.find(film);
+        return it == thumbs_.end() ? QImage() : it->second.image;
+    }
+    if (!film) {
+        if (role == NameRole) return QStringLiteral("No film");
+        if (role == NoteRole) return QStringLiteral("Your edit alone");
+        if (role == InfoRole) return QStringLiteral("Your photo and edit without a film");
+        return false;
+    }
+    const Stock& s = appStocks()[size_t(film) - 1];
+    const QString category = QString::fromStdString(s.category);
+    switch (role) {
+    case NameRole: return QString::fromStdString(s.name);
+    case NoteRole: {  // the character after the kind: "portrait" -> "Portrait"
+        const QString note = category.section(QStringLiteral(" · "), 1);
+        return note.left(1).toUpper() + note.mid(1);
+    }
+    case InfoRole: return QStringLiteral("%1\n%2\nISO %3").arg(QString::fromStdString(s.name), category).arg(s.iso);
+    case StarredRole: return starred_.contains(QString::fromStdString(s.key));
+    }
+    return {};
+}
+
+void FilmModel::list() {
+    const auto& stocks = appStocks();
+    known_ = stocks.size();
+    std::vector<int> rows;
+    const auto words = query_.simplified().toLower().split(' ', Qt::SkipEmptyParts);
+    if (words.isEmpty() && filter_.isEmpty()) rows.push_back(0);
+    for (size_t i = 0; i < stocks.size(); ++i) {
+        const Stock& s = stocks[i];
+        const QString key = QString::fromStdString(s.key), kind = filmKind(s);
+        if (filter_ == "starred" ? !starred_.contains(key) : filter_ == "recent" ? !recent_.contains(key)
+                                                                                 : !filter_.isEmpty() && kind != filter_) continue;
+        const QString text = QString::fromStdString(s.name + " " + s.category + " " + std::to_string(s.iso)).toLower() +
+                             (kind == "mono" ? " black and white monochrome" : kind == "slide" ? " slide" : " colour");
+        if (std::ranges::all_of(words, [&](const QString& w) { return text.contains(w); })) rows.push_back(int(i) + 1);
+    }
+    if (filter_ == "recent")
+        std::ranges::stable_sort(rows, {}, [&](int f) { return recent_.indexOf(QString::fromStdString(stocks[size_t(f) - 1].key)); });
+    beginResetModel();
+    rows_ = std::move(rows);
+    endResetModel();
+    schedule();
+}
+
+void FilmModel::setEdit(QObject* g) {
+    if (g == edit_) return;
+    if (edit_) disconnect(edit_, nullptr, this, nullptr);
+    edit_ = qobject_cast<GradeModel*>(g);
+    if (edit_) connect(edit_, &GradeModel::changed, this, &FilmModel::edited);
+    emit editChanged();
+    schedule();
+}
+
+void FilmModel::edited() {
+    if (appStocks().size() != known_) return list();
+    if (!rows_.empty()) emit dataChanged(index(0), index(rowCount() - 1), {CurrentRole});
+    schedule();
+}
+
+void FilmModel::setImage(const QImage& i) {
+    image_ = i;
+    ++picture_;
+    emit imageChanged();
+    schedule();
+}
+
+void FilmModel::setActive(bool on) {
+    if (on == active_) return;
+    active_ = on;
+    emit activeChanged();
+    schedule();
+}
+
+void FilmModel::setHold(bool on) {
+    if (on == hold_) return;
+    hold_ = on;  // a running worker waits between films
+    emit holdChanged();
+    if (!on && !worker_) schedule();
+}
+
+void FilmModel::setQuery(const QString& q) {
+    if (q == query_) return;
+    query_ = q;
+    emit filterChanged();
+    list();
+}
+
+void FilmModel::setFilter(const QString& f) {
+    if (f == filter_) return;
+    filter_ = f;
+    emit filterChanged();
+    list();
+}
+
+void FilmModel::schedule() {
+    cancel_ = true;
+    if (active_ && edit_) timer_.start();
+    else timer_.stop();
+    emit renderingChanged();
+}
+
+void FilmModel::render() {
+    if (worker_ || hold_ || !active_ || !edit_) {  // the worker's end, or hold's, schedules again
+        emit renderingChanged();
+        return;
+    }
+    struct Job { int film; std::vector<int> settings; Settings grade; };
+    std::vector<Job> jobs;
+    for (int film : rows_) {
+        // Grain is per output pixel: at this size it would only be noise.
+        const Settings g = edit_->withFilm(film).with("Grain", 0);
+        std::vector<int> values;
+        for (const Control& c : controls()) values.push_back(g.integer(c.name));
+        const Thumb& have = thumbs_[film];
+        if (have.picture != picture_ || have.settings != values) jobs.push_back({film, std::move(values), withStock(g, appStocks())});
+    }
+    if (jobs.empty()) {
+        emit renderingChanged();
+        return;
+    }
+    cancel_ = false;
+    worker_ = QThread::create([this, jobs = std::move(jobs), picture = picture_, image = image_] {
+        QImage src = image.isNull() ? QImage(QString::fromStdString(shareDir() + "/Test_chart.png")) : image;
+        src = src.scaled(src.size().scaled(224, 168, Qt::KeepAspectRatioByExpanding).boundedTo({448, 448}),
+                         Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        const Graph graph;  // CPU: never queued on the GPU behind or ahead of the main preview
+        const Image in = fromQImage(src);
+        for (const Job& j : jobs) {
+            while (hold_ && !cancel_) QThread::msleep(10);
+            if (cancel_) return;
+            QImage out = src;
+            try {
+                out = toQImage(graph.run(in, j.grade, {}));
+            } catch (const std::exception& e) {
+                qWarning("film thumbnail: %s", e.what());  // the photo without the film
+            }
+            QMetaObject::invokeMethod(this, [this, picture, out, film = j.film, settings = j.settings] {
+                thumbs_[film] = {settings, picture, out};
+                ++renders_;
+                const auto at = std::ranges::find(rows_, film);
+                if (at != rows_.end()) {
+                    const auto i = index(int(at - rows_.begin()));
+                    emit dataChanged(i, i, {ThumbRole});
+                }
+            }, Qt::QueuedConnection);
+        }
+    });
+    worker_->setParent(this);
+    connect(worker_, &QThread::finished, this, [this] {
+        worker_->deleteLater();
+        worker_ = nullptr;
+        if (cancel_ && !timer_.isActive()) schedule();  // a cancelled round whose restart found this one running
+        emit renderingChanged();
+    }, Qt::QueuedConnection);
+    worker_->start(QThread::IdlePriority);
+    emit renderingChanged();
+}
+
+void FilmModel::apply(int row) {
+    if (row < 0 || row >= rowCount() || !edit_) return;
+    const int film = rows_[size_t(row)];
+    if (film) {
+        const QString key = QString::fromStdString(appStocks()[size_t(film) - 1].key);
+        recent_.removeAll(key);
+        recent_.prepend(key);
+        recent_ = recent_.mid(0, 6);
+        QSettings().setValue("films/recent", recent_);  // the Recent list itself reorders when next opened
+    }
+    edit_->film(film);
+}
+
+int FilmModel::current() const {
+    const auto at = std::ranges::find(rows_, edit_ ? edit_->value("Stock") : -1);
+    return at == rows_.end() ? -1 : int(at - rows_.begin());
+}
+
+void FilmModel::star(int row) {
+    if (row < 0 || row >= rowCount() || !rows_[size_t(row)]) return;
+    const QString key = QString::fromStdString(appStocks()[size_t(rows_[size_t(row)]) - 1].key);
+    if (!starred_.removeAll(key)) starred_ << key;
+    QSettings().setValue("films/starred", starred_);
+    emit dataChanged(index(row), index(row), {StarredRole});
+}
+
 // ---- Export queue ----
 
 ExportQueue::~ExportQueue() {
@@ -423,7 +654,7 @@ void ExportQueue::next() {
             r = exportMedia(job, [this, row](int p) {
                 QMetaObject::invokeMethod(this, [this, row, p] {
                     jobs_[size_t(row)].progress = p;
-                    jobs_[size_t(row)].status = QStringLiteral("Export   /   %1%").arg(p);
+                    jobs_[size_t(row)].status = QStringLiteral("Exporting  %1%").arg(p);
                     changed(row);
                 }, Qt::QueuedConnection);
             }, [this] { return cancel_.load(); });
@@ -486,7 +717,11 @@ void DeliverModel::setSource(const QString& pathOrUrl) {
     }
     start_ = 0;
     end_ = info_.duration;
+    // The last format chosen for a photo or a clip; first, JPEG for a photo and MP4 for a clip.
     format_ = 0;
+    const auto kinds = formatList();
+    const std::string last = QSettings().value(remembered(), info_.still ? ".jpg" : ".mp4").toString().toStdString();
+    if (const auto it = std::ranges::find(kinds, last, &Format::ext); it != kinds.end()) format_ = int(it - kinds.begin());
     audio_ = true;  // vcodec.dialog: the box starts at has_audio for every export
     emit sourceChanged();
     emit audioChanged();
@@ -616,6 +851,30 @@ QString DeliverModel::summary() const {
     return lines.join('\n');
 }
 
+QString DeliverModel::remembered() const { return info_.still ? "export/photo" : "export/clip"; }
+
+QUrl DeliverModel::suggestion() const {
+    const auto list = formatList();
+    if (format_ < 0 || format_ >= int(list.size())) return {};
+    const Format& f = list[size_t(format_)];
+    const fs::path source = localPath(source_);
+    fs::path folder = QSettings().value("export/folder").toString().toStdString();
+    std::error_code ignored;
+    if (folder.empty() || !fs::is_directory(folder, ignored)) folder = source.parent_path();
+    int film = int(grade_.number("Stock"));
+    if (auto* g = qobject_cast<GradeModel*>(edit_)) film = g->value("Stock");
+    const auto& all = appStocks();
+    QString name = film > 0 && film <= int(all.size()) ? QString::fromStdString(all[size_t(film) - 1].name) : QStringLiteral("edit");
+    name.replace(QRegularExpression(R"([/\\:*?"<>|])"), "-");  // an imported profile's name may hold anything
+    const std::string stem = source.stem().string() + " - " + name.toStdString();
+    for (int n = 1;; ++n) {
+        const fs::path base = folder / (n > 1 ? stem + " " + std::to_string(n) : stem);
+        const fs::path file = base.string() + f.ext;
+        const bool sequence = !f.movie && !info_.still;  // written into a folder of that name
+        if (!fs::exists(sequence ? base : file, ignored) && !queue_.pending(file)) return QUrl::fromLocalFile(QString::fromStdString(file.string()));
+    }
+}
+
 QString DeliverModel::enqueue(const QString& pathOrUrl) {
     if (source_.isEmpty() || !sourceError_.isEmpty()) return QStringLiteral("Open media first");
     if (!info_.still && start_ >= end_) return QStringLiteral("Out must follow In");
@@ -644,6 +903,9 @@ QString DeliverModel::enqueue(const QString& pathOrUrl) {
     job.keyframes = keyframes_;
     job.start = info_.still ? 0 : start_;
     if (!info_.still) job.end = end_;
+    QSettings saved;
+    saved.setValue("export/folder", QString::fromStdString(target.parent_path().string()));
+    saved.setValue(remembered(), QString::fromStdString(f.ext));
     queue_.add(std::move(job));
     return {};
 }
