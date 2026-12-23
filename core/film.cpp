@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <exception>
 #include <stdexcept>
 #ifdef _OPENMP
 #include <omp.h>
@@ -17,6 +18,31 @@ struct Kernel {
     Params p;
     static float mix(float a,float b,float t){return a+(b-a)*t;}
 #include "pixel.inc"
+    // Passes 1 and 2 of pixel() for one row: the same sums in the same order, in blocks that suit SIMD and the cache.
+    void blur(int y){
+        const int W=3*p.w,N=W*p.h,r=p.radius,step=p.layers==3?1:3;
+        const float *in=buf+p.source*N+y*W,*weight=buf+p.weights;
+        float* out=buf+p.target*N+y*W;
+        thread_local vector<float> line;  // pass 1: the row with its end pixels repeated
+        if(p.op==1){
+            line.resize(size_t(W)+6*size_t(r));
+            for(int k=0;k<3*r;++k){line[k]=in[k%3];line[3*r+W+k]=in[W-3+k%3];}
+            copy_n(in,W,line.begin()+3*r);
+            in=line.data()+3*r;
+        }
+        float v[96];
+        for(int at=0;at<W;at+=96){
+            const int n=min(96,W-at);
+            for(int i=0;i<n;i+=step)v[i]=in[at+i]*weight[0];
+            for(int t=1;t<=r;++t){
+                const float *a=in+at-(p.op==1?3*t:min(t,y)*W),*b=in+at+(p.op==1?3*t:min(t,p.h-1-y)*W),g=weight[t];
+                if(step==1)for(int i=0;i<n;++i)v[i]+=g*(a[i]+b[i]);
+                else for(int i=0;i<n;i+=3)v[i]+=g*(a[i]+b[i]);
+            }
+            if(p.op==1)for(int i=0;i<n;i+=step)out[at+i]=v[i];
+            else for(int i=0;i<n;i+=step)out[at+i]+=v[i]*p.gain;
+        }
+    }
 };
 struct Plan {
     vector<float> tables;
@@ -154,6 +180,11 @@ void cpu(float* buf,const vector<Params>& passes,int n){
     {
         for(const auto& pass:passes){
             Kernel k{buf,pass};
+            if(pass.op==1 || pass.op==2){
+                #pragma omp for schedule(static)
+                for(int y=0;y<pass.h;y++) k.blur(y);
+                continue;
+            }
             #ifdef _OPENMP
             #pragma omp for schedule(static)
             #endif
@@ -196,20 +227,44 @@ int planes(const Plan& plan){return plan.passes.size()==1?1:5;}
 void render(const float* src,float* dst,int w,int h,const float* lut,int edge,const Options& o,int longSide,int ox,int oy){
     validate(o,w,h,edge,lut);
     Plan plan(o,longSide,lut,edge);
-    thread_local vector<float> buf;  // kept between renders: no page faults per frame
+    struct Tile {int x,y,tw,th,x0,y0,W,H;};
+    vector<Tile> list;
+    int most=1;
     tiles(w,h,o.tile,plan.border,[&](int x,int y,int tw,int th,int x0,int y0,int W,int H){
-        int off=W*H*3*planes(plan);
-        buf.resize(off+plan.tables.size());
-        copy(plan.tables.begin(),plan.tables.end(),buf.begin()+off);
-        float* b=buf.data();
-        for(int j=0;j<H;++j)
-            copy_n(src+3*(size_t(y0+j)*w+x0),W*3,b+3*j*W);
-        cpu(buf.data(),place(plan,W,H,ox+x0,oy+y0,off),W*H);
-        for(int j=0;j<th;++j)
-            copy_n(b+3*((y-y0+j)*W+x-x0),3*tw,dst+3*(size_t(y+j)*w+x));
+        list.push_back({x,y,tw,th,x0,y0,W,H});most=max(most,W*H);
     });
-    // ponytail: a buffer past 64 MB (export-size halation borders) is released, not kept per thread.
-    if(buf.size()>(size_t(16)<<20))vector<float>().swap(buf);
+    // With a tile or more for every thread, each renders whole tiles alone: sharing one tile's pixels means a
+    // wait after every pass, which on a phone's mixed cores costs more than the work. At most 512 MB of scratch.
+    int threads=1;
+    #ifdef _OPENMP
+    threads=int(min<size_t>(omp_get_max_threads(),(size_t(128)<<20)/(size_t(most)*3*planes(plan)+plan.tables.size())));
+    #endif
+    const bool alone=threads>1 && list.size()>=size_t(threads);
+    exception_ptr failed;  // out of memory must not leave the parallel region
+    #pragma omp parallel num_threads(threads) if(alone)
+    {
+        thread_local vector<float> buf;  // kept between renders: no page faults per frame
+        #pragma omp for schedule(dynamic,1)
+        for(int i=0;i<int(list.size());++i)try{
+            const Tile t=list[size_t(i)];
+            const int x=t.x,y=t.y,tw=t.tw,th=t.th,x0=t.x0,y0=t.y0,W=t.W,H=t.H;
+            int off=W*H*3*planes(plan);
+            buf.resize(off+plan.tables.size());
+            copy(plan.tables.begin(),plan.tables.end(),buf.begin()+off);
+            float* b=buf.data();
+            for(int j=0;j<H;++j)
+                copy_n(src+3*(size_t(y0+j)*w+x0),W*3,b+3*j*W);
+            cpu(b,place(plan,W,H,ox+x0,oy+y0,off),W*H);  // one thread when nested in this region
+            for(int j=0;j<th;++j)
+                copy_n(b+3*((y-y0+j)*W+x-x0),3*tw,dst+3*(size_t(y+j)*w+x));
+        }catch(...){
+            #pragma omp critical
+            failed=current_exception();
+        }
+        // ponytail: a buffer past 64 MB (export-size halation borders) is released, not kept per thread.
+        if(buf.size()>(size_t(16)<<20))vector<float>().swap(buf);
+    }
+    if(failed)rethrow_exception(failed);
 }
 bool contains(string s,const char* word){
     transform(s.begin(),s.end(),s.begin(),[](unsigned char c){return char(tolower(c));});
