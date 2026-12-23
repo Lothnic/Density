@@ -1,56 +1,95 @@
-import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, AppState, BackHandler, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { StatusBar } from 'expo-status-bar';
-import Slider from '@react-native-community/slider';
-import { useSharedValue } from 'react-native-reanimated';
-import { FilterMode, ImageFormat, MipmapMode, Skia, TileMode, useImage } from '@shopify/react-native-skia';
-import { useCameraPermission } from 'react-native-vision-camera';
-import { SkiaCamera, type SkiaCameraRef } from 'react-native-vision-camera-skia';
-import { INSTANT_SKSL } from './film/instant';
-import { PHYSICAL_SKSL } from './film/physical';
-import { drawTube, uniformArray as uniforms } from './film/tube';
-import { addToRoll, listRoll } from './film/roll';
+import { useFonts } from 'expo-font';
+import { File, Paths } from 'expo-file-system';
+import * as Haptics from 'expo-haptics';
+import { ImageFormat, useImage } from '@shopify/react-native-skia';
+import { CommonResolutions, useCameraDevice, useCameraPermission, usePhotoOutput } from 'react-native-vision-camera';
+import type { SkiaCameraRef } from 'react-native-vision-camera-skia';
+import { ControlRow, ControlSlider } from './camera/Controls';
+import FilmList from './camera/FilmList';
+import FilmStrip, { STRIP } from './camera/FilmStrip';
+import { after, EV, FLASHES, parseSaved, TIMERS } from './camera/logic';
+import { LOOKS, rgbaImage, tableOf, type Look } from './camera/looks';
+import ShutterRow from './camera/ShutterRow';
+import Viewfinder, { type Grade, type Message } from './camera/Viewfinder';
+import { GRAIN_SIZE, addToRoll, developToRoll, listRoll, recoverUndeveloped } from './film/roll';
 import FilmRoll from './FilmRoll';
+import { C, FONT, TOUCH } from './theme';
+import PixelBox from './ui/PixelBox';
+import PixelButton from './ui/PixelButton';
+import PixelIcon, { type IconName } from './ui/PixelIcon';
 
-// Ported from LumenCamera 0.3.0 MainActivity. Same processes, controls and defaults.
-const GOLD = '#ffbe55', WHITE = '#f1f0ea', GRAY = '#afb6b7', BG = '#101313';
-const LOOKS = ['Instant · Daylight', 'Instant · Proof', 'Physical · Gold 200', 'Tube · Colour'];
-const FILM = ['Intensity', 'EV', 'Grain', 'Halo'], TUBE = ['Traps', 'EV', 'Beam', 'Fatigue'];
-const FILM_DEFAULT = [100, 0, 32, 15], TUBE_DEFAULT = [65, 0, 40, 40];
-const defaults = (look: number) => [...(look === 3 ? TUBE_DEFAULT : FILM_DEFAULT)];
-const EV = 1; // EV is stored in tenths, -20..20 (±2.0 stops); the others are 0..100 %
+recoverUndeveloped(); // before the first shot of this run
 
-function compile(name: string, src: string) {
-  const effect = Skia.RuntimeEffect.Make(src);
-  if (!effect) throw new Error(`${name} film shader failed to compile`);
-  return effect;
+// The chosen film, its controls and the camera options, kept between launches.
+const store = new File(Paths.document, 'camera.json');
+function load() {
+  let text = '';
+  try { if (store.exists) text = store.textSync(); } catch (e) { console.warn('Camera settings not read', e); }
+  return parseSaved(text, LOOKS.map(l => l.id));
 }
-const instant = compile('Instant', INSTANT_SKSL);
-const physical = compile('Physical', PHYSICAL_SKSL);
+const saved = load();
+
+const STATE = { off: 'Off', auto: 'Auto', on: 'On' };
+const newest = () => listRoll()[0]?.uri ?? null;
 
 export default function App() {
-  const cam = useRef<SkiaCameraRef>(null);
+  const [loaded, failed] = useFonts({
+    [FONT.wordmark]: require('./assets/fonts/Silkscreen-Regular.ttf'),
+    [FONT.title]: require('./assets/fonts/PixelifySans.ttf'),
+  });
+  return (
+    <GestureHandlerRootView style={s.root}>
+      <SafeAreaProvider>
+        <StatusBar style="light" />
+        {(loaded || failed) && <Lumen />}
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+function Lumen() {
+  const camera = useRef<SkiaCameraRef>(null);
   const { hasPermission, canRequestPermission, requestPermission } = useCameraPermission();
-  const gold = useImage(require('./film/gold.png'));
-  const proof = useImage(require('./film/proof.png'));
-  const [look, setLook] = useState(1);
-  const [settings, setSettings] = useState([0, 1, 2, 3].map(defaults)); // per process, this session only
-  const [active, setActive] = useState(0);
+  const photo = usePhotoOutput({ targetResolution: CommonResolutions.QHD_4_3, containerFormat: 'jpeg', quality: 0.95 });
+  const outputs = useMemo(() => [photo], [photo]);
+  const daylight = useImage(require('./film/gold.png'));
+
+  const [look, setLook] = useState(() => LOOKS.find(l => l.id === saved.look)!);
+  const [settings, setSettings] = useState(saved.values); // per look
+  const [recent, setRecent] = useState(saved.recent);
+  const [flash, setFlash] = useState(saved.flash);
+  const [timer, setTimer] = useState(saved.timer);
+  const [grid, setGrid] = useState(saved.grid);
+
+  const [active, setActive] = useState<number | null>(null); // the control whose slider is open
+  const [picking, setPicking] = useState(false);
   const [original, setOriginal] = useState(false);
   const [front, setFront] = useState(false);
+  const [count, setCount] = useState(0); // seconds left on the self-timer
   const [busy, setBusy] = useState(false);
   const [roll, setRoll] = useState(false);
-  const [last, setLast] = useState(() => listRoll()[0]?.uri ?? null);
-  const [status, setStatus] = useState('');
+  const [last, setLast] = useState(newest);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [developing, setDeveloping] = useState(0);
+  const [stage, setStage] = useState({ width: 0, height: 0 });
 
-  const controls = look === 3 ? TUBE : FILM;
-  const values = settings[look];
+  const device = useCameraDevice(front ? 'front' : 'back');
+  const zoom = useSharedValue(1);
+  const blink = useSharedValue(0);
+  const values = settings[look.id] ?? look.initial;
+  const table = useMemo(() => (look.kind === 'film' ? rgbaImage(tableOf(look.film), 33, 1089) : null), [look]);
+  const lut = look.kind === 'film' ? table : daylight;
   // Same mapping as MainActivity.grade(): Original keeps EV and drops the process.
-  const grade = useSharedValue({ look, amount: 1, exposure: 0, grain: 0.32, halo: 0.15 });
+  const grade = useSharedValue<Grade>({ kind: look.kind, amount: 1, exposure: 0, grain: 0.32, halo: 0.15 });
   useEffect(() => {
     grade.value = {
-      look: original ? 0 : look,
+      kind: original ? 'film' : look.kind,
       amount: original ? 0 : values[0] / 100,
       exposure: values[EV] / 10,
       grain: values[2] / 100,
@@ -60,147 +99,182 @@ export default function App() {
 
   useEffect(() => { if (!hasPermission && canRequestPermission) requestPermission(); }, [hasPermission, canRequestPermission, requestPermission]);
 
-  if (roll) return <FilmRoll onClose={() => { setRoll(false); setLast(listRoll()[0]?.uri ?? null); }} />;
+  useEffect(() => {
+    if (!message) return;
+    const id = setTimeout(() => setMessage(null), message.error ? 6000 : 1400);
+    return () => clearTimeout(id);
+  }, [message]);
 
-  if (!hasPermission)
-    return (
-      <SafeAreaProvider>
-        <SafeAreaView style={[s.root, s.center]}>
-          <Text style={s.gold}>L U M E N</Text>
-          <Text style={[s.gray, { margin: 24 }]}>Lumen needs the camera for the viewfinder.</Text>
-          <Pressable onPress={canRequestPermission ? requestPermission : Linking.openSettings} style={s.pill}>
-            <Text style={s.white}>{canRequestPermission ? 'Allow camera' : 'Open settings'}</Text>
-          </Pressable>
-        </SafeAreaView>
-      </SafeAreaProvider>
-    );
-
-  const setValue = (v: number) =>
-    setSettings(all => all.map((vals, i) => (i === look ? vals.map((x, j) => (j === active ? v : x)) : vals)));
-  const label = (k: number) => (k === EV ? `${values[EV] >= 0 ? '+' : ''}${(values[EV] / 10).toFixed(1)}` : `${values[k]}%`);
-
-  const pickLook = () =>
-    Alert.alert('Camera process', undefined, [
-      ...LOOKS.map((name, i) => ({ text: (i === look ? '● ' : '') + name, onPress: () => { setLook(i); setOriginal(false); setActive(0); } })),
-      { text: 'Cancel', style: 'cancel' as const },
-    ]);
-
-  // The snapshot is the graded preview frame (preview-sized, like 0.3.0's 1080 × 1440 JPEG).
-  const capture = async () => {
-    const shot = cam.current?.takeSnapshot();
-    if (!shot) return setStatus('No frame yet');
-    setBusy(true);
+  const save = useEffectEvent(() => {
     try {
-      const jpeg = shot.encodeToBytes(ImageFormat.JPEG, 95);
-      await addToRoll(jpeg, original ? 'Original' : LOOKS[look]);
-      setLast(listRoll()[0]?.uri ?? null);
-      setStatus('Added to Film Roll');
+      store.writeSync(JSON.stringify({ look: look.id, values: settings, recent, flash, timer, grid }));
     } catch (e) {
-      setStatus(`Not saved: ${(e as Error).message}`);
+      console.warn('Camera settings not saved', e);
+    }
+  });
+  useEffect(() => {
+    const id = setTimeout(() => save(), 500); // once a slider has come to rest
+    return () => clearTimeout(id);
+  }, [look, settings, recent, flash, timer, grid]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') return;
+      setCount(0); // no camera behind another app
+      save();
+    });
+    return () => sub.remove();
+  }, []);
+
+  const canBack = !roll && (count > 0 || active !== null);
+  useEffect(() => {
+    if (!canBack) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setCount(0); setActive(null); return true; });
+    return () => sub.remove();
+  }, [canBack]);
+
+  const develop = async (path: string) => {
+    const [Mix, Exposure, Grain, Halation] = values;
+    // Lumen Desk's own control names and ticks (core/controls.inc).
+    const grade: Record<string, number> = original ? { Exposure } : { Mix, Exposure, Grain, Size: GRAIN_SIZE, Halation, Bloom: look.bloom };
+    if (!original && look.kind === 'physical') grade.Renderer = 1;
+    setDeveloping(n => n + 1);
+    try {
+      await developToRoll(path, original ? 'Original' : look.name, original ? '' : look.film, grade);
+      AccessibilityInfo.announceForAccessibility('Added to Film Roll');
+    } catch (e) {
+      setMessage({ text: `Kept undeveloped: ${(e as Error).message}`, error: true });
     } finally {
-      shot.dispose();
-      setBusy(false);
+      setDeveloping(n => n - 1);
+      setLast(newest());
     }
   };
 
-  return (
-    <SafeAreaProvider>
-      <SafeAreaView style={s.root}>
-        <StatusBar style="light" />
-        <View style={[s.row, { height: 46 }]}>
-          <Text style={[s.gold, { flex: 1.15, fontSize: 15 }]}>L U M E N</Text>
-          <Pressable style={{ flex: 1.65, opacity: original ? 0.48 : 1 }} onPress={pickLook}
-            accessibilityLabel={`${LOOKS[look]}. Choose a camera process`}>
-            <Text style={[s.gold, { fontSize: 13 }]}>{LOOKS[look].replace(' · ', '  ▾\n')}</Text>
-          </Pressable>
-          <View style={{ flex: 1 }} />
-        </View>
+  // Daylight and Tube are taken from the viewfinder, so the flash can't light them.
+  const fullPhoto = original || look.kind === 'film' || look.kind === 'physical';
+  const canFlash = fullPhoto && !!device?.hasFlash;
+  const shooting = useRef(false); // `busy` for a second tap that comes before the next render
+  const capture = async () => {
+    if (shooting.current) return;
+    shooting.current = true;
+    setBusy(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    blink.set(withSequence(withTiming(1, { duration: 40 }), withTiming(0, { duration: 220 })));
+    if (!original) setRecent(r => [look.id, ...r.filter(id => id !== look.id)].slice(0, 3));
+    try {
+      if (fullPhoto) {
+        const { filePath } = await photo.capturePhotoToFile({ flashMode: canFlash ? flash : 'off' }, {});
+        develop(filePath); // not awaited: the next shot can be taken meanwhile, the core queues them
+        return;
+      }
+      const shot = camera.current?.takeSnapshot();
+      if (!shot) return setMessage({ text: 'Not saved: no picture from the camera yet', error: true });
+      try {
+        await addToRoll(shot.encodeToBytes(ImageFormat.JPEG, 95), look.name);
+      } finally {
+        shot.dispose();
+      }
+      setLast(newest());
+      AccessibilityInfo.announceForAccessibility('Added to Film Roll');
+    } catch (e) {
+      setMessage({ text: `Not saved: ${(e as Error).message}`, error: true });
+    } finally {
+      shooting.current = false;
+      setBusy(false);
+    }
+  };
+  const captureNow = useEffectEvent(capture); // the look and controls as they are when the timer ends
+  useEffect(() => {
+    if (!count) return;
+    Haptics.selectionAsync().catch(() => {});
+    const id = setTimeout(() => {
+      setCount(count - 1);
+      if (count === 1) captureNow();
+    }, 1000);
+    return () => clearTimeout(id);
+  }, [count]);
 
-        <View style={s.stage}>
-          <SkiaCamera ref={cam} style={{ width: '100%', aspectRatio: 3 / 4, maxHeight: '100%' }}
-            device={front ? 'front' : 'back'} isActive enablePreviewSizedOutputBuffers
-            onFrame={(frame, render) => {
-              'worklet';
-              const g = grade.value;
-              const tube = ((globalThis as any).__lumenTube ??= { surfaces: [null, null], fresh: true, seed: 0, t: 0 });
-              tube.seed = (tube.seed + 1) % 4096;
-              const t = frame.timestamp;
-              // ponytail: Frame.timestamp's unit isn't documented; guess ns / ms / s from the step size.
-              const d = t - tube.t;
-              const dt = tube.t ? Math.min(Math.max(d > 1e5 ? d / 1e9 : d > 1 ? d / 1e3 : d, 0), 0.1) : 1 / 30;
-              tube.t = t;
-              render(({ canvas, frameTexture }) => {
-                const w = frameTexture.width(), h = frameTexture.height();
-                const p = { size: [w, h], amount: g.amount, exposure: g.exposure, grain: g.grain, halo: g.halo, seed: tube.seed };
-                if (g.look === 3) {
-                  drawTube(canvas, frameTexture, { ...p, dt }, tube);
-                  tube.fresh = false;
-                  return;
-                }
-                tube.fresh = true; // leaving Tube clears target history, as in 0.3.0
-                const lut = g.look === 1 ? proof : gold;
-                const src = frameTexture.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, MipmapMode.None);
-                const paint = Skia.Paint();
-                if (g.look === 2) paint.setShader(physical.makeShaderWithChildren(uniforms(physical, p), [src]));
-                else if (lut) paint.setShader(instant.makeShaderWithChildren(uniforms(instant, p),
-                  [src, lut.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, MipmapMode.None)]));
-                else paint.setShader(src); // LUT still loading
-                canvas.drawRect(Skia.XYWHRect(0, 0, w, h), paint);
-              });
-              frame.dispose();
-            }} />
-          <Pressable style={[s.pill, s.compare]} onPress={() => setOriginal(o => !o)}>
-            <Text style={[s.white, { fontSize: 12 }]}>{original ? 'Processed' : 'Original'}</Text>
-          </Pressable>
-        </View>
+  if (roll) return <FilmRoll developing={developing} onClose={() => { setRoll(false); setLast(newest()); }} />;
 
-        <Text style={[s.gray, { height: 32, lineHeight: 32, fontSize: 12 }]} numberOfLines={1}>{status}</Text>
-
-        <View style={[s.row, { height: 38 }]}>
-          {controls.map((c, k) => (
-            <Pressable key={c} style={{ flex: 1 }} onPress={() => setActive(k)}>
-              <Text style={k === active ? s.gold : s.gray}>{c}</Text>
-            </Pressable>
-          ))}
-        </View>
-
-        <View style={[s.row, { height: 42, paddingLeft: 14, paddingRight: 8 }]}>
-          <Slider style={{ flex: 4 }} minimumValue={active === EV ? -20 : 0} maximumValue={active === EV ? 20 : 100} step={1}
-            value={values[active]} onValueChange={setValue} disabled={original && active !== EV}
-            minimumTrackTintColor={GOLD} thumbTintColor={GOLD} accessibilityLabel={controls[active]} />
-          <Pressable style={{ flex: 1 }} onPress={() => setValue(defaults(look)[active])} accessibilityHint="Reset">
-            <Text style={[s.gold, { fontSize: 14 }]}>{label(active)}</Text>
-          </Pressable>
-        </View>
-
-        <View style={[s.row, { height: 100 }]}>
-          <Pressable style={[{ flex: 1 }, s.center]} onPress={() => setRoll(true)} accessibilityLabel="Open Film Roll">
-            {last ? <Image source={{ uri: last }} style={s.thumb} /> : <Text style={s.gray}>Film Roll</Text>}
-          </Pressable>
-          <Pressable onPress={capture} disabled={busy} accessibilityLabel="Take photo"
-            style={[s.shutter, { opacity: busy ? 0.4 : 1 }]}>
-            <View style={s.shutterInner} />
-          </Pressable>
-          <Pressable style={{ flex: 1 }} onPress={() => setFront(f => !f)}>
-            <Text style={s.gray}>Flip lens</Text>
-          </Pressable>
-        </View>
+  if (!hasPermission)
+    return (
+      <SafeAreaView style={[s.root, s.welcome]}>
+        <Text style={[s.wordmark, { fontSize: 32 }]}>LUMEN</Text>
+        <Text style={s.body}>Lumen needs the camera for the viewfinder.</Text>
+        <PixelButton kind="primary" label={canRequestPermission ? 'Allow camera' : 'Open settings'} style={{ minWidth: 200 }}
+          onPress={canRequestPermission ? requestPermission : Linking.openSettings} />
       </SafeAreaView>
-    </SafeAreaProvider>
+    );
+
+  const pick = (l: Look) => {
+    setPicking(false);
+    setOriginal(false);
+    setLook(l);
+    setMessage({ title: l.name, text: `${l.group} · ${l.detail}` });
+    Haptics.selectionAsync().catch(() => {});
+  };
+  const setValue = (v: number) =>
+    active !== null && setSettings(all => ({ ...all, [look.id]: (all[look.id] ?? look.initial).map((x, k) => (k === active ? v : x)) }));
+  const changed = (l: Look) => !!settings[l.id]?.some((v, k) => v !== l.initial[k]);
+
+  // The picture sits on the controls; what is left above it holds the options. On short phones they lie over its top edge.
+  const width = Math.floor(Math.min(stage.width, stage.height * 0.75)), height = Math.round(width / 0.75);
+  const above = stage.height - height;
+  return (
+    <SafeAreaView style={s.root}>
+      <View style={s.stage} onLayout={e => setStage(e.nativeEvent.layout)}>
+        {width > 0 && <View style={{ width, height }}>
+          <Viewfinder camera={camera} front={front} device={device} outputs={outputs} grade={grade} lut={lut} zoom={zoom} blink={blink}
+            grid={grid} original={original} count={count} message={message} label={look.name}
+            onError={e => setMessage({ text: `Camera problem: ${e.message}`, error: true })} onStep={step => pick(after(LOOKS, look, step))} />
+        </View>}
+        <View style={[s.options, { height: Math.max(TOUCH + 8, above) }]} pointerEvents="box-none">
+          {above >= TOUCH && <Text style={[s.wordmark, { flexGrow: 1 }]}>LUMEN</Text>}
+          <Option icon="flash" name="Flash" value={canFlash ? STATE[flash] : 'Off'} on={canFlash && flash !== 'off'} disabled={!canFlash}
+            hint={canFlash ? undefined : fullPhoto ? 'This camera has no flash' : `${look.name} is taken from the viewfinder, without flash`}
+            onPress={() => setFlash(after(FLASHES, flash))} />
+          <Option icon="timer" name="Timer" value={timer ? `${timer} s` : 'Off'} on={timer > 0} onPress={() => setTimer(after(TIMERS, timer))} />
+          <Option icon="grid" name="Grid" value={grid ? 'On' : 'Off'} on={grid} onPress={() => setGrid(!grid)} />
+        </View>
+      </View>
+
+      <ControlRow look={look} values={values} active={active} original={original} onActive={setActive} />
+      <View style={{ height: STRIP }}>
+        {active === null
+          ? <FilmStrip look={look} changed={changed} onPick={pick} />
+          : <ControlSlider look={look} values={values} active={active} onChange={setValue} onClose={() => setActive(null)} />}
+      </View>
+      <ShutterRow last={last} developing={developing} busy={busy} counting={count > 0} original={original}
+        onRoll={() => setRoll(true)} onFilms={() => setPicking(true)} onOriginal={setOriginal}
+        onShoot={() => (count ? setCount(0) : timer ? setCount(timer) : capture())}
+        onFlip={() => { zoom.set(1); setFront(!front); }} />
+
+      {picking && <FilmList look={look} recent={recent} onPick={pick} onClose={() => setPicking(false)} />}
+    </SafeAreaView>
+  );
+}
+
+/** One camera option: its icon and state in words. Each tap moves to the next state. */
+function Option({ icon, name, value, on, disabled = false, hint, onPress }: { icon: IconName; name: string; value: string; on: boolean; disabled?: boolean; hint?: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} disabled={disabled} style={s.option} accessibilityRole="button" accessibilityLabel={`${name} ${value}`}
+      accessibilityHint={hint} accessibilityState={{ disabled }}>
+      <PixelBox color={on ? C.accentSoft : C.canvas} border={on ? C.accent : C.line} style={s.optionBox}>
+        <PixelIcon name={icon} color={disabled ? C.line : on ? C.accentInk : C.text} />
+        <Text style={[s.optionText, on && { color: C.accentInk }, disabled && { color: C.line }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>{value}</Text>
+      </PixelBox>
+    </Pressable>
   );
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: BG },
-  center: { alignItems: 'center', justifyContent: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center' },
-  stage: { flex: 1, backgroundColor: '#080a0a', alignItems: 'center', justifyContent: 'center' },
-  gold: { color: GOLD, textAlign: 'center', fontWeight: '500', fontSize: 13 },
-  gray: { color: GRAY, textAlign: 'center', fontWeight: '500', fontSize: 13 },
-  white: { color: WHITE, textAlign: 'center', fontWeight: '500' },
-  pill: { backgroundColor: '#17191ac2', borderRadius: 18, paddingHorizontal: 16, height: 42, justifyContent: 'center' },
-  compare: { position: 'absolute', right: 12, bottom: 10, width: 86 },
-  thumb: { width: 52, height: 52, borderRadius: 8, borderWidth: 1, borderColor: GRAY },
-  shutter: { width: 68, height: 68, borderRadius: 34, borderWidth: 3, borderColor: WHITE, alignItems: 'center', justifyContent: 'center' },
-  shutterInner: { width: 54, height: 54, borderRadius: 27, backgroundColor: WHITE },
+  root: { flex: 1, backgroundColor: C.canvas },
+  welcome: { alignItems: 'center', justifyContent: 'center', padding: 32, gap: 24 },
+  wordmark: { fontFamily: FONT.wordmark, fontSize: 20, color: C.heading },
+  body: { color: C.muted, fontSize: 16, lineHeight: 24, textAlign: 'center' },
+  stage: { flex: 1, alignItems: 'center', justifyContent: 'flex-end' },
+  options: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 12 },
+  option: { height: TOUCH, minWidth: TOUCH, justifyContent: 'center' },
+  optionBox: { height: 36, minWidth: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8 },
+  optionText: { color: C.text, fontSize: 13, fontWeight: '500' },
 });

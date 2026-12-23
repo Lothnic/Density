@@ -1,15 +1,22 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import LumenCore, { type Film } from '../modules/lumen-core/src';
 
 // The Film Roll: graded JPEGs in the app's own documents folder, newest first.
 // File name carries the capture time and process: lumen-<ms>-<process>.jpg
-// ponytail: app-private storage only; add a "save to phone gallery" export if shots need to leave the app.
+// App-private: roll/export.ts copies shots to the phone's gallery or to other apps.
 const dir = new Directory(Paths.document, 'film-roll');
+// Camera originals waiting for the core. One is deleted only once its developed JPEG is in the roll.
+const undeveloped = new Directory(Paths.document, 'undeveloped');
+const MAX_SIDE = 2592; // ponytail: 5 MP; the core needs about 1 GB for 12 MP, which phones may not have to spare
+
+/** Lumen Desk's grain scale. Its looks use 4, which is coarse on a phone screen: about 7 pixels a grain. */
+export const GRAIN_SIZE = 2;
 
 export type Shot = { uri: string; file: File; time: number; process: string };
 
-export function listRoll(): Shot[] {
-  if (!dir.exists) return [];
-  return dir
+function shotsIn(d: Directory): Shot[] {
+  if (!d.exists) return [];
+  return d
     .list()
     .filter((f): f is File => f instanceof File && f.name.endsWith('.jpg'))
     .map(file => {
@@ -19,10 +26,61 @@ export function listRoll(): Shot[] {
     .sort((a, b) => b.time - a.time);
 }
 
+export const listRoll = () => shotsIn(dir);
+
+/** The `count` newest camera originals still waiting for the core, to show while they develop. Read only. */
+export const listDeveloping = (count: number) => shotsIn(undeveloped).slice(0, count);
+
+/** What `keep` names a shot whose development failed. */
+export const isUndeveloped = (shot: Shot) => shot.process === 'Undeveloped';
+
+function shotName(process: string, time = Date.now()) {
+  const slug = process.replace(/[^A-Za-z0-9]+/g, ' ').trim().replace(/ +/g, '-');
+  return `lumen-${time}-${slug}.jpg`;
+}
+
 export async function addToRoll(jpeg: Uint8Array, process: string): Promise<void> {
   if (!dir.exists) dir.create();
-  const slug = process.replace(/[^A-Za-z0-9]+/g, ' ').trim().replace(/ +/g, '-');
-  const file = new File(dir, `lumen-${Date.now()}-${slug}.jpg`);
+  const file = new File(dir, shotName(process));
   file.create();
   await file.write(jpeg);
+}
+
+/** Develops a camera photo with the C++ core. If that fails, the photo goes into the roll as it is. */
+export async function developToRoll(path: string, process: string, film: string, grade: Record<string, number>) {
+  for (const d of [dir, undeveloped]) if (!d.exists) d.create();
+  const name = shotName(process);
+  const original = new File(undeveloped, name);
+  new File(`file://${path}`).moveSync(original);
+  try {
+    const done = await LumenCore.develop(original.uri, new File(dir, name).uri, film, grade, MAX_SIDE);
+    original.delete();
+    return done;
+  } catch (e) {
+    keep(original);
+    throw e;
+  }
+}
+
+/** Develops a kept shot with this film at the camera's starting settings, as a new shot beside it. The original stays. Returns the new shot's address. */
+export async function developAgain(shot: Shot, film: Film): Promise<string> {
+  const grade = { Mix: 100, Exposure: 0, Grain: 32, Size: GRAIN_SIZE, Halation: film.halation, Bloom: film.bloom };
+  const { uri } = new File(dir, shotName(film.name, shot.time));
+  await LumenCore.develop(shot.uri, uri, film.key, grade, MAX_SIDE);
+  return uri;
+}
+
+function keep(original: File) {
+  original.moveSync(new File(dir, original.name.replace(/^(lumen-\d+)-.*$/, '$1-Undeveloped.jpg')));
+}
+
+/** Shots the app was closed (or killed) on before they were developed. Call before taking any. */
+export function recoverUndeveloped() {
+  try {
+    if (!undeveloped.exists) return;
+    if (!dir.exists) dir.create();
+    for (const f of undeveloped.list()) if (f instanceof File) keep(f);
+  } catch (e) {
+    console.warn('Undeveloped shots are still waiting', e);
+  }
 }

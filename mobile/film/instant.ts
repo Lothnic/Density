@@ -1,10 +1,10 @@
-// SkSL port of LumenCamera 0.3.0 assets/film.frag (Instant · Daylight / Instant · Proof).
+// SkSL port of LumenCamera 0.3.0 assets/film.frag: the viewfinder for every film table.
 // Conventions shared by every film shader in this folder:
 //   children  `source` = camera frame, `cube` = 33x1089 LUT image; both sampled in PIXEL coords
 //   main(p)   p is in frame pixel coords, `size` is the frame size in pixels
 //   uniforms  exposure (stops), amount/grain/halo (0..1), seed (frame counter)
 // GLSL's `pixel` (1/width) offsets become whole-pixel offsets here.
-// ponytail: these shaders are the 0.3.0 mobile look; the C++ core replaces them later.
+// ponytail: the viewfinder approximates grain and halation; the C++ core develops the actual shot.
 export const INSTANT_SKSL = `
 uniform shader source;
 uniform shader cube;
