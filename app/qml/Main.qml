@@ -493,6 +493,15 @@ ApplicationWindow {
                     Layout.fillWidth: true
                 }
                 PixelDither { Layout.fillWidth: true; implicitHeight: Theme.px; color: Theme.line; opacity: 0.6 }
+            // Built on its first visit, then kept (its open modules and scroll position).
+            component Page: Loader {
+                default property alias page: self.sourceComponent
+                id: self
+                active: false
+                readonly property bool current: StackLayout.isCurrentItem
+                onCurrentChanged: if (current) active = true
+                Component.onCompleted: if (current) active = true
+            }
             StackLayout {
                 id: stack
                 objectName: "workspaceStack"
@@ -500,11 +509,11 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Item {}  // Library: in the canvas
-                Adjustments { objectName: "develop"; title: "Develop"; modules: ["Light", "Color", "Texture", "Optics"] }
-                Adjustments { objectName: "filmLab"; title: "Film Lab"; modules: ["Stock", "Expired", "Diffuse", "Prints"] }
-                Adjustments { objectName: "motionGrade"; title: "Develop"; modules: ["Texture", "Light", "Color", "Optics"] }
+                Page { objectName: "develop"; Adjustments { title: "Develop"; modules: ["Light", "Color", "Texture", "Optics"] } }
+                Page { objectName: "filmLab"; Adjustments { title: "Film Lab"; modules: ["Stock", "Expired", "Diffuse", "Prints"] } }
+                Page { objectName: "motionGrade"; Adjustments { title: "Develop"; modules: ["Texture", "Light", "Color", "Optics"] } }
                 Item {}  // Microscope: in the canvas
-                Adjustments { objectName: "deliverFilm"; title: "Film Lab"; modules: ["Prints", "Stock", "Expired", "Diffuse"] }
+                Page { objectName: "deliverFilm"; Adjustments { title: "Film Lab"; modules: ["Prints", "Stock", "Expired", "Diffuse"] } }
             }
             }
         }

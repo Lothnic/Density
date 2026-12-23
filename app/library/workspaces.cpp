@@ -306,15 +306,19 @@ void RecipeModel::render() {
     auto results = std::make_shared<std::vector<std::pair<QImage, std::string>>>();
     worker_ = QThread::create([recipes, src, grade = grade_, preserve = preserve_, stocks = stocks_, results] {
         const Graph graph;  // Tiny thumbnails must never queue behind the interactive GPU preview.
-        const Image in = fromQImage(src);
-        for (const Recipe& r : recipes) {
-            if (QThread::currentThread()->isInterruptionRequested()) return;
+        const Rgb8 in = bytesOf(src);
+        std::vector<std::pair<QImage, std::string>> made(recipes.size());
+        const QThread* self = QThread::currentThread();
+#pragma omp parallel for schedule(dynamic)
+        for (size_t i = 0; i < recipes.size(); ++i) {
+            if (self->isInterruptionRequested()) continue;
             try {
-                results->emplace_back(toQImage(graph.run(in, withStock(applyRecipe(grade, r, stocks, preserve), stocks), {})), "");
+                made[i] = {toQImage(graph.run8(in, withStock(applyRecipe(grade, recipes[i], stocks, preserve), stocks), {})), ""};
             } catch (const std::exception& e) {
-                results->emplace_back(src, e.what());
+                made[i] = {src, e.what()};
             }
         }
+        if (!self->isInterruptionRequested()) *results = std::move(made);
     });
     // Receive completed thumbnails without joining a live thread in the GUI event loop.
     worker_->setParent(this);
@@ -376,7 +380,7 @@ FilmModel::FilmModel(QObject* parent) : QAbstractListModel(parent) {
     starred_ = saved.value("films/starred").toStringList();
     recent_ = saved.value("films/recent").toStringList();
     timer_.setSingleShot(true);
-    timer_.setInterval(300);
+    timer_.setInterval(100);
     connect(&timer_, &QTimer::timeout, this, &FilmModel::render);
     list();
 }
@@ -530,13 +534,15 @@ void FilmModel::render() {
         src = src.scaled(src.size().scaled(224, 168, Qt::KeepAspectRatioByExpanding).boundedTo({448, 448}),
                          Qt::KeepAspectRatio, Qt::SmoothTransformation);
         const Graph graph;  // CPU: never queued on the GPU behind or ahead of the main preview
-        const Image in = fromQImage(src);
-        for (const Job& j : jobs) {
+        const Rgb8 in = bytesOf(src);
+#pragma omp parallel for schedule(dynamic)  // a film per core: too small to split a picture
+        for (size_t n = 0; n < jobs.size(); ++n) {
+            const Job& j = jobs[n];
             while (hold_ && !cancel_) QThread::msleep(10);
-            if (cancel_) return;
+            if (cancel_) continue;
             QImage out = src;
             try {
-                out = toQImage(graph.run(in, j.grade, {}));
+                out = toQImage(graph.run8(in, j.grade, {}));
             } catch (const std::exception& e) {
                 qWarning("film thumbnail: %s", e.what());  // the photo without the film
             }

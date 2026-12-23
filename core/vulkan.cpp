@@ -2,6 +2,8 @@
 #include <vulkan/vulkan.h>
 #include "shader.h"
 #include "crystal_shader.h"
+#include "blur_comp.h"
+#include "bytes_comp.h"
 #include <algorithm>
 #include <cstring>
 #include <mutex>
@@ -45,7 +47,8 @@ struct GPU {
     Buffer stage,data;
     void* mapped{};
     VkDeviceSize capacity{};
-    uint limit{};
+    uint limit{},shared{};
+    VkDeviceSize heap{};
     VkDeviceSize align{};
     string name;
     bool software=true;
@@ -65,6 +68,7 @@ struct GPU {
             if(hostMapped)vkUnmapMemory(d,host.buf.mem);
             for(Sized* b:{&host,&rgb[0],&rgb[1],&luma,&aux,&scratch})b->buf.release(d);
             for(auto& [code,p]:pipelines)vkDestroyPipeline(d,p,nullptr);
+            for(auto& s:shapes)vkDestroyPipeline(d,s.p,nullptr);
             vkDestroyPipelineLayout(d,frameLayout,nullptr);
             vkDestroyDescriptorSetLayout(d,frameSetLayout,nullptr);
             vkDestroyDescriptorPool(d,framePool,nullptr);
@@ -101,12 +105,16 @@ struct GPU {
                 int score=cpu?0:(pr.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU?20:10);
                 if(score>best){
                     physical=pd;family=j;best=score;name=pr.deviceName;
-                    limit=pr.limits.maxStorageBufferRange;software=cpu;
+                    limit=pr.limits.maxStorageBufferRange;shared=pr.limits.maxComputeSharedMemorySize;software=cpu;
                     align=pr.limits.minStorageBufferOffsetAlignment;
                 }
             }
         }
         if(!physical)throw runtime_error("No Vulkan compute queue");
+        VkPhysicalDeviceMemoryProperties memory;
+        vkGetPhysicalDeviceMemoryProperties(physical,&memory);
+        for(uint i=0;i<memory.memoryHeapCount;++i)
+            if(memory.memoryHeaps[i].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)heap=max(heap,memory.memoryHeaps[i].size);
         float priority=1;
         VkDeviceQueueCreateInfo qi{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
         qi.queueFamilyIndex=family;qi.queueCount=1;qi.pQueuePriorities=&priority;
@@ -179,7 +187,11 @@ struct GPU {
     }
     VkPipeline pipeline(const uint32_t* code,size_t bytes){
         VkPipeline& p=pipelines[code];
-        if(p)return p;
+        if(!p)p=build(code,bytes,nullptr);
+        return p;
+    }
+    VkPipeline build(const uint32_t* code,size_t bytes,const VkSpecializationInfo* spec){
+        VkPipeline p{};
         VkShaderModuleCreateInfo sh{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         sh.codeSize=bytes;sh.pCode=code;
         VkShaderModule m{};
@@ -187,11 +199,28 @@ struct GPU {
         VkComputePipelineCreateInfo pi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         pi.layout=frameLayout;
         pi.stage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        pi.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;pi.stage.module=m;pi.stage.pName="main";
+        pi.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;pi.stage.module=m;pi.stage.pName="main";pi.stage.pSpecializationInfo=spec;
         VkResult r=vkCreateComputePipelines(d,VK_NULL_HANDLE,1,&pi,nullptr,&p);
         vkDestroyShaderModule(d,m,nullptr);
         check(r);
         return p;
+    }
+    // blur.comp's shapes: pixels along the line x neighbouring lines, always 128 in all.
+    struct Shape {int wide,radius;VkPipeline p;};
+    Shape shapes[3]{{1,512,{}},{8,64,{}},{4,128,{}}};
+    // The fastest pass for a film blur, measured on an RTX 4060 (docs/performance.md); null: film.comp's own,
+    // which wins on columns up to radius 9.
+    const Shape* blur(int op,int radius){
+        if(op!=1 && (op!=2 || radius<10))return nullptr;
+        const auto fits=[&](const Shape& s){return radius<=s.radius && 4u*(3*s.wide*(128/s.wide+2*s.radius)+s.radius+1)<=shared;};
+        Shape& s=op==1?shapes[0]:fits(shapes[1])?shapes[1]:fits(shapes[2])?shapes[2]:shapes[0];
+        if(!s.p){
+            const int values[3]={s.wide,128/s.wide,s.radius};
+            const VkSpecializationMapEntry entries[3]={{0,0,4},{1,4,4},{2,8,4}};
+            const VkSpecializationInfo spec{3,entries,sizeof values,values};
+            s.p=build(blur_comp,sizeof blur_comp,&spec);
+        }
+        return &s;
     }
     // ponytail: buffers only grow (a 24 MP export keeps ~1 GB of device memory until exit).
     void grow(Sized& s,VkDeviceSize size,VkFlags usage,VkFlags flags){
@@ -284,6 +313,14 @@ struct GPU {
         memcpy(host,mapped,bytes);
     }
 };
+// memcpy on several cores from 4 MB on: a 24 MP frame is up to 288 MB.
+void copyBytes(void* to,const void* from,size_t n){
+    constexpr size_t part=1<<20;
+    const long parts=long((n+part-1)/part);
+    #pragma omp parallel for if(n>=4*part)
+    for(long i=0;i<parts;++i)
+        memcpy(static_cast<char*>(to)+i*part,static_cast<const char*>(from)+i*part,min(part,n-size_t(i)*part));
+}
 mutex renderLock;
 unique_ptr<GPU>& holder(){
     static unique_ptr<GPU> state;
@@ -319,32 +356,50 @@ void crystalDispatch(void* host,size_t bytes,const CrystalPush& push,uint32_t ce
     gpu().crystal(host,bytes,push,groups);
 }
 
-GpuFrame::GpuFrame(Image& host,const Image* source):host(host),src(source){
+GpuFrame::GpuFrame(Image& host,const Image* source,const Rgb8* bytes):host(host),src(source),src8(bytes){
     std::lock_guard lock(renderLock);
-    limit=gpu().limit;
+    limit=gpu().limit,heap=gpu().heap;
 }
 void GpuFrame::pass(Pass p){ops.push_back({std::move(p)});}
 void GpuFrame::film(std::vector<float> tables,int off,std::vector<Tile> tiles){
     ops.push_back({{filmCode,sizeof(filmCode),{},{},std::move(tables)},std::move(tiles),off});
 }
-void GpuFrame::finish(){
+void GpuFrame::finish(Rgb8* out){
     using namespace std;
     if(ops.empty()){
-        if(src)host=*src,src=nullptr;
+        if(out)*out=src8?*src8:toRgb8(src?*src:host);
+        else if(src8)host=toImage(*src8);
+        else if(src)host=*src;
+        src=nullptr,src8=nullptr;
         return;
     }
+    const int w=width(),h=height();
+    const Image& in=src?*src:host;
+    const VkDeviceSize px=VkDeviceSize(w)*h,rgb=12*px,lum=4*px,packed=(3*px+3)/4*4;
+    // 8-bit ends: a pass that unpacks the uploaded bytes comes first, one that packs the result last.
+    const auto convert=[&](int mode,vector<float> table){
+        const uint groups=uint((packed/4+127)/128),row=min(groups,uint(1024));
+        const struct{int mode,n,groups;} push{mode,int(3*px),int(row)};
+        const auto* b=reinterpret_cast<const uint8_t*>(&push);
+        return Op{Pass{bytes_comp,sizeof bytes_comp,{b,b+sizeof push},{row,(groups+row-1)/row,1},std::move(table),mode==1},{}};
+    };
+    if(src8){
+        vector<float> level(256);
+        for(int i=0;i<256;++i)level[size_t(i)]=float(i)/255.f;
+        ops.insert(ops.begin(),convert(0,std::move(level)));
+    }
+    if(out)ops.push_back(convert(1,{}));
+    const VkDeviceSize inBytes=src8?packed:rgb,outBytes=out?packed:rgb,frame=max(inBytes,outBytes);
     lock_guard lock(renderLock);
     GPU& g=gpu();
-    const Image& in=src?*src:host;
-    const VkDeviceSize px=VkDeviceSize(in.width)*in.height,rgb=12*px,lum=4*px;
-    const bool lumaIn=!in.luma.empty();
+    const bool lumaIn=!src8 && !in.luma.empty();
     bool lumaOut=false;
     // Staging holds the frame, its luma, then each op's tables; passes read theirs from aux, the film
     // stage from its scratch buffer after the tile planes.
     const VkDeviceSize align=max<VkDeviceSize>(16,g.align);
     auto up=[&](VkDeviceSize v){return (v+align-1)/align*align;};
     vector<VkDeviceSize> at,dst;
-    VkDeviceSize end=rgb+lum,auxEnd=0,scratchEnd=0;
+    VkDeviceSize end=frame+lum,auxEnd=0,scratchEnd=0;
     for(const auto& op:ops){
         const VkDeviceSize bytes=4*op.pass.payload().size();
         end=up(end);at.push_back(end);end+=bytes;
@@ -359,8 +414,9 @@ void GpuFrame::finish(){
     g.grow(g.aux,max<VkDeviceSize>(auxEnd,16),device,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     if(scratchEnd)g.grow(g.scratch,scratchEnd,device,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     char* m=static_cast<char*>(g.hostMapped);
-    memcpy(m,in.data.data(),rgb);
-    if(lumaIn)memcpy(m+rgb,in.luma.data(),lum);
+    if(src8)copyBytes(m,src8->data.data(),3*px);
+    else copyBytes(m,in.data.data(),rgb);
+    if(lumaIn)copyBytes(m+frame,in.luma.data(),lum);
     for(size_t i=0;i<ops.size();++i){
         const auto& data=ops[i].pass.payload();
         if(!data.empty())memcpy(m+at[i],data.data(),4*data.size());
@@ -375,8 +431,8 @@ void GpuFrame::finish(){
         VkBufferCopy c{from,to,n};
         if(n)vkCmdCopyBuffer(g.cb,a,b,1,&c);
     };
-    copyBuf(g.host.buf.b,g.rgb[0].buf.b,0,0,rgb);
-    if(lumaIn)copyBuf(g.host.buf.b,g.luma.buf.b,rgb,0,lum);
+    copyBuf(g.host.buf.b,g.rgb[src8?1:0].buf.b,0,0,inBytes);
+    if(lumaIn)copyBuf(g.host.buf.b,g.luma.buf.b,frame,0,lum);
     for(size_t i=0;i<ops.size();++i)
         copyBuf(g.host.buf.b,ops[i].tiles.empty()?g.aux.buf.b:g.scratch.buf.b,at[i],dst[i],4*ops[i].pass.payload().size());
     g.full();
@@ -400,27 +456,37 @@ void GpuFrame::finish(){
         VkDescriptorSet set=g.bind({{g.scratch.buf.b,0,scratchEnd}});
         vkCmdBindDescriptorSets(g.cb,VK_PIPELINE_BIND_POINT_COMPUTE,g.frameLayout,0,1,&set,0,nullptr);
         vector<VkBufferCopy> rows;
-        const int w=in.width;
+        const VkPipeline pixels=g.pipeline(p.code,p.bytes);
         for(const Tile& t:op.tiles){
             rows.clear();
-            for(int j=0;j<t.H;++j)rows.push_back({12ull*(size_t(t.y0+j)*w+t.x0),12ull*j*t.W,12ull*t.W});
+            if(t.W==w)rows.push_back({12ull*size_t(t.y0)*w,0,12ull*w*t.H});
+            else for(int j=0;j<t.H;++j)rows.push_back({12ull*(size_t(t.y0+j)*w+t.x0),12ull*j*t.W,12ull*t.W});
             vkCmdCopyBuffer(g.cb,g.rgb[cur].buf.b,g.scratch.buf.b,uint(rows.size()),rows.data());
             g.full();
             for(const Params& q:t.passes){
                 vkCmdPushConstants(g.cb,g.frameLayout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(q),&q);
-                vkCmdDispatch(g.cb,(q.w*q.h+127)/128,1,1);
+                if(const auto* s=g.blur(q.op,q.radius)){
+                    const int length=q.op==1?q.w:q.h,lines=q.op==1?q.h:q.w,along=128/s->wide;
+                    vkCmdBindPipeline(g.cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->p);
+                    vkCmdDispatch(g.cb,uint((lines+s->wide-1)/s->wide),uint((length+along-1)/along),1);
+                } else {
+                    vkCmdBindPipeline(g.cb,VK_PIPELINE_BIND_POINT_COMPUTE,pixels);
+                    vkCmdDispatch(g.cb,(q.w*q.h+127)/128,1,1);
+                }
                 g.full();
             }
             rows.clear();
-            for(int j=0;j<t.th;++j)
+            if(t.W==w)rows.push_back({12ull*size_t(t.y-t.y0)*w,12ull*size_t(t.y)*w,12ull*w*t.th});
+            else for(int j=0;j<t.th;++j)
                 rows.push_back({12ull*((t.y-t.y0+j)*t.W+t.x-t.x0),12ull*(size_t(t.y+j)*w+t.x),12ull*t.tw});
             vkCmdCopyBuffer(g.cb,g.scratch.buf.b,g.rgb[1-cur].buf.b,uint(rows.size()),rows.data());
             g.full();
         }
         cur^=1;
     }
-    copyBuf(g.rgb[cur].buf.b,g.host.buf.b,0,0,rgb);
-    if(lumaOut)copyBuf(g.luma.buf.b,g.host.buf.b,0,rgb,lum);
+    copyBuf(g.rgb[cur].buf.b,g.host.buf.b,0,0,outBytes);
+    lumaOut&=!out;
+    if(lumaOut)copyBuf(g.luma.buf.b,g.host.buf.b,0,frame,lum);
     for(size_t i=0;i<ops.size();++i)if(auto* state=ops[i].pass.feedback)
         copyBuf(g.aux.buf.b,g.host.buf.b,dst[i],at[i],4*state->size());
     g.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT);
@@ -429,9 +495,12 @@ void GpuFrame::finish(){
     submit.commandBufferCount=1;submit.pCommandBuffers=&g.cb;
     check(vkQueueSubmit(g.queue,1,&submit,VK_NULL_HANDLE));
     check(vkQueueWaitIdle(g.queue));
-    const float* f=reinterpret_cast<const float*>(m);
-    if(src){
-        host.width=src->width,host.height=src->height,host.redevelop=src->redevelop;
+    if(out){
+        out->width=w,out->height=h;
+        out->data.resize(3*px);
+        copyBytes(out->data.data(),m,3*px);
+    } else if(src || src8){
+        host.width=w,host.height=h,host.redevelop=src?src->redevelop:src8->redevelop;
         // A new frame, written once by the copy (no zero fill). A frame past glibc's mmap threshold
         // (setupRendering: 128 MB, a 24 MP export) is fresh pages each time: 4 KB faults cost more
         // than the copy (~200 ms at 24 MP), so it takes transparent huge pages.
@@ -441,11 +510,15 @@ void GpuFrame::finish(){
         const uintptr_t b=(reinterpret_cast<uintptr_t>(host.data.data()+3*px))&~uintptr_t((1<<21)-1);
         if(rgb>=(VkDeviceSize(128)<<20) && b>a)madvise(reinterpret_cast<void*>(a),b-a,MADV_HUGEPAGE);
 #endif
-        host.data.assign(f,f+3*px);
-        if(!lumaOut)host.luma=src->luma;
-        src=nullptr;
-    } else memcpy(host.data.data(),m,rgb);
-    if(lumaOut)host.luma.assign(f+3*px,f+4*px);
+        // Fault them in on every core; assign() then only copies.
+        volatile char* page=reinterpret_cast<char*>(host.data.data());
+        #pragma omp parallel for if(rgb>=(VkDeviceSize(16)<<20))
+        for(long i=0;i<long(rgb/4096);++i)page[size_t(i)*4096]=0;
+        host.data.assign(reinterpret_cast<const float*>(m),reinterpret_cast<const float*>(m)+3*px);
+        if(!lumaOut && src)host.luma=src->luma;
+    } else copyBytes(host.data.data(),m,rgb);
+    src=nullptr,src8=nullptr;
+    if(lumaOut)host.luma.assign(reinterpret_cast<const float*>(m+frame),reinterpret_cast<const float*>(m+frame)+px);
     // Commit only after the image is complete; a failed frame can retry with the previous charge.
     for(size_t i=0;i<ops.size();++i)if(auto* state=ops[i].pass.feedback)
         memcpy(state->data(),m+at[i],4*state->size());

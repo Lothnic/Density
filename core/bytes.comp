@@ -1,0 +1,20 @@
+#version 450
+// 8-bit frames across the bus (GpuFrame): mode 0 unpacks binding 1's bytes into the frame through the
+// table of k/255 (exact, as the CPU divides); mode 1 packs the frame into binding 1, rounded as toRgb8.
+layout(local_size_x=128) in;
+layout(binding=0,std430) buffer Frame { float rgb[]; };
+layout(binding=1,std430) buffer Bytes { uint words[]; };
+layout(binding=3,std430) readonly buffer Table { float level[]; };
+layout(push_constant) uniform Push { int mode,n,groups; } p;  // n values, `groups` workgroups per row
+void main(){
+    int i=int(gl_WorkGroupID.y)*p.groups*128+int(gl_GlobalInvocationID.x);
+    if(4*i>=p.n)return;
+    uint w=p.mode==0?words[i]:0u;
+    for(int k=0;k<4 && 4*i+k<p.n;++k){
+        if(p.mode==0){rgb[4*i+k]=level[(w>>(8*k))&255u];continue;}
+        float v=rgb[4*i+k];
+        precise float q=(v>0.?min(v,1.):0.)*255.+.5;  // a NaN is black
+        w|=uint(q)<<(8*k);
+    }
+    if(p.mode==1)words[i]=w;
+}

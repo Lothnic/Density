@@ -11,7 +11,7 @@ const std::vector<std::string>& colourInputs();   // sRGB, Rec.709, Display P3, 
 const std::vector<std::string>& colourOutputs();  // the first four
 
 // Float RGB from one named space to another, clipped to 0..1.
-Image convertColour(const Image& in, const std::string& src, const std::string& dst);
+Image convertColour(Image in, const std::string& src, const std::string& dst);
 // Graded sRGB to the chosen output space (1.0 colour.to_output, without its 8-bit rounding).
 Image toOutput(const Image& in, const Settings& s);
 // ICC v4 matrix/TRC profile for an output space, built with LittleCMS.

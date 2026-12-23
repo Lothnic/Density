@@ -10,25 +10,24 @@
 #include "motion.h"
 #include "viewer.h"
 
-Image fromQImage(const QImage& q) {
+Rgb8 bytesOf(const QImage& q) {
     const QImage rgb = q.convertToFormat(QImage::Format_RGB888);
-    Image x(rgb.width(), rgb.height());
-    for (int y = 0; y < rgb.height(); ++y) {
-        const uchar* row = rgb.constScanLine(y);
-        for (int i = 0; i < rgb.width() * 3; ++i) x.data[size_t(y) * rgb.width() * 3 + i] = row[i] / 255.f;
-    }
+    Rgb8 x(rgb.width(), rgb.height());
+    for (int y = 0; y < x.height; ++y)  // rows are padded to 32 bits
+        std::copy_n(rgb.constScanLine(y), size_t(x.width) * 3, &x.data[size_t(y) * x.width * 3]);
     return x;
 }
 
-QImage toQImage(const Image& x) {
-    QImage q(x.width, x.height, QImage::Format_RGB888);
-    for (int y = 0; y < x.height; ++y) {
-        uchar* row = q.scanLine(y);
-        for (int i = 0; i < x.width * 3; ++i)
-            row[i] = uchar(std::clamp(x.data[size_t(y) * x.width * 3 + i] * 255.f + .5f, 0.f, 255.f));
-    }
-    return q;
+Image fromQImage(const QImage& q) { return toImage(bytesOf(q)); }
+
+QImage toQImage(Rgb8 x) {
+    if (x.data.empty()) return {};
+    auto* px = new std::vector<uint8_t>(std::move(x.data));
+    return QImage(px->data(), x.width, x.height, qsizetype(x.width) * 3, QImage::Format_RGB888,
+                  [](void* p) { delete static_cast<std::vector<uint8_t>*>(p); }, px);
 }
+
+QImage toQImage(const Image& x) { return toQImage(toRgb8(x)); }
 
 Settings demoGrade() {
     const auto& stocks = appStocks();
@@ -51,7 +50,7 @@ QImage GraphImageProvider::requestImage(const QString& id, QSize* size, const QS
     f.span = std::max(chart.width(), chart.height());
     QImage out;
     try {
-        out = toQImage(graph.run(fromQImage(proxy), edit ? grade->graded() : demoGrade(), f));
+        out = toQImage(graph.run8(bytesOf(proxy), edit ? grade->graded() : demoGrade(), f));
     } catch (const std::exception& e) {
         qWarning("graph: %s", e.what());
         return {};
@@ -99,11 +98,11 @@ Desk* setupEngine(QQmlEngine& engine) {
     // The playhead is the keyframe time (main.Desk.raw_time: the frame on screen), and the canvas of
     // Develop and Film Lab shows that frame (main.Desk.paint). Playback frames reach it when it stops.
     auto toViewer = [transport, viewer, desk, sent = std::make_shared<std::pair<QString, double>>()] {
-        const Image frame = transport->source();
+        Rgb8 frame = transport->source();
         const std::pair<QString, double> now{desk->mediaPath(), transport->frameTime()};
         if (!frame.width || now == *sent) return;  // a re-render of the same frame: the grade reaches it
         *sent = now;
-        viewer->setFrame(frame, transport->frame(), transport->span());
+        viewer->setFrame(std::move(frame), transport->frame(), transport->span());
     };
     QObject::connect(transport, &Transport::frameChanged, grade, [grade, transport, toViewer] {
         grade->setTime(transport->frameTime());
@@ -126,10 +125,9 @@ Desk* setupEngine(QQmlEngine& engine) {
     const QImage chart(QString::fromStdString(shareDir() + "/Test_chart.png"));
     if (chart.isNull()) return desk;
     try {
-        const Image full = fromQImage(chart);
         const QImage proxy = chart.scaled(QSize(1100, 1100).boundedTo(chart.size()), Qt::KeepAspectRatio,
                                           Qt::SmoothTransformation);
-        viewer->setSource(fromQImage(proxy), grade->graded(), 0, std::max(chart.width(), chart.height()), full, true);
+        viewer->setSource(bytesOf(proxy), grade->graded(), 0, std::max(chart.width(), chart.height()), bytesOf(chart), true);
     } catch (const std::exception& e) {
         qWarning("viewer: %s", e.what());
     }

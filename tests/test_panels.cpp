@@ -91,6 +91,11 @@ int main(int argc, char** argv) {
     QQuickItem* develop = find(window->contentItem(), "develop");
     QQuickItem* filmLab = find(window->contentItem(), "filmLab");
     CHECK(develop && filmLab);
+    // Pages are built on their first visit, with only their own modules.
+    CHECK(find(filmLab, "module:Stock") && !find(filmLab, "module:Light") && !find(develop, "module:Light"));
+    window->findChild<QObject*>("workspaces")->setProperty("currentIndex", 1);
+    CHECK(find(develop, "module:Light") && !find(develop, "module:Stock"));
+    window->findChild<QObject*>("workspaces")->setProperty("currentIndex", 2);
     QObject* undo = window->findChild<QObject*>("undo");
     QObject* redo = window->findChild<QObject*>("redo");
     CHECK(undo && redo);

@@ -165,7 +165,7 @@ QImage Transport::image() const {
     return image_;
 }
 
-Image Transport::source() const {
+Rgb8 Transport::source() const {
     std::lock_guard g(imageLock_);
     return source_;
 }
@@ -286,19 +286,20 @@ void Transport::show(Shown s, double t) {
     emit frameChanged();
 }
 
-Transport::Shown Transport::render(const Graph& g, Image img, double t, const MediaInfo& m, Tube* tube) const {
-    Shown out{{}, img, gradeAt ? gradeAt(t) : Settings()};
+Transport::Shown Transport::render(const Graph& g, Rgb8 img, double t, const MediaInfo& m, Tube* tube) const {
+    Shown out{{}, std::move(img), gradeAt ? gradeAt(t) : Settings()};
     const Settings& s = out.grade;
     if (tube && s.effective().integer("Renderer") == 2) {
         const Settings e = s.effective();
-        img = tube->read(InputSpaceStage().apply(img, e, {}), e, 1. / playRate, g.selectedBackend());
+        out.image = toQImage(tube->read(InputSpaceStage().apply(toImage(out.source), e, {}), e, 1. / playRate, g.selectedBackend()));
     } else if (!s.isDefault()) {
         FrameInfo f;
         f.frame = int(temporal::exposure(std::lround(t * m.fps.value()), m.fps.num, m.fps.den, s));
         f.span = std::max(m.width, m.height);
-        img = g.run(img, s, f);
+        out.image = toQImage(g.run8(out.source, s, f));
+    } else {
+        out.image = toQImage(Rgb8(out.source));
     }
-    out.image = toQImage(img);
     return out;
 }
 
@@ -320,11 +321,11 @@ void Transport::seekWorker() {  // preview.Seek on preview.Latest
         try {
             if (!dec || dec->info().path != path) dec = std::make_unique<VideoDecoder>(path, seekWidth);
             if (!seekGraph) seekGraph.emplace(renderBackend());
-            q = render(*seekGraph, dec->frameAt(t), t, dec->info());
+            q = render(*seekGraph, dec->frameAt8(t), t, dec->info());
         } catch (const std::exception& e) {
             error = e.what();
         }
-        QMetaObject::invokeMethod(this, [this, gen, t, q, error] {
+        QMetaObject::invokeMethod(this, [this, gen, t, q = std::move(q), error]() mutable {
             if (gen != generation_) return;  // superseded: drop frames and errors alike
             seeking_ = false;
             if (!error.empty()) {
@@ -397,14 +398,14 @@ void Transport::playWorker(std::string path, double from, double to, uint64_t ge
     try {
         VideoDecoder dec(path, playWidth);
         dec.open(from, to, {playRate, 1});
-        Image img;
+        Rgb8 img;
         for (int k = 0; !playStop_ && dec.next(img); ++k) {
             const double t = from + double(k) / playRate;
             if (clock_ > t + 1. / playRate) {  // late: skip rather than drift from the sound
                 ++droppedFrames;
                 continue;
             }
-            Shown q = render(graph, img, t, dec.info(), &tube);
+            Shown q = render(graph, std::move(img), t, dec.info(), &tube);
             while (!playStop_ && clock_ < t) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             if (playStop_) return;
             QMetaObject::invokeMethod(this, [this, gen, q = std::move(q), t]() mutable {

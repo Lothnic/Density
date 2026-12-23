@@ -90,32 +90,34 @@ void MicroscopeBackend::setSource(const QString& path) {
         emit rendered();
         return;
     }
-    setImage(fromQImage(q), path);
+    setImage(std::make_shared<const Rgb8>(bytesOf(q)), path);
 }
 
-void MicroscopeBackend::setImage(const Image& display, const QString& path, int exposure) {
-    if (!display.width) return;
+void MicroscopeBackend::setImage(std::shared_ptr<const Rgb8> display, const QString& path, int exposure) {
+    if (!display || !display->width) return;
     exposure_ = exposure;
-    const double u = cx >= 0 ? cx / linear->width : -1, v = cy >= 0 ? cy / linear->height : -1;
+    const double u = cx >= 0 ? cx / fullWidth() : -1, v = cy >= 0 ? cy / fullHeight() : -1;
     source_ = path;
     {
         QMutexLocker hold(&lock);
-        frame_ = toQImage(display);
+        display_ = std::move(display);
     }
     ++sources;
-    auto next = std::make_shared<Image>(display.width, display.height);  // renders in flight keep the old frame
-    for (size_t i = 0; i < display.data.size(); ++i) next->data[i] = ::linear(display.data[i]);
-    linear = std::move(next);
-    cx = u >= 0 ? u * linear->width : -1;
-    cy = v >= 0 ? v * linear->height : -1;
+    linear.reset();  // renders in flight keep the old frame
+    cx = u >= 0 ? u * fullWidth() : -1;
+    cy = v >= 0 ? v * fullHeight() : -1;
     emit sourceChanged();
     emit changed();
     if (cx >= 0) render();
 }
 
 QImage MicroscopeBackend::frame() const {
-    QMutexLocker hold(&lock);
-    return frame_;
+    std::shared_ptr<const Rgb8> x;
+    {
+        QMutexLocker hold(&lock);
+        x = display_;
+    }
+    return toQImage(Rgb8(*x));
 }
 
 void MicroscopeBackend::setGrade(const Settings& g) {
@@ -154,9 +156,9 @@ void MicroscopeBackend::setMagnification(int m) {
 
 QRect MicroscopeBackend::region() const {
     const int side = std::max(1, view / scale);
-    const int w = std::min(side, linear->width), h = std::min(side, linear->height);
-    const int x = std::clamp(int(std::lround(cx - w / 2.)), 0, linear->width - w);
-    const int y = std::clamp(int(std::lround(cy - h / 2.)), 0, linear->height - h);
+    const int w = std::min(side, fullWidth()), h = std::min(side, fullHeight());
+    const int x = std::clamp(int(std::lround(cx - w / 2.)), 0, fullWidth() - w);
+    const int y = std::clamp(int(std::lround(cy - h / 2.)), 0, fullHeight() - h);
     return {x, y, w, h};
 }
 
@@ -189,8 +191,8 @@ void MicroscopeBackend::setDeveloped(bool d) {
 }
 
 double MicroscopeBackend::umPerPixel() const {
-    if (!linear->width) return 0;
-    return crystalSettings(grade).gate * 1000 / std::max(linear->width, linear->height) / scale;
+    if (!fullWidth()) return 0;
+    return crystalSettings(grade).gate * 1000 / std::max(fullWidth(), fullHeight()) / scale;
 }
 
 double MicroscopeBackend::scaleBarUm() const {
@@ -216,9 +218,9 @@ QString MicroscopeBackend::info() const {
 }
 
 void MicroscopeBackend::pick(double u, double v) {
-    if (!linear->width) return;
-    cx = std::clamp(u, 0., 1.) * linear->width;
-    cy = std::clamp(v, 0., 1.) * linear->height;
+    if (!fullWidth()) return;
+    cx = std::clamp(u, 0., 1.) * fullWidth();
+    cy = std::clamp(v, 0., 1.) * fullHeight();
     emit changed();
     render();
 }
@@ -257,9 +259,19 @@ void MicroscopeBackend::render() {
     if (stale) return;
     MicroscopeRequest q;
     if (qEnvironmentVariable("LUMEN_BACKEND").toLower() == "cpu") q.device = CrystalDevice::Cpu;
+    if (!linear) {
+        auto next = std::make_shared<Image>();
+        next->width = fullWidth(), next->height = fullHeight();
+        next->data.resize(display_->data.size());
+        float level[256];
+        for (int k = 0; k < 256; ++k) level[k] = ::linear(k / 255.f);
+#pragma omp parallel for
+        for (size_t k = 0; k < next->data.size(); ++k) next->data[k] = level[display_->data[k]];
+        linear = std::move(next);
+    }
     q.linear = linear;
-    q.fullWidth = linear->width;
-    q.fullHeight = linear->height;
+    q.fullWidth = fullWidth();
+    q.fullHeight = fullHeight();
     const QRect r = region();
     q.region = {r.x(), r.y(), r.width(), r.height(), 0, scale};
     q.grade = grade;

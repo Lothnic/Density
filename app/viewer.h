@@ -68,7 +68,7 @@ public:
     explicit GrainInspector(QObject* parent = nullptr);
     ~GrainInspector() override;
     // Renders the pair in the background (PairRender). frame: film exposure index; span: full long side.
-    void start(const Image& source, const Settings& grade, int frame, int span, const QString& kind);
+    void start(std::shared_ptr<const Rgb8> source, const Settings& grade, int frame, int span, const QString& kind);
     void updatePair(const QImage& without, const QImage& with);  // update_pair: the two 8-bit renders
     Q_INVOKABLE void pan(double dx, double dy);  // move_crop: pane pixels, both panes move
     Q_INVOKABLE void recenter();
@@ -136,11 +136,11 @@ public:
     // exposure index, full-resolution long side, and the full-size still (empty for video).
     // ponytail: renders through Graph on one worker with latest-only coalescing (preview.Latest);
     // switch to Renderer::submit (api/scheduler.h) when the scheduler lane lands.
-    void setSource(const Image& proxy, const Settings& grade, int frame, int span, Image full = {}, bool welcome = false);
+    void setSource(Rgb8 proxy, const Settings& grade, int frame, int span, Rgb8 full = {}, bool welcome = false);
     QString rendererName() const { return rendererName_; }
-    void setFrame(const Image& proxy, int frame, int span);  // seek/playback: same media, view kept
+    void setFrame(Rgb8 proxy, int frame, int span);  // seek/playback: same media, view kept
     void setGrade(const Settings& grade);  // an edit: re-render the same source (unchanged: nothing)
-    const Image& frame() const { return full_ ? *full_ : proxy_; }  // the source: full still, else the frame
+    std::shared_ptr<const Rgb8> frame() const { return full_ ? full_ : proxy_; }  // the source: full still, else the frame
     int exposure() const { return frame_; }  // film exposure index of frame()
     QImage sourceImage() const;
 
@@ -163,7 +163,7 @@ public:
     double split() const { return split_; }
     void setSplit(double s);
     int generation() const { return generation_; }
-    bool busy() const { return request_ != generation_; }
+    bool busy() const { return request_ != done_; }
     QString error() const { return error_; }
     int channel() const { return channel_; }
     void setChannel(int c);
@@ -186,12 +186,16 @@ signals:
     void scopeChanged();
 
 private:
-    void render();
+    // `quick`: while the source is the full photo, show the proxy first and wait for the edits to pause.
+    void render(bool quick = false);
     void place(QPointF centre, bool newFrame = false);
     void measure();
+    // What the worker made: the pair and its histograms.
+    struct Pair { QImage graded, original; Histogram scopes[2]; };
+    struct { std::shared_ptr<const Rgb8> source; int space = -1; QImage image; Histogram scope; } kept_[2];  // worker: originals
     QThreadPool pool_;
-    Image proxy_;
-    std::shared_ptr<const Image> full_;  // keep a running detail job alive across media changes
+    std::shared_ptr<const Rgb8> proxy_ = std::make_shared<Rgb8>();
+    std::shared_ptr<const Rgb8> full_;  // keep a running detail job alive across media changes
     bool useFull_ = false, welcome_ = false;
     QString rendererName_ = QStringLiteral("CPU / C++20");
     Settings grade_;
@@ -202,9 +206,10 @@ private:
     QPointF centre_;
     double zoom_ = 1, dpr_ = 1, split_ = .5;
     bool fit_ = true, log_ = false, hasScope_ = false;
-    int compare_ = Graded, channel_ = -1, level_ = -1, generation_ = 0, request_ = 0;
+    int compare_ = Graded, channel_ = -1, level_ = -1, generation_ = 0, done_ = 0;  // images shown, last request finished
+    std::atomic<int> request_{0};
     QString error_;
-    Histogram histogram_;
+    Histogram histogram_, scopes_[2];  // the shown one; of graded_ and original_
     GrainInspector inspector_;
     mutable std::mutex lock_;
 };

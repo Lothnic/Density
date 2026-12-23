@@ -1,0 +1,37 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Passes 1 and 2 of pixel.inc (the film stage's row and column blurs): the same sums in the same order.
+// A workgroup blurs LONG pixels of WIDE neighbouring lines. It reads them once into shared memory, not once
+// per tap; WIDE > 1 keeps a column pass's reads and writes together in memory (GPU::blur picks the shape).
+layout(local_size_x_id=0,local_size_y_id=1) in;
+layout(constant_id=0) const int WIDE=1;
+layout(constant_id=1) const int LONG=128;
+layout(constant_id=2) const int RADIUS=512;  // the largest radius this shape takes
+layout(binding=0,std430) buffer Data { float buf[]; };
+layout(push_constant) uniform Params {
+#include "fields.inc"
+} p;
+shared float line[3*WIDE*(LONG+2*RADIUS)];  // at most 15.9 KB with the weights for one line: every device has 16 KB
+shared float weight[RADIUS+1];
+void main(){
+    const bool rows=p.op==1;
+    const int len=rows?p.w:p.h,wide=rows?p.h:p.w,step=rows?3:3*p.w,side=rows?3*p.w:3,N=p.w*p.h*3,r=p.radius;
+    const int me=int(gl_LocalInvocationIndex),all=WIDE*LONG,taken=WIDE*(LONG+2*r);
+    const int x0=int(gl_WorkGroupID.x)*WIDE,y0=int(gl_WorkGroupID.y)*LONG;
+    for(int k=me;k<taken;k+=all){
+        int at=p.source*N+min(x0+k%WIDE,wide-1)*side+clamp(y0+k/WIDE-r,0,len-1)*step;
+        for(int c=0;c<p.layers;++c)line[3*k+c]=buf[at+c];
+    }
+    for(int t=me;t<=r;t+=all)weight[t]=buf[p.weights+t];
+    barrier();
+    const int x=x0+me%WIDE,y=y0+me/WIDE;
+    if(x>=wide || y>=len)return;
+    const int j=p.target*N+x*side+y*step;
+    for(int c=0;c<p.layers;++c){
+        const int k=3*(me+WIDE*r)+c,next=3*WIDE;
+        float v=line[k]*weight[0];
+        for(int t=1;t<=r;++t)v+=weight[t]*(line[k-next*t]+line[k+next*t]);
+        if(rows)buf[j+c]=v;
+        else buf[j+c]+=v*p.gain;
+    }
+}

@@ -40,7 +40,8 @@ bool stillAvailable(const std::string& ext);    // writer present in this build 
 // stills.write: one render result in the grade's output space with its ICC profile. PNG/JPEG/WebP:
 // 8-bit (JPEG quality 96); TIFF: 16-bit uncompressed with ICC; EXR: half scene-linear Rec.709 whatever
 // the output space. `rendered` is display RGB 0..1 (the precise render for deep formats).
-void writeStill(const fs::path& path, const Image& rendered, const Settings& s);
+void writeStill(const fs::path& path, Image rendered, const Settings& s);
+void writeStill(const fs::path& path, const Rgb8& rendered, const Settings& s);  // the 8-bit formats
 
 // vcodec.VIDEO / PIX / CODECS.
 struct Encoder { const char *key, *ffmpegName; std::vector<const char*> args; const char* pixelFormat; int depth; bool mov; };

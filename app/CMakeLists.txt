@@ -18,7 +18,7 @@ qt_add_qml_module(lumenapp URI Lumen VERSION 1.0 RESOURCE_PREFIX /qt/qml OUTPUT_
   IMPORTS QtQuick.Dialogs)
 target_include_directories(lumenapp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/library)
 target_link_libraries(lumenapp PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Multimedia Qt6::Quick3D lumenapi
-                      PRIVATE PkgConfig::FFMPEG)
+                      PRIVATE PkgConfig::FFMPEG $<TARGET_NAME_IF_EXISTS:OpenMP::OpenMP_CXX>)
 
 qt_add_executable(lumendesk main.cpp)
 target_link_libraries(lumendesk PRIVATE lumenapp lumenappplugin)

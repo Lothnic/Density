@@ -318,9 +318,9 @@ int main(int argc, char** argv) {
     }
     // Each workspace's sidebar lists its modules in order, starting on 1.0's page (shell.PAGES): Deliver on Prints, Motion on Texture.
     auto above = [](const char* panel, const char* first, const char* second) {
-        auto* p = find(panel);
-        auto* a = p->findChild<QQuickItem*>(first);
-        auto* b = p->findChild<QQuickItem*>(second);
+        auto* p = qobject_cast<QQuickItem*>(find(panel));
+        auto* a = row(p, first);
+        auto* b = row(p, second);
         CHECK(a && b && a->isVisible() && b->isVisible());
         const double gap = b->mapToScene({0, 0}).y() - a->mapToScene({0, a->height()}).y();
         return gap >= 0 && gap <= 11;  // next in line, the hidden modules leave no space

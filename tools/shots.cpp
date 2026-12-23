@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
     shoot("filmlab");
     QQuickItem* filmLab = item(window->contentItem(), "filmLab");
     QQuickItem* expired = item(filmLab, "module:Expired");
-    QMetaObject::invokeMethod(filmLab, "toggle", Q_ARG(QVariant, QVariant::fromValue<QObject*>(expired)), Q_ARG(QVariant, false));
+    QMetaObject::invokeMethod(filmLab->property("item").value<QObject*>(), "toggle", Q_ARG(QVariant, QVariant::fromValue<QObject*>(expired)), Q_ARG(QVariant, false));
     expired->setProperty("moreOpen", true);
     shoot("filmlab-more");
     desk->setWorkspace(1);
@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
     for (int v : {25, 20, 15, 10}) grade->adjust("Shadows", v);
     shoot("adjusted", [&] { desk->undo(); });  // and what undo says; one step per picture
     if (argc < 3) return 0;
-    QMetaObject::invokeMethod(filmLab, "toggle", Q_ARG(QVariant, QVariant::fromValue<QObject*>(item(filmLab, "module:Stock"))), Q_ARG(QVariant, false));
+    QMetaObject::invokeMethod(filmLab->property("item").value<QObject*>(), "toggle", Q_ARG(QVariant, QVariant::fromValue<QObject*>(item(filmLab, "module:Stock"))), Q_ARG(QVariant, false));
     desk->openPath(QString::fromLocal8Bit(argv[2]));
     while (desk->opening()) settle(50);
     desk->setWorkspace(2);

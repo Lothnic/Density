@@ -1,5 +1,6 @@
 #include "viewer.h"
 #include <QMetaObject>
+#include <QThread>
 #include <algorithm>
 #include <cfenv>
 #include <cmath>
@@ -35,12 +36,23 @@ Histogram histogram(const QImage& image) {
     const QImage rgb = image.convertToFormat(QImage::Format_RGB888);
     Histogram h;
     h.total = qint64(rgb.width()) * rgb.height();
-    for (int y = 0; y < rgb.height(); ++y) {
-        const uchar* p = rgb.constScanLine(y);  // rows are padded to 32 bits; read width pixels only
-        for (int x = 0; x < rgb.width(); ++x, p += 3) {
-            for (int c = 0; c < 3; ++c) ++h.bins[c][p[c]];
-            h.low += std::min({p[0], p[1], p[2]}) == 0;
-            h.high += std::max({p[0], p[1], p[2]}) == 255;
+#pragma omp parallel if (h.total > 200000)
+    {
+        Histogram part;
+#pragma omp for nowait
+        for (int y = 0; y < rgb.height(); ++y) {
+            const uchar* p = rgb.constScanLine(y);  // rows may be padded; read width pixels only
+            for (int x = 0; x < rgb.width(); ++x, p += 3) {
+                for (int c = 0; c < 3; ++c) ++part.bins[c][p[c]];
+                part.low += std::min({p[0], p[1], p[2]}) == 0;
+                part.high += std::max({p[0], p[1], p[2]}) == 255;
+            }
+        }
+#pragma omp critical
+        {
+            for (int c = 0; c < 3; ++c)
+                for (int i = 0; i < 256; ++i) h.bins[c][i] += part.bins[c][i];
+            h.low += part.low, h.high += part.high;
         }
     }
     return h;
@@ -131,13 +143,13 @@ GrainInspector::~GrainInspector() {
     pool_.waitForDone();
 }
 
-void GrainInspector::start(const Image& source, const Settings& grade, int frame, int span, const QString& kind) {
+void GrainInspector::start(std::shared_ptr<const Rgb8> source, const Settings& grade, int frame, int span, const QString& kind) {
     close();
     {
         std::lock_guard g(lock_);
         pair_[0] = pair_[1] = shown_[0] = shown_[1] = {};
     }
-    centre_ = {source.width / 2., source.height / 2.};
+    centre_ = {source->width / 2., source->height / 2.};
     const int job = job_;
     std::string stock = "Digital base";
     if (const int i = grade.integer("Stock"); i > 0) {
@@ -145,7 +157,7 @@ void GrainInspector::start(const Image& source, const Settings& grade, int frame
         if (i <= int(stocks.size())) stock = stocks[i - 1].name;
     }
     title_ = QString::fromStdString(stock);
-    kind_ = QString("%1   /   %2 × %3").arg(kind).arg(source.width).arg(source.height);
+    kind_ = QString("%1   /   %2 × %3").arg(kind).arg(source->width).arg(source->height);
     const int iso = 50 * grade.integer("Grain ISO") ? 50 * grade.integer("Grain ISO") : grade.integer("profile.iso", 200);
     info_ = QString("ISO %1    Grain %2    Scale %3    Color %4    Seed %5")
                 .arg(iso)
@@ -168,7 +180,7 @@ void GrainInspector::start(const Image& source, const Settings& grade, int frame
             const double amounts[2] = {0, grade.number("Grain")};
             for (int i = 0; i < 2; ++i) {
                 if (job != job_) return;  // PairRender.cancel
-                out[i] = toQImage(graph.run(source, grade.with("Physical", 1).with("Grain", amounts[i]), f));
+                out[i] = toQImage(graph.run8(*source, grade.with("Physical", 1).with("Grain", amounts[i]), f));
             }
         } catch (const std::exception& e) {
             error = e.what();
@@ -268,22 +280,23 @@ Viewer::~Viewer() {
     pool_.waitForDone();
 }
 
-void Viewer::setSource(const Image& proxy, const Settings& grade, int frame, int span, Image full, bool welcome) {
+void Viewer::setSource(Rgb8 proxy, const Settings& grade, int frame, int span, Rgb8 full, bool welcome) {
     welcome_ = welcome;
-    full_ = full.width ? std::make_shared<const Image>(std::move(full)) : nullptr;
+    full_ = full.width ? std::make_shared<const Rgb8>(std::move(full)) : nullptr;
     grade_ = grade;
     compare_ = Graded;  // main.Desk.load unchecks Original
     fit_ = true;
     hasScope_ = false;  // scopes.clear until the new preview arrives
     emit compareChanged();
     emit scopeChanged();
-    setFrame(proxy, frame, span);
+    setFrame(std::move(proxy), frame, span);
 }
 
-QImage Viewer::sourceImage() const { return toQImage(proxy_); }
+QImage Viewer::sourceImage() const { return toQImage(Rgb8(*proxy_)); }
 
-void Viewer::setFrame(const Image& proxy, int frame, int span) {
-    proxy_ = proxy;
+void Viewer::setFrame(Rgb8 next, int frame, int span) {
+    proxy_ = std::make_shared<const Rgb8>(std::move(next));
+    const Rgb8& proxy = *proxy_;
     frame_ = frame;
     span_ = span;
     emit sourceChanged();
@@ -296,27 +309,45 @@ void Viewer::setFrame(const Image& proxy, int frame, int span) {
 }
 
 void Viewer::setGrade(const Settings& grade) {
-    if (proxy_.width && grade.numbers() == grade_.numbers() && grade.texts() == grade_.texts()) return;
+    if (proxy_->width && grade.numbers() == grade_.numbers() && grade.texts() == grade_.texts()) return;
     grade_ = grade;
-    render();
+    render(true);
 }
 
-void Viewer::render() {
+void Viewer::render(bool quick) {
     const int job = ++request_;
     pool_.clear();  // latest only: a queued request is replaced, a running one is dropped on arrival
-    if (proxy_.width == 0) generation_ = job;
+    if (proxy_->width == 0) done_ = job, ++generation_;
     emit imageChanged();
-    if (proxy_.width == 0) return;
+    if (proxy_->width == 0) return;
     FrameInfo f;
     f.frame = frame_;
     f.span = span_;
-    const auto source = useFull_ ? full_ : std::make_shared<const Image>(proxy_);
-    pool_.start([this, job, source, grade = grade_, f, welcome = welcome_] {
-        QImage graded, original;
+    pool_.start([this, job, quick = quick && useFull_, proxy = proxy_, source = useFull_ ? full_ : proxy_, grade = grade_, f, welcome = welcome_] {
         QString error;
         QString label = QString::fromLatin1(cpuLabel);
+        const auto show = [&](Pair p, bool last) {
+            QMetaObject::invokeMethod(this, [this, job, p = std::move(p), error, label, last] {
+                if (job != request_) return;
+                if (rendererName_ != label) {
+                    rendererName_ = label;
+                    emit rendererChanged();
+                }
+                {
+                    std::lock_guard g(lock_);
+                    graded_ = p.graded;
+                    original_ = p.original;
+                }
+                std::copy(std::begin(p.scopes), std::end(p.scopes), scopes_);
+                ++generation_;
+                if (last) done_ = job;
+                error_ = error;
+                measure();
+                emit imageChanged();
+            }, Qt::QueuedConnection);
+        };
+        Pair pair;
         try {
-            original = toQImage(InputSpaceStage().apply(*source, grade, f));
             // GPU discovery takes the render lock and can block behind shader compilation.
             // Keep it on the worker. A cold start only needs the built-in chart.
             const Backend backend = welcome ? Backend::Cpu : renderBackend();
@@ -324,33 +355,40 @@ void Viewer::render() {
                 try { label = QString::fromStdString(backendLabel(backendFromEnv())); }
                 catch (const std::exception&) { /* Graph can retry the render on the CPU. */ }
             }
-            graded = toQImage(Graph(backend).run(*source, grade, f));
+            const Graph graph(backend);
+            const auto render = [&](const std::shared_ptr<const Rgb8>& from) {
+                Pair p;
+                // The original changes only with the photo and its input space.
+                auto& kept = kept_[from != proxy];
+                const int space = grade.integer("Input space");
+                if (kept.source != from || kept.space != space) {
+                    kept = {from, space, space ? toQImage(InputSpaceStage().apply(toImage(*from), grade, f)) : toQImage(Rgb8(*from)), {}};
+                    kept.scope = ::histogram(kept.image);
+                }
+                p.original = kept.image, p.scopes[1] = kept.scope;
+                p.graded = toQImage(graph.run8(*from, grade, f));
+                p.scopes[0] = ::histogram(p.graded);
+                return p;
+            };
+            if (quick) {
+                show(render(proxy), false);
+                // A photo takes far longer than its proxy: start on it once the slider rests.
+                for (int i = 0; i < 24 && job == request_; ++i) QThread::msleep(5);
+                if (job != request_) return;
+            }
+            pair = render(source);
         } catch (const std::exception& e) {
             error = *e.what() ? e.what() : "Could not render preview";
+            pair = {};
         }
-        QMetaObject::invokeMethod(this, [this, job, graded, original, error, label] {
-            if (job != request_) return;
-            if (rendererName_ != label) {
-                rendererName_ = label;
-                emit rendererChanged();
-            }
-            {
-                std::lock_guard g(lock_);
-                graded_ = graded;
-                original_ = original;
-            }
-            generation_ = job;
-            error_ = error;
-            measure();
-            emit imageChanged();
-        }, Qt::QueuedConnection);
+        show(std::move(pair), true);
     });
 }
 
 void Viewer::measure() {
-    const QImage& shown = compare_ == Original ? original_ : graded_;
-    hasScope_ = !shown.isNull();
-    if (hasScope_) histogram_ = ::histogram(shown);
+    const bool original = compare_ == Original;
+    hasScope_ = !(original ? original_ : graded_).isNull();
+    if (hasScope_) histogram_ = scopes_[original];
     emit scopeChanged();
 }
 
@@ -366,8 +404,8 @@ void Viewer::place(QPointF centre, bool newFrame) {
     // the original and grade together. Panning reuses the same aligned pair. Apply
     // the inspector's 24 MP memory limit, and keep video on the decoded proxy.
     const bool detail = !fit_ && full_ && qint64(full_->width) * full_->height <= 24000000 &&
-                        (full_->width > proxy_.width || full_->height > proxy_.height) &&
-                        (full_->width * zoom_ * dpr_ > proxy_.width || full_->height * zoom_ * dpr_ > proxy_.height);
+                        (full_->width > proxy_->width || full_->height > proxy_->height) &&
+                        (full_->width * zoom_ * dpr_ > proxy_->width || full_->height * zoom_ * dpr_ > proxy_->height);
     if (newFrame || detail != useFull_) {
         useFull_ = detail;
         render();
@@ -454,13 +492,13 @@ QString Viewer::readout() const { return scopeReadout(histogram(), channel_, lev
 QVariantList Viewer::scope() const { return hasScope_ ? scopeHeights(histogram_, channel_, log_) : QVariantList(); }
 
 void Viewer::inspectGrain() {
-    if (proxy_.width == 0) return;
+    if (proxy_->width == 0) return;
     if (!full_)  // video: the preview frame at the preview's exposure index and grain scale
         return inspector_.start(proxy_, grade_, frame_, span_, QString("Video preview   /   Frame %1").arg(frame_));
     // 1.0 limit with the native core: above 24 MP the preview stands in for the photo.
     if (qint64(full_->width) * full_->height > 24000000)
         return inspector_.start(proxy_, grade_, 0, span_, "Large photo preview");
-    inspector_.start(*full_, grade_, 0, std::max(full_->width, full_->height), "Full-resolution photo");
+    inspector_.start(full_, grade_, 0, std::max(full_->width, full_->height), "Full-resolution photo");
 }
 
 QImage ViewerImages::requestImage(const QString& id, QSize* size, const QSize&) {

@@ -185,7 +185,7 @@ int main(int argc, char** argv) {
     grade->load(Settings{});
     waitFor([&] { return !tr->seeking() && tr->image() == frames[12]; });
     auto* viewer = qobject_cast<Viewer*>(engine.rootContext()->contextProperty("viewer").value<QObject*>());
-    CHECK(toQImage(viewer->frame()) == frames[12]);  // Develop's canvas follows the playhead
+    CHECK(toQImage(Rgb8(*viewer->frame())) == frames[12]);  // Develop's canvas follows the playhead
     std::puts("  keyframes at the playhead, graded seek frames");
 
     // Seek coalescing: a burst of seeks runs at most the one in flight and the newest.

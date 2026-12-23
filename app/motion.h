@@ -82,7 +82,7 @@ public:
     QVariantList keyTimes() const { return keyTimes_; }
     void setKeyTimes(const QVariantList& t);
     QImage image() const;  // the frame on screen (any thread)
-    Image source() const;  // the same frame ungraded, as decoded (1100 px after a seek, 720 in playback)
+    Rgb8 source() const;  // the same frame ungraded, as decoded (1100 px after a seek, 720 in playback)
     int span() const { return info_ ? std::max(info_->width, info_->height) : 0; }
     // The grade changed: re-render the frame on screen when its grade differs (main.Desk.paint).
     void regrade();
@@ -118,10 +118,10 @@ signals:
 
 private:
     void setPosition(double t);
-    struct Shown { QImage image; Image source; Settings grade; };
+    struct Shown { QImage image; Rgb8 source; Settings grade; };
     void show(Shown s, double t);
     // preview.Preview.process: the graph, or with `tube` (playback) Renderer 2 carrying charge.
-    Shown render(const Graph& g, Image img, double t, const MediaInfo& m, Tube* tube = nullptr) const;
+    Shown render(const Graph& g, Rgb8 img, double t, const MediaInfo& m, Tube* tube = nullptr) const;
     void seekWorker();
     void playWorker(std::string path, double from, double to, uint64_t gen);
     void feedAudio();
@@ -137,7 +137,7 @@ private:
     uint64_t shown_ = 0;
     mutable std::mutex imageLock_;
     QImage image_;
-    Image source_;
+    Rgb8 source_;
     Settings shownGrade_;  // what the frame on screen was rendered with (UI thread)
     // Seek and playback workers construct their graphs on demand.
 

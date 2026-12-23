@@ -110,7 +110,7 @@ static void inspectorEqualsExport(const Settings& grade) {
     const QImage chart = QImage(LUMEN_SOURCE_DIR "/Test_chart.png").copy(500, 300, 240, 180);
     const Image full = fromQImage(chart), proxy = fromQImage(chart.scaled(120, 90));
     Viewer v;
-    v.setSource(proxy, grade, 0, 240, full);
+    v.setSource(toRgb8(proxy), grade, 0, 240, toRgb8(full));
     v.inspectGrain();
     GrainInspector& ins = *v.inspector();
     waitFor([&] { return ins.ready(); });
@@ -136,7 +136,7 @@ static void inspectorEqualsExport(const Settings& grade) {
     CHECK(ins.property("kind").toString().contains("Full-resolution photo   /   240 × 180"));
 
     // Video (no full still): the preview frame with its exposure index; Grain 0 changes nothing.
-    v.setSource(proxy, grade.with("Grain", 0), 107, 240);
+    v.setSource(toRgb8(proxy), grade.with("Grain", 0), 107, 240);
     v.inspectGrain();
     waitFor([&] { return ins.ready(); });
     CHECK(ins.full(0).size() == QSize(120, 90) && ins.rms() == 0);
@@ -149,7 +149,7 @@ static void preview(const Settings& grade) {
     const Image proxy = fromQImage(QImage(LUMEN_SOURCE_DIR "/Test_chart.png").copy(400, 200, 160, 120));
     Viewer v;
     v.setViewport({800, 400});
-    v.setSource(proxy, grade, 0, 640);
+    v.setSource(toRgb8(proxy), grade, 0, 640);
     CHECK(v.imageSize() == QSize(640, 480) && v.fit() && near(v.zoom(), 400. / 480));
     // Latest only: three edits in a row show the last one; the original carries the input transform.
     const Settings last = grade.with("Input space", 1).with("Grain", 50);
@@ -182,7 +182,7 @@ static void zoomDetail(const Settings& grade) {
     const Image proxy = fromQImage(crop.scaled(80, 60)), full = fromQImage(crop);
     Viewer v;
     v.setViewport({80, 60});
-    v.setSource(proxy, grade, 0, 321, full);
+    v.setSource(toRgb8(proxy), grade, 0, 321, toRgb8(full));
     waitFor([&] { return !v.busy(); });
     CHECK(v.fit() && v.proxyPreview() && v.imageSize() == crop.size());
     v.pan(10, 10);
@@ -213,7 +213,7 @@ static void zoomDetail(const Settings& grade) {
     CHECK(v.fit() && v.proxyPreview() && v.image(false).size() == QSize(80, 60));
     // A source change must discard a pending full-size pair.
     v.actualSize();
-    v.setSource(proxy, grade, 1, 320);
+    v.setSource(toRgb8(proxy), grade, 1, 320);
     waitFor([&] { return !v.busy(); });
     CHECK(v.fit() && v.imageSize() == QSize(320, 240) && v.image(true).size() == QSize(80, 60));
     std::puts("  photo detail, proxy, DPI and zoom limits ok");
@@ -225,7 +225,7 @@ static void qml(const Settings& grade) {
     engine.rootContext()->setContextProperty("viewer", viewer);
     engine.addImageProvider("viewer", new ViewerImages(viewer));
     const QImage chart = QImage(LUMEN_SOURCE_DIR "/Test_chart.png").copy(300, 200, 400, 300);
-    viewer->setSource(fromQImage(chart.scaled(200, 150)), grade, 0, 400, fromQImage(chart));
+    viewer->setSource(bytesOf(chart.scaled(200, 150)), grade, 0, 400, bytesOf(chart));
     engine.loadData(R"(import QtQuick
 import QtQuick.Controls.Basic
 import Lumen

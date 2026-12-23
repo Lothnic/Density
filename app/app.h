@@ -22,7 +22,9 @@ private:
 };
 
 // Image <-> QImage (8-bit RGB, values clipped and rounded as 1.0 to_image).
+Rgb8 bytesOf(const QImage& q);
 Image fromQImage(const QImage& q);
+QImage toQImage(Rgb8 x);  // takes the pixels over
 QImage toQImage(const Image& x);
 // 1.0 main.Desk.demo grade with the stock resolved against the registry.
 Settings demoGrade();
