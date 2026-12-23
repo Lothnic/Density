@@ -1,10 +1,10 @@
-# Lumen Desk 0.2.14
+# Lumen Desk 0.2.15
 
 Lumen Desk is a desktop photo and single-clip video editor with a C++20 rendering engine and a Qt 6 interface. This integration build combines the redesigned controls, Vulkan rendering, camera simulation and two zoomable workspaces. It was ported from a Python app, Lumen Desk 1.0, whose saved results still check the engine ([details](docs/2.0.md)). The Python source is at tag `v1.0.0`. The [crystal model](docs/crystal.md) remains experimental. Its granularity target is an estimate pending independent film measurements.
 
 ## Run
 
-Download LumenDesk-0.2.14-x86_64.AppImage, make it executable and run it. `LumenDesk-0.2.14-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
+Download LumenDesk-0.2.15-x86_64.AppImage, make it executable and run it. `LumenDesk-0.2.15-x86_64.AppImage cli --help` runs the batch tool. The host needs a Vulkan loader (`libvulkan.so.1`) to use the GPU; without one, rendering runs on the CPU.
 
 Workspaces: Library (Ctrl+L), Develop, Film Lab, Motion, Microscope and Deliver (Ctrl+E). Projects are 1.0's v5 `.lumen` files, and recipes and user stocks use the 1.0 formats.
 
@@ -16,7 +16,7 @@ The welcome chart and the Films and Looks thumbnails run on CPU workers. When a 
 
 If the window stops responding, launch with `--safe-mode` to use software drawing and CPU processing for that session. The 3D crystal views require hardware-accelerated Qt Quick and may be blank in this mode. Use the 2D microscope views instead. Run without this flag to restore automatic selection.
 
-    APPIMAGE_EXTRACT_AND_RUN=1 ./LumenDesk-0.2.14-x86_64.AppImage --safe-mode
+    APPIMAGE_EXTRACT_AND_RUN=1 ./LumenDesk-0.2.15-x86_64.AppImage --safe-mode
 
 For diagnostics, `--check-startup` loads the welcome screen without opening a project, checks that the preview and film thumbnails finish, measures event-loop pauses and exits. On Linux, `--check-open` also clicks Open and loads the bundled test chart through the file picker. Both checks support `--safe-mode`.
 
@@ -98,10 +98,10 @@ A recipe stores a full look or selected modules as `.lrecipe` JSON. The Looks li
 
 ## Batch processing
 
-    ./LumenDesk-0.2.14-x86_64.AppImage cli --list-presets
-    ./LumenDesk-0.2.14-x86_64.AppImage cli -o renders --preset "Harvest 200" --physical --seed 42 photo.jpg
-    ./LumenDesk-0.2.14-x86_64.AppImage cli -o graded --project edit.lumen photo.jpg clip.mp4
-    ./LumenDesk-0.2.14-x86_64.AppImage cli -o out --recipe "Golden Summer" --keep-exposure-wb photo.jpg
+    ./LumenDesk-0.2.15-x86_64.AppImage cli --list-presets
+    ./LumenDesk-0.2.15-x86_64.AppImage cli -o renders --preset "Harvest 200" --physical --seed 42 photo.jpg
+    ./LumenDesk-0.2.15-x86_64.AppImage cli -o graded --project edit.lumen photo.jpg clip.mp4
+    ./LumenDesk-0.2.15-x86_64.AppImage cli -o out --recipe "Golden Summer" --keep-exposure-wb photo.jpg
 
 From a source build, use `build/rel/cli/lumen-cli` with the same options. Batch takes only the grade from a project; give clip ranges with `--start` and `--end` in seconds. Video uses x264 unless `LUMEN_ENCODER=auto` or `nvenc` is set, and `--codec` picks another format. `--help` lists everything.
 
