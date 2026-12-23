@@ -132,7 +132,7 @@ Box boxWeights(float radius) {
 
 // Pillow ImagingHorizontalBoxBlur, `passes` times on every row.
 void boxRows(vector<uint8_t>& v, int w, int h, float radius, int passes) {
-    const auto [r, ww, fw] = boxWeights(radius);
+    const Box b = boxWeights(radius);  // not a structured binding: the Android NDK's clang 18 crashes on those in OpenMP
 #pragma omp parallel
     {
     vector<uint8_t> line(w), scratch;
@@ -140,7 +140,7 @@ void boxRows(vector<uint8_t>& v, int w, int h, float radius, int passes) {
     for (int y = 0; y < h; ++y)
         for (int c = 0; c < 3; ++c) {
             for (int x = 0; x < w; ++x) line[x] = v[(size_t(y) * w + x) * 3 + c];
-            for (int i = 0; i < passes; ++i) boxLine(line.data(), w, r, ww, fw, scratch);
+            for (int i = 0; i < passes; ++i) boxLine(line.data(), w, b.r, b.ww, b.fw, scratch);
             for (int x = 0; x < w; ++x) v[(size_t(y) * w + x) * 3 + c] = line[x];
         }
     }

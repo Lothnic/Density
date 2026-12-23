@@ -1,0 +1,23 @@
+# What an EAS build of mobile/ uploads: the app, the C++ core and the built-in film tables.
+# Replaces every .gitignore for EAS, so the generated folders are repeated here.
+/*
+!/.easignore
+!/mobile
+!/core
+!/tests
+!/*.cube
+/tests/*
+!/tests/test_develop.cpp
+node_modules
+.expo
+.kotlin
+.claude
+/mobile/android
+/mobile/ios
+/mobile/modules/*/android/build
+/mobile/modules/*/android/.cxx
+.env*
+*.jks
+*.p8
+*.p12
+*.key

@@ -1,0 +1,39 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'studio.lumen.core'
+version = '0.1.0'
+
+// The repository root: core/ (C++) and the built-in film tables live there, shared with Lumen Desk.
+def lumenRoot = file('../../../..')
+def filmAssets = layout.buildDirectory.dir('generated/films').get().asFile
+def abis = (findProperty('reactNativeArchitectures') ?: 'arm64-v8a,x86_64').split(',')
+
+def copyFilms = tasks.register('copyFilms', Sync) {
+  from(lumenRoot) { include '*.cube'; exclude 'Delta100_study.cube' }
+  into new File(filmAssets, 'films')
+}
+tasks.named('preBuild') { dependsOn copyFilms }
+
+android {
+  namespace "studio.lumen.core"
+  if (rootProject.hasProperty("ndkVersion")) {
+    ndkVersion rootProject.ext.ndkVersion
+  }
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+    externalNativeBuild {
+      cmake {
+        abiFilters(*abis)
+        arguments '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+      }
+    }
+  }
+  externalNativeBuild {
+    cmake { path 'CMakeLists.txt' }
+  }
+  sourceSets.main.assets.srcDir filmAssets
+}

@@ -55,3 +55,10 @@ add_test(NAME gpu_fallback_none COMMAND test_gpu_fallback WORKING_DIRECTORY ${PR
 set_tests_properties(gpu_fallback_none PROPERTIES ENVIRONMENT VK_DRIVER_FILES=/nonexistent.json)
 add_test(NAME gpu_tube_none COMMAND test_gpu_tube WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(gpu_tube_none PROPERTIES ENVIRONMENT VK_DRIVER_FILES=/nonexistent.json)
+# The phone's lite core develops photos exactly as the full core does.
+add_executable(test_develop_full test_develop.cpp ${PROJECT_SOURCE_DIR}/core/develop.cpp)
+target_link_libraries(test_develop_full PRIVATE lumencore2)
+add_executable(test_develop test_develop.cpp)
+target_link_libraries(test_develop PRIVATE lumencore_lite)
+add_test(NAME develop COMMAND sh -c "$<TARGET_FILE:test_develop_full> ${CMAKE_CURRENT_BINARY_DIR}/develop_full.bin && $<TARGET_FILE:test_develop> ${CMAKE_CURRENT_BINARY_DIR}/develop_lite.bin ${CMAKE_CURRENT_BINARY_DIR}/develop_full.bin"
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})

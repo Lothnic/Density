@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["studio.lumen.core.LumenCoreModule"]
+  }
+}

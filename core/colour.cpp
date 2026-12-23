@@ -1,7 +1,9 @@
 #include "colour.h"
+#ifndef LUMEN_LITE  // the phone build (core/lite.cmake) works in sRGB only
 #include <OpenColorIO/OpenColorIO.h>
 #include <OpenImageIO/imageio.h>
 #include <lcms2.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -12,7 +14,9 @@
 #include "colour_comp.h"
 #endif
 
+#ifndef LUMEN_LITE
 namespace OCIO = OCIO_NAMESPACE;
+#endif
 using Vec = std::array<double, 3>;
 using Mat = std::array<Vec, 3>;
 
@@ -95,6 +99,7 @@ Mat toLinear(const Space& s) {
     return mul(inverse(toXyz(linear, xyz(linear.white))), toXyz(s, xyz(linear.white)));
 }
 
+#ifndef LUMEN_LITE
 OCIO::ConstConfigRcPtr config() {
     static OCIO::ConstConfigRcPtr cfg = [] {
         OCIO::ConfigRcPtr c = OCIO::Config::CreateRaw()->createEditableCopy();
@@ -130,6 +135,7 @@ OCIO::ConstConfigRcPtr config() {
     }();
     return cfg;
 }
+#endif
 
 const std::string& pick(const std::vector<std::string>& list, const Settings& s, const char* key) {
     return list.at(size_t(s.integer(key, 0)));
@@ -149,8 +155,12 @@ const std::vector<std::string>& colourOutputs() {
 Image convertColour(const Image& in, const std::string& src, const std::string& dst) {
     Image out = in;
     if (src != dst && !out.data.empty()) {
+#ifdef LUMEN_LITE
+        throw std::runtime_error("Only sRGB is supported in this build");
+#else
         OCIO::PackedImageDesc desc(out.data.data(), out.width, out.height, 3);
         config()->getProcessor(src.c_str(), dst.c_str())->getDefaultCPUProcessor()->apply(desc);
+#endif
     }
     for (float& v : out.data) v = std::min(std::max(v, 0.f), 1.f);
     return out;
@@ -192,6 +202,7 @@ Image toOutput(const Image& in, const Settings& s) {
     return dst == "sRGB" ? in : convertColour(in, "sRGB", dst);
 }
 
+#ifndef LUMEN_LITE
 std::vector<uint8_t> iccProfile(const std::string& space) {
     const Space& s = find(space);
     if (s.gamma == 1) throw std::runtime_error("no ICC profile for " + space);
@@ -243,6 +254,7 @@ void saveStill(const std::string& path, const Image& graded, const Settings& s) 
     if (!out->open(path, spec) || !out->write_image(OIIO::TypeDesc::FLOAT, px.data.data()) || !out->close())
         throw std::runtime_error("could not write " + path + ": " + out->geterror());
 }
+#endif
 
 std::string videoFilter(const Settings& s) {
     // ffmpeg -color_primaries/-color_trc names. ffmpeg has no Adobe RGB primaries tag.

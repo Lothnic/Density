@@ -51,3 +51,8 @@ if(LUMEN_VULKAN)
     target_link_libraries(${lib} PRIVATE Vulkan::Vulkan)
   endforeach()
 endif()
+# The phone app's core (mobile/modules/lumen-core).
+include(lite.cmake)
+if(OpenMP_CXX_FOUND)
+  target_link_libraries(lumencore_lite PRIVATE OpenMP::OpenMP_CXX)
+endif()

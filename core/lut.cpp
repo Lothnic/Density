@@ -1,5 +1,6 @@
 // Ported from 1.0 lutio.py (load), stocks.py (registry, table, sample) and userstocks.py (read, scan).
 #include "lut.h"
+#ifndef LUMEN_LITE  // the phone build (core/lite.cmake): .cube tables and built-in films only
 #include <OpenImageIO/filesystem.h>
 #include <OpenImageIO/imageio.h>
 #include <OpenImageIO/sysutil.h>
@@ -7,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <openssl/evp.h>
 #include <zlib.h>
+#endif
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -74,11 +76,19 @@ std::optional<double> pyFloat(string_view s) {
     if (s.find_first_of("_(") != string_view::npos) return std::nullopt;
     if (s.size() > 1 && s[0] == '+' && s[1] != '-' && s[1] != '+') s.remove_prefix(1);
     double v = 0;
+#ifdef LUMEN_LITE  // the NDK's libc++ has no floating-point from_chars; Android's strtod is always in the C locale
+    const string token(s);
+    char* stop = nullptr;
+    v = std::strtod(token.c_str(), &stop);
+    if (token.empty() || stop != token.c_str() + token.size() || token.find_first_of("xX") != string::npos) return std::nullopt;
+    return v;
+#else
     auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
     if (end != s.data() + s.size()) return std::nullopt;
     if (ec == std::errc::result_out_of_range) return std::strtod(string(s).c_str(), nullptr);  // inf or 0, as Python
     if (ec != std::errc()) return std::nullopt;
     return v;
+#endif
 }
 
 Lut parseCube(string_view text) {
@@ -165,6 +175,9 @@ Lut parseCube(string_view text) {
     return t;
 }
 
+#ifdef LUMEN_LITE
+Lut parseHald(const string&, const string&, bool) { bad("Hald images are not supported in this build"); }
+#else
 // The PNG chunks Pillow reports in im.info/n_frames, which OpenImageIO folds away. libpng also
 // drops an iCCP profile that does not describe RGB, so the profile is inflated here.
 struct PngInfo {
@@ -257,6 +270,7 @@ Lut parseHald(const string& data, const string& path, bool png) {
         for (size_t c = 0; c < 3; ++c) t.rgb[3 * i + c] = float(values[channels * i + c]) / float(maximum);
     return t;
 }
+#endif
 
 }  // namespace
 
@@ -409,12 +423,19 @@ string dataDir() {
 
 string shareDir() {
     if (const char* dir = std::getenv("LUMEN_DATA_DIR"); dir && *dir) return dir;
+#ifdef LUMEN_LITE
+    return {};  // callers pass the folder
+#else
     const fs::path exe = OIIO::Sysutil::this_program_path();
     const fs::path installed = (exe.parent_path() / ".." / "share" / "lumendesk").lexically_normal();
     std::error_code ec;
     return fs::exists(installed / builtins[0].cube, ec) ? installed.string() : LUMEN_SOURCE_DIR;
+#endif
 }
 
+#ifdef LUMEN_LITE
+std::pair<Stock, Lut> readUserStock(const string&, const string&) { bad("Imported films are not supported in this build"); }
+#else
 std::pair<Stock, Lut> readUserStock(const string& dir, const string& key) {
     if (key.size() != 69 || !key.starts_with("USER_") || key.find_first_not_of("0123456789abcdef", 5) != string::npos)
         bad("Invalid film ID");
@@ -497,6 +518,7 @@ std::pair<Stock, Lut> readUserStock(const string& dir, const string& key) {
     s.reference = reference.get<string>();
     return {s, t};
 }
+#endif
 
 std::vector<Stock> loadStocks(const string& root, const string& userDir) {
     std::vector<Stock> out(std::begin(builtins), std::end(builtins));
