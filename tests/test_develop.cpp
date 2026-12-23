@@ -31,6 +31,8 @@ int main(int argc, char** argv) {
     CHECK(stocks.size() == 24);
     for (const Stock& s : stocks)
         CHECK(develop(s.key, {{"Mix", 100}, {"Exposure", 3}, {"Grain", 32}, {"Size", 4}, {"Halation", 30}, {"Bloom", 10}}) != source);
+    // The phone's coarse halo at its strongest, with every blur of it wide enough to be coarse.
+    CHECK(develop("GOLD_200", {{"Mix", 100}, {"Halation", 100}, {"Broad halo", 100}, {"Gauge", 3}}) != source);
     CHECK(develop("GOLD_200", {{"Renderer", 1}, {"Grain", 32}, {"Size", 4}, {"Halation", 15}}) != source);
 
     // Refused grades leave the pixels alone.

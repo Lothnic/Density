@@ -286,7 +286,7 @@ void blur(std::vector<float>& data, int width, int height, int channels, int cha
     // scipy filters axis 0 (rows) first, then axis 1, rounding to float32 in between.
     for (int pass = 0; pass < 2; ++pass) {
         int n = pass ? width : height, lines = pass ? height : width;
-        #pragma omp parallel for schedule(static)
+        #pragma omp parallel for schedule(guided)
         for (int l = 0; l < lines; ++l) {
             std::vector<float> line(n);
             auto at = [&](int i) -> float& {
@@ -307,7 +307,7 @@ Image render(const Image& x, const RenderOptions& o) {
     const int w = x.width, h = x.height;
     const size_t n = size_t(w) * h;
     Image linear(w, h), base(w, h), out(w, h);
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(guided)
     for (size_t i = 0; i < x.data.size(); ++i) {
         linear.data[i] = decode(x.data[i]);
         base.data[i] = o.ev ? encode(linear.data[i] * float(std::exp2(o.ev))) : std::clamp(x.data[i], 0.f, 1.f);
@@ -319,7 +319,7 @@ Image render(const Image& x, const RenderOptions& o) {
     const float gain = pl.gain, scale = pl.scale;
     const Mat3& proj = pl.proj;
     std::vector<float> e(n * 3);
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(guided)
     for (size_t p = 0; p < n; ++p)
         for (int k = 0; k < 3; ++k) {
             const float* l = &linear.data[p * 3];
@@ -344,7 +344,7 @@ Image render(const Image& x, const RenderOptions& o) {
     }
     std::vector<float> noise(grain ? n * 3 : 0);
     const uint64_t seedKey = mix64(o.seed);
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(guided)
     for (size_t p = 0; p < n; ++p) {
         Vec3 hv = {e[p * 3], e[p * 3 + 1], e[p * 3 + 2]}, d, var;
         latent(hv, d, &var);
@@ -386,7 +386,7 @@ Image render(const Image& x, const RenderOptions& o) {
         for (size_t i = 0; i < out.data.size(); ++i)
             out.data[i] = std::max(0.f, out.data[i] + float(grain) * noise[i]);
     }
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(guided)
     for (size_t p = 0; p < n; ++p) {
         const float scaleDensity = crystals ? 1.f : gain;
         Vec3 d = {out.data[p * 3] * scaleDensity, out.data[p * 3 + 1] * scaleDensity, out.data[p * 3 + 2] * scaleDensity};

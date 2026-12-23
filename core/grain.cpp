@@ -95,7 +95,7 @@ Image classicGrain(Image in, const Settings& s, const FrameInfo& f, const GrainC
     const double gs = q.gs, gm = q.gm, gh2 = q.gh2;
     const float amount = q.amount;
     Image out = std::move(in);
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int y = 0; y < out.height; ++y)
         for (int x = 0; x < out.width; ++x) {
             float* p = &out.data[(size_t(y) * out.width + x) * 3];

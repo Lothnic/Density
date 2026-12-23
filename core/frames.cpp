@@ -248,7 +248,7 @@ Image FrameStage::apply(Image in, const Settings& p, const FrameInfo& f) const {
     // Crop without stretching. Extend the image a little underneath feathered edges.
     int width = w - left - right, height = h - top - bottom, pad = std::max(2, int(round2(.056 * s)));
     Plane opening = fit(im, width, height);
-    #pragma omp parallel for schedule(static)
+    #pragma omp parallel for schedule(guided)
     for (int y = std::max(0, top - pad); y < std::min(h, h - bottom + pad); ++y)
         for (int x = std::max(0, left - pad); x < std::min(w, w - right + pad); ++x) {
             const uint8_t* src = opening.at(std::clamp(x - left, 0, width - 1), std::clamp(y - top, 0, height - 1));

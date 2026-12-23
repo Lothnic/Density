@@ -49,7 +49,7 @@ Image toImage(const Rgb8& in) {
     Image out;
     out.width = in.width, out.height = in.height, out.redevelop = in.redevelop;
     out.data.resize(in.data.size());
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (size_t i = 0; i < in.data.size(); ++i) out.data[i] = in.data[i] / 255.f;
     return out;
 }
@@ -57,7 +57,7 @@ Image toImage(const Rgb8& in) {
 Rgb8 toRgb8(const Image& in) {
     Rgb8 out(in.width, in.height);
     out.redevelop = in.redevelop;
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (size_t i = 0; i < in.data.size(); ++i) {
         const float v = in.data[i];
         out.data[i] = uint8_t((v > 0 ? std::min(v, 1.f) : 0.f) * 255.f + .5f);
@@ -106,7 +106,14 @@ void setupRendering() {
     mallopt(M_TRIM_THRESHOLD, 256 << 20);
 #endif
 #ifdef _OPENMP
+#ifdef __ANDROID__
+    // Every core is a real one, two or so of them three times as fast as the rest: loops hand out work as cores
+    // come free (schedule(guided)), and waiting threads sleep, not to heat the phone for nothing.
+    omp_set_num_threads(int(std::thread::hardware_concurrency()));
+    kmp_set_blocktime(0);
+#else
     // ponytail: SMT 2 assumed; read the core topology if a machine without SMT shows a regression.
     if (!std::getenv("OMP_NUM_THREADS")) omp_set_num_threads(std::max(1, int(std::thread::hardware_concurrency() / 2)));
+#endif
 #endif
 }

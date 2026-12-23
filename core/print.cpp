@@ -60,7 +60,7 @@ Image gauss(const Image& in, double sigma, bool vertical) {
     Image out(in.width, in.height);
     int n = vertical ? in.height : in.width;
     size_t step = vertical ? size_t(in.width) * 3 : 3;
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int line = 0; line < (vertical ? in.width : in.height); ++line)
         for (int c = 0; c < 3; ++c) {
             size_t base = (vertical ? size_t(line) * 3 : size_t(line) * in.width * 3) + c;
@@ -324,7 +324,7 @@ Image PrintStage::apply(Image in, const Settings& s, const FrameInfo&) const {
 
 Image encode(Image out, bool precise) {
     float* d = out.data.data();
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int64_t i = 0; i < int64_t(out.data.size()); ++i)
         // to_image: float32 maths, then truncation to uint8.
         d[i] = precise ? std::clamp(d[i], 0.f, 1.f) : float(int(std::clamp(d[i] * 255.f + .5f, 0.f, 255.f))) / 255;

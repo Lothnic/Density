@@ -7,6 +7,9 @@
 #include <string>
 #include <vector>
 #include "gpu.h"
+#ifdef LUMEN_LITE
+#include "fastpow.h"
+#endif
 #ifdef WITH_VULKAN
 #include "tone_comp.h"
 #endif
@@ -49,7 +52,7 @@ Image gaussian(const Image& in, double sigma) {
     for (double& v : k) v /= sum;
     int w = in.width, h = in.height;
     Image a(w, h), b(w, h);
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x)
             for (int c = 0; c < 3; ++c) {
@@ -57,7 +60,7 @@ Image gaussian(const Image& in, double sigma) {
                 for (int i = -r; i <= r; ++i) acc += k[i + r] * in.data[(size_t(std::clamp(y + i, 0, h - 1)) * w + x) * 3 + c];
                 a.data[(size_t(y) * w + x) * 3 + c] = float(acc);
             }
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x)
             for (int c = 0; c < 3; ++c) {
@@ -170,7 +173,7 @@ void curves(Image& x, const Settings& s) {
         const std::vector<float> lut = curveTable(s, c);
         if (lut.empty()) continue;
         const int64_t n = int64_t(x.data.size());
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
         for (int64_t i = c; i < n; i += 3)
             if (x.data[i] > 0 && x.data[i] < 1) x.data[i] = lookup(x.data[i], lut);
     }
@@ -180,7 +183,7 @@ void hsl(Image& x, const Settings& s) {
     const std::vector<float> wheel = hslWheel(s);
     if (wheel.empty()) return;
     const int64_t n = int64_t(x.data.size());
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int64_t p = 0; p < n; p += 3) {
         float* px = &x.data[p];
         float r = clip01(px[0]), g = clip01(px[1]), b = clip01(px[2]);
@@ -216,8 +219,13 @@ Image ToneStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     if (ev && s.integer("Renderer") != 1) {  // Renderer 1 takes ev into its own film model
         const float gain = float(std::exp2(ev));
         float* d = x.data.data();
-#pragma omp parallel for
-        for (int64_t i = 0; i < int64_t(x.data.size()); ++i) d[i] = display(linear(d[i]) * gain);
+#pragma omp parallel for schedule(guided)
+        for (int64_t i = 0; i < int64_t(x.data.size()); ++i)
+#ifdef LUMEN_LITE
+            d[i] = fast::display(fast::linear(d[i]) * gain);
+#else
+            d[i] = display(linear(d[i]) * gain);
+#endif
     }
     const float warmth = float(s.number("Warmth")), shadows = float(s.number("Shadows")),
                 highlights = float(s.number("Highlights")), midtones = float(s.number("Midtones")),
@@ -228,7 +236,7 @@ Image ToneStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
     // numpy.linspace(-1, 1, n) at full-image position i
     auto span = [](int i, int n) { return n > 1 ? float(-1 + 2. * i / (n - 1)) : -1.f; };
     x.luma.assign(size_t(w) * h, 0.f);
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int row = 0; row < h; ++row)
         for (int col = 0; col < w; ++col) {
             float* p = &x.data[(size_t(row) * w + col) * 3];
@@ -255,14 +263,14 @@ Image ToneStage::apply(Image in, const Settings& s, const FrameInfo& f) const {
         }
     if (const float analogize = float(s.number("Analogize"))) {
         const Image soft = gaussian(x, .95);  // lab.blur(x, .95): sigma below 3 blurs at full size
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
         for (size_t i = 0; i < x.data.size(); ++i) x.data[i] += (soft.data[i] - x.data[i]) * analogize * .004f;
     }
     const float contrast = 1 + float(s.number("Contrast")) * .007f, fade = float(s.number("Fade"));
     // ponytail: skipped at 0/0 so a neutral grade passes through bit-exact; 1.0 rounds by one ulp here.
     if (contrast != 1 || fade) {
         float* d = x.data.data();
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
         for (int64_t i = 0; i < int64_t(x.data.size()); ++i) d[i] = ((d[i] - .45f) * contrast + .45f) * (1 - .004f * fade) + .0024f * fade;
     }
     curves(x, s);
@@ -274,7 +282,7 @@ Image SaturationStage::apply(Image in, const Settings& s, const FrameInfo&) cons
     const float gain = 1 + float(s.number("Saturation")) / 100;
     if (gain == 1) return in;
     Image x = std::move(in);
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (size_t i = 0; i < x.data.size(); i += 3) {
         const float grey = luma(&x.data[i]);
         for (int c = 0; c < 3; ++c) x.data[i + c] = grey + (x.data[i + c] - grey) * gain;

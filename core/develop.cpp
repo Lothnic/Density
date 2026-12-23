@@ -21,7 +21,7 @@ void developRgba(uint8_t* pixels, int width, int height, size_t stride, const st
     if (!film.empty()) numbers["Stock"] = double(indexOf(stocks, film) + 1);
     const Settings s = withStock(Settings(numbers), stocks);
     Image in(width, height);
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int y = 0; y < height; ++y)
         for (int x = 0; x < width; ++x)
             for (int c = 0; c < 3; ++c) in.data[3 * (size_t(y) * width + x) + c] = pixels[y * stride + 4 * size_t(x) + c] / 255.f;
@@ -29,7 +29,7 @@ void developRgba(uint8_t* pixels, int width, int height, size_t stride, const st
     f.span = std::max(width, height);
     const Image out = Graph().run(in, s, f);
     if (out.width != width || out.height != height) throw std::runtime_error("This setting changes the image size");
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (int y = 0; y < height; ++y)
         for (int x = 0; x < width; ++x)
             for (int c = 0; c < 3; ++c)

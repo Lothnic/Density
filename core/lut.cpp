@@ -378,7 +378,7 @@ Image sampleLut(const Lut& t, const Image& in) {
     const int n = t.edge;
     Image out(in.width, in.height);
     const size_t count = size_t(in.width) * in.height;
-#pragma omp parallel for
+#pragma omp parallel for schedule(guided)
     for (long long p = 0; p < (long long)count; ++p) {
         int lo[3];
         double f[3];

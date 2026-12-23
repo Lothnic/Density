@@ -10,6 +10,8 @@ if(LUMEN_DEVELOP_TEST)  # the desktop's parity test as an ARM program: mobile/mo
   add_executable(test_develop ${CMAKE_CURRENT_SOURCE_DIR}/../../../../tests/test_develop.cpp)
   target_link_options(test_develop PRIVATE --target=aarch64-none-linux-android30)  # API 26's static start-up code misaligns TLS
   target_link_libraries(test_develop PRIVATE lumencore_lite -static -Wl,-u,dlopen,-u,dlsym,-u,dlclose,-u,dlerror dl)
+  add_executable(phonebench ${CMAKE_CURRENT_SOURCE_DIR}/../../../../tools/phonebench.cpp)
+  target_link_libraries(phonebench PRIVATE lumencore_lite)
 endif()
 add_library(lumencore SHARED src/main/cpp/lumen_jni.cpp)
 target_link_libraries(lumencore PRIVATE lumencore_lite jnigraphics)
