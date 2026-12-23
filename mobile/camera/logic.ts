@@ -15,6 +15,8 @@ export type Saved = {
   flash: Flash;
   timer: number;
   grid: boolean;
+  /** The selfie camera. */
+  front: boolean;
 };
 
 /** Reads the saved file. Anything missing, damaged or from another version falls back to its default. */
@@ -31,6 +33,7 @@ export function parseSaved(text: string, ids: string[]): Saved {
     flash: FLASHES.includes(raw.flash) ? raw.flash : 'off',
     timer: TIMERS.includes(raw.timer) ? raw.timer : 0,
     grid: raw.grid === true,
+    front: raw.front === true,
   };
 }
 

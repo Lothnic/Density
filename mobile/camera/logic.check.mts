@@ -5,13 +5,13 @@ import { after, parseSaved, SWATCH, swatchPixels } from './logic.ts';
 
 const ids = ['film:A', 'film:B', 'tube:'];
 const fresh = parseSaved('', ids);
-assert.deepEqual(fresh, { look: 'film:A', values: {}, recent: [], flash: 'off', timer: 0, grid: false });
+assert.deepEqual(fresh, { look: 'film:A', values: {}, recent: [], flash: 'off', timer: 0, grid: false, front: false });
 assert.deepEqual(parseSaved('{"look":"film:A","val', ids), fresh, 'half a file');
 assert.deepEqual(parseSaved('null', ids), fresh);
-const good = { look: 'tube:', values: { 'film:B': [100, -20, 0, 15] }, recent: ['film:B'], flash: 'auto', timer: 3, grid: true };
+const good = { look: 'tube:', values: { 'film:B': [100, -20, 0, 15] }, recent: ['film:B'], flash: 'auto', timer: 3, grid: true, front: true };
 assert.deepEqual(parseSaved(JSON.stringify(good), ids), good, 'round trip');
 const bad = parseSaved(JSON.stringify({
-  look: 'film:GONE', recent: ['film:GONE', 'film:B'], flash: 'strobe', timer: 5, grid: 'yes',
+  look: 'film:GONE', recent: ['film:GONE', 'film:B'], flash: 'strobe', timer: 5, grid: 'yes', front: 1,
   values: { 'film:GONE': [1, 1, 1, 1], 'film:A': [100, 21, 0, 0], 'film:B': [100, 0, 0], 'tube:': [1, null, 1, 1] },
 }), ids);
 assert.deepEqual(bad, { ...fresh, recent: ['film:B'] });

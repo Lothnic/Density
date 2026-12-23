@@ -70,7 +70,7 @@ function Lumen() {
   const [active, setActive] = useState<number | null>(null); // the control whose slider is open
   const [picking, setPicking] = useState(false);
   const [original, setOriginal] = useState(false);
-  const [front, setFront] = useState(false);
+  const [front, setFront] = useState(saved.front);
   const [count, setCount] = useState(0); // seconds left on the self-timer
   const [busy, setBusy] = useState(false);
   const [roll, setRoll] = useState(false);
@@ -107,7 +107,7 @@ function Lumen() {
 
   const save = useEffectEvent(() => {
     try {
-      store.writeSync(JSON.stringify({ look: look.id, values: settings, recent, flash, timer, grid }));
+      store.writeSync(JSON.stringify({ look: look.id, values: settings, recent, flash, timer, grid, front }));
     } catch (e) {
       console.warn('Camera settings not saved', e);
     }
@@ -115,7 +115,7 @@ function Lumen() {
   useEffect(() => {
     const id = setTimeout(() => save(), 500); // once a slider has come to rest
     return () => clearTimeout(id);
-  }, [look, settings, recent, flash, timer, grid]);
+  }, [look, settings, recent, flash, timer, grid, front]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => {
