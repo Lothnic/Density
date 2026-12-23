@@ -64,7 +64,9 @@ namespace {
 string readFile(const fs::path& path, size_t limit) {
     std::ifstream in(path, std::ios::binary);
     if (!in) throw std::runtime_error("Cannot read " + path.string());
-    string data(limit, '\0');
+    std::error_code ec;
+    const auto size = fs::file_size(path, ec);
+    string data(ec ? limit : size_t(std::min<uintmax_t>(limit, size)), '\0');  // not 32 MB of zeros for a 1 MB table
     in.read(data.data(), std::streamsize(limit));
     data.resize(size_t(in.gcount()));
     return data;
@@ -91,8 +93,37 @@ std::optional<double> pyFloat(string_view s) {
 #endif
 }
 
+// The usual data row of a .cube, "0.0606781915 0.0609097406 1": false for anything else, which the full parser
+// then reads or refuses. Below 2^53, and so exact in a double, the digits divided by a power of ten round once: the
+// result is the one from_chars gives.
+bool plainRow(string_view line, double (&row)[3]) {
+    static constexpr double tens[] = {1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
+    size_t i = 0;
+    for (int k = 0; k < 3; ++k) {
+        if (k && (i >= line.size() || line[i++] != ' ')) return false;
+        uint64_t digits = 0;
+        int n = 0, decimals = -1;
+        for (; i < line.size() && line[i] != ' '; ++i) {
+            const unsigned d = unsigned(line[i]) - '0';
+            if (d < 10) {
+                if (++n > 15) return false;
+                digits = digits * 10 + d;
+                if (decimals >= 0) ++decimals;
+            } else if (line[i] == '.' && decimals < 0) decimals = 0;
+            else return false;
+        }
+        if (!n) return false;
+        row[k] = double(digits) / tens[std::max(decimals, 0)];
+        if (row[k] > 1) return false;
+    }
+    return i == line.size();
+}
+
 Lut parseCube(string_view text) {
-    if (!utf8(text)) bad("A .cube must be UTF-8 text");
+    unsigned char high = 0;
+    for (char c : text) high |= static_cast<unsigned char>(c);
+    if (high >= 0x80 && !utf8(text)) bad("A .cube must be UTF-8 text");
+    const bool returns = text.find('\r') != string_view::npos;
     if (text.starts_with("\xef\xbb\xbf")) text.remove_prefix(3);
     std::set<string> headers;
     Lut t;
@@ -100,7 +131,7 @@ Lut parseCube(string_view text) {
     int lineNo = 0;
     for (size_t i = 0; i < text.size();) {
         // Universal newlines, as StringIO(newline=None): \n, \r\n and \r end a line.
-        size_t end = text.find_first_of("\r\n", i), next = text.size();
+        size_t end = returns ? text.find_first_of("\r\n", i) : text.find('\n', i), next = text.size();
         string_view line = text.substr(i, end == string_view::npos ? string_view::npos : end - i);
         if (end != string_view::npos) {
             next = end + 1;
@@ -108,6 +139,11 @@ Lut parseCube(string_view text) {
         }
         i = next;
         ++lineNo;
+        if (double row[3]; t.edge && count < total && plainRow(line, row)) {
+            for (int k = 0; k < 3; ++k) t.rgb[3 * count + size_t(k)] = float(row[k]);
+            ++count;
+            continue;
+        }
         const string at = std::to_string(lineNo);
         size_t chars = end != string_view::npos;
         for (unsigned char c : line) chars += (c & 0xc0) != 0x80;
