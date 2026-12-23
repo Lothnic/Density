@@ -24,6 +24,52 @@ What each section times:
 - `crystal`: Microscope `inspect` (Render mode) of a 256 px view at 1x and 4x zoom on the 24 MP frame.
 - `stages`: each graph stage on its own (profiling aid; no perf counters on this machine).
 
+## After 0.2.14: whole-app pass
+
+`bench movie|export|open` and `tools/appbench.cpp` (the real interface, offscreen; no argument = launch), old and
+new builds on the same machine, p50.
+
+| Path | 0.2.14 | Now | |
+|---|---|---|---|
+| 4K video export, per frame (NVENC) | 258-262 ms | 77 ms | 3.4x |
+| 1080p video export, per frame | 47-49 ms | 18 ms | 2.6x |
+| 4K x264 export, peak memory | over 3.5 GB (killed) | 3.50 GB | |
+| Slider, 24 MP photo fitted | 21-23 ms | 10 ms | 2.2x |
+| Slider, 24 MP at 100 %, sharp picture | 1118-1374 ms | 475 ms, 120 of it a pause | 2.4-2.9x |
+| Interface work per slider step | 14 ms | 1.5 ms | 9x |
+| Launch: models, interface, first frame | 1430 ms | 450 ms | 3.2x |
+| 24 MP JPEG / 16-bit TIFF export | 2032 / 1832 ms | 520 / 899 ms | 3.9x / 2.0x |
+| Opening a 24 MP JPEG / PNG / RAW | 391 / 588 / 1384 ms | 262 / 351 / 792 ms | 1.5-1.7x |
+| Films panel after an edit (wait + thumbnails) | 300 + 148-194 ms | 100 + 102 ms | 2.2-2.4x |
+| 1080p grain + halation, no GPU | 388-445 ms | 175 ms | 2.2-2.5x |
+| 1080p grain + halation, Vulkan | 24.4 ms | 20.9 ms | 1.2x |
+
+- Frames stay 8-bit (`Rgb8`) from the decoder to the encoder and the viewer; `graph::run8` packs and unpacks
+  on the device, so a transfer is a quarter of the size.
+- The film blurs run in shared memory (`blur.comp`). Video export decodes, renders and encodes on three threads.
+- Zoomed in, the viewer shows the proxy at once and the sharp picture after a 120 ms pause.
+- Pages and film modules are built on first visit. The first visit of a page costs 20-200 ms, once.
+- The CPU film stage streams rows through ring buffers instead of whole tiles; resizing no longer transposes.
+- `.cube` files: plain numeric rows take an exact short path, anything else the full parser.
+- CPU output is bit-identical to 0.2.14; GPU parity stays within `docs/gpu.md`.
+
+Tried and dropped: an OpenMP thread count per calling thread (no gain), a pipeline cache file (drivers keep one).
+
+### Phone (Redmi Note 11S 5G, `tools/phonebench.cpp`, 2560x1920)
+
+Old and new run in turn; the phone was asleep, at about half its clock, so times are high and vary.
+
+| Path | 0.2.14 | Now | |
+|---|---|---|---|
+| Engine: film, grain, halo | 1710-1769 ms | 508-729 ms | 2.4-3.4x |
+| Engine: with exposure and bloom | 2410-2720 ms | 944-1003 ms | 2.6-2.7x |
+| Turning the photo upright | about 145 ms | 8-16 ms | 9-18x |
+| Reading the 24 film tables | 1078-1385 ms | 138-197 ms | 7-8x |
+
+The phone build (`LUMEN_LITE`) computes wide halos at reduced size and uses `core/fastpow.h` curves. It may
+differ from the desktop by one 8-bit level (`tests/test_develop.cpp` allows no more; 0.08 % of values do).
+Its own GPU was not used: a two-core Mali-G57 is not clearly faster than the eight CPU cores for these blurs.
+
 ## 2.1.3: CPU-bound paths
 
 RTX 4060 Laptop, 1080p frames and a 24 MP source, ms (median). Output: CPU paths and frame borders are

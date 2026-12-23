@@ -92,9 +92,10 @@ plus the encode, about 30 ms.
 - Every stage that has no GPU path yet has an "idle" `gpu()` that returns true only when its `apply()`
   would return the input unchanged. An idle stage therefore does not break residency. Lanes replace it.
 
+- 8-bit frames (`graph::run8`): `bytes.comp` unpacks the upload and packs the download, a quarter of the size.
+- The film stage's wide blurs run in `blur.comp`, which reads each line into shared memory once.
+
 Not done (with reasons):
-- 8-bit encode on the device would make the download a quarter of the size (about 2-3 ms at 1080p). The
-  viewer calls `encode` outside the graph; add it when the graph's output is consumed as 8-bit.
 - A device without `shaderInt64`/`shaderFloat64` still works for the stage shaders; only crystal needs them.
 
 ## Contract: porting a stage
