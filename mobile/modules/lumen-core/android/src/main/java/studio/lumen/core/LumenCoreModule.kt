@@ -113,10 +113,22 @@ class LumenCoreModule : Module() {
     o.inPreferredConfig = Bitmap.Config.ARGB_8888
     o.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
     val raw = BitmapFactory.decodeFile(path, o) ?: throw IOException("Cannot read the photo")
+    val orientation = ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    val quarters = when (orientation) {
+      ExifInterface.ORIENTATION_ROTATE_90 -> 1
+      ExifInterface.ORIENTATION_ROTATE_180 -> 2
+      ExifInterface.ORIENTATION_ROTATE_270 -> 3
+      else -> 0
+    }
+    // The app's own photos only need turning, which Android's canvas does ten times slower.
+    if (quarters > 0 && max(raw.width, raw.height) <= maxSide && raw.config == Bitmap.Config.ARGB_8888) {
+      val (w, h) = if (quarters == 2) raw.width to raw.height else raw.height to raw.width
+      return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, false).also { nativeTurn(raw, it, quarters); raw.recycle() }
+    }
     val m = Matrix()
     val scale = maxSide.toFloat() / max(raw.width, raw.height)
     if (scale < 1) m.postScale((raw.width * scale).roundToInt() / raw.width.toFloat(), (raw.height * scale).roundToInt() / raw.height.toFloat())
-    when (ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+    when (orientation) {
       ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
       ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
       ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
@@ -133,6 +145,7 @@ class LumenCoreModule : Module() {
 
   private external fun nativeFilms(): String
   private external fun nativeTable(films: String, film: String): ByteArray
+  private external fun nativeTurn(from: Bitmap, to: Bitmap, quarters: Int)
   private external fun nativeDevelop(photo: Bitmap, films: String, film: String, keys: Array<String>, values: DoubleArray)
 
   companion object {

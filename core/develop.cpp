@@ -37,6 +37,20 @@ void developRgba(uint8_t* pixels, int width, int height, size_t stride, const st
                     uint8_t(std::clamp(out.data[3 * (size_t(y) * width + x) + c], 0.f, 1.f) * 255 + .5f);
 }
 
+void turnRgba(const uint32_t* pixels, int width, int height, size_t stride, int quarters, uint32_t* out, size_t outStride) {
+    if (quarters < 1 || quarters > 3 || width < 1 || height < 1) throw std::invalid_argument("Bad turn");
+    const std::ptrdiff_t row = std::ptrdiff_t(stride), w = width, h = height;
+    // Where the first pixel comes from, and how far the source moves per step right and down.
+    const uint32_t* from = pixels + (quarters == 1 ? (h - 1) * row : quarters == 2 ? (h - 1) * row + w - 1 : w - 1);
+    const std::ptrdiff_t right = quarters == 1 ? -row : quarters == 2 ? -1 : row, down = quarters == 1 ? 1 : quarters == 2 ? -row : -1;
+    const std::ptrdiff_t W = quarters == 2 ? w : h, H = quarters == 2 ? h : w, tile = 32;  // tiles keep both sides in the cache
+#pragma omp parallel for schedule(guided)
+    for (std::ptrdiff_t ty = 0; ty < H; ty += tile)
+        for (std::ptrdiff_t tx = 0; tx < W; tx += tile)
+            for (std::ptrdiff_t y = ty; y < std::min(ty + tile, H); ++y)
+                for (std::ptrdiff_t x = tx; x < std::min(tx + tile, W); ++x) out[y * std::ptrdiff_t(outStride) + x] = from[x * right + y * down];
+}
+
 std::vector<uint8_t> tableRgba(const std::string& films, const std::string& film) {
     const auto stocks = loadStocks(films, "");
     const Lut t = stockTable(stocks[indexOf(stocks, film)].cube);

@@ -24,6 +24,21 @@ auto guarded(JNIEnv* env, F f) -> decltype(f()) {
     }
     return decltype(f())();
 }
+
+// A Bitmap's pixels, for as long as this lives.
+struct Pixels {
+    JNIEnv* env;
+    jobject bitmap;
+    AndroidBitmapInfo info{};
+    void* data = nullptr;
+    Pixels(JNIEnv* e, jobject b) : env(e), bitmap(b) {
+        if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888)
+            throw std::invalid_argument("Expected an RGBA photo");
+        if (AndroidBitmap_lockPixels(env, bitmap, &data) != ANDROID_BITMAP_RESULT_SUCCESS) throw std::runtime_error("Cannot read the photo");
+    }
+    Pixels(const Pixels&) = delete;
+    ~Pixels() { AndroidBitmap_unlockPixels(env, bitmap); }
+};
 }  // namespace
 
 // One film per line: key, name, category, ISO, halation, bloom, separated by tabs.
@@ -60,17 +75,19 @@ extern "C" JNIEXPORT void JNICALL Java_studio_lumen_core_LumenCoreModule_nativeD
             env->DeleteLocalRef(key);
         }
         const std::string dir = text(env, films), stock = text(env, film);
-        AndroidBitmapInfo info{};
-        if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888)
-            throw std::invalid_argument("Expected an RGBA photo");
         setupRendering();  // OpenMP's thread count is per calling thread
-        void* pixels = nullptr;
-        if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS) throw std::runtime_error("Cannot read the photo");
-        struct Unlock {
-            JNIEnv* env;
-            jobject bitmap;
-            ~Unlock() { AndroidBitmap_unlockPixels(env, bitmap); }
-        } unlock{env, bitmap};
-        developRgba(static_cast<uint8_t*>(pixels), int(info.width), int(info.height), info.stride, dir, stock, grade);
+        const Pixels p(env, bitmap);
+        developRgba(static_cast<uint8_t*>(p.data), int(p.info.width), int(p.info.height), p.info.stride, dir, stock, grade);
+    });
+}
+
+extern "C" JNIEXPORT void JNICALL Java_studio_lumen_core_LumenCoreModule_nativeTurn(JNIEnv* env, jobject, jobject from, jobject to, jint quarters) {
+    guarded(env, [&] {
+        setupRendering();
+        const Pixels a(env, from), b(env, to);
+        if (b.info.width != (quarters == 2 ? a.info.width : a.info.height) || b.info.height != (quarters == 2 ? a.info.height : a.info.width))
+            throw std::invalid_argument("Bad turn");
+        turnRgba(static_cast<const uint32_t*>(a.data), int(a.info.width), int(a.info.height), a.info.stride / 4, quarters,
+                 static_cast<uint32_t*>(b.data), b.info.stride / 4);
     });
 }

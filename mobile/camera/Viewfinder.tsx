@@ -67,12 +67,19 @@ export default function Viewfinder({ camera, front, device, outputs, grade, lut,
       }
       tube.fresh = true; // leaving Tube clears target history, as in 0.3.0
       const src = frameTexture.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, MipmapMode.None);
-      const paint = Skia.Paint();
+      // Made once per film, not per frame: the paint, and the film's table as a shader.
+      if (!tube.paint) tube.paint = Skia.Paint();
+      const paint = tube.paint;
+      if (lut && tube.lut !== lut) {
+        tube.lut = lut;
+        tube.table = lut.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, MipmapMode.None);
+      }
       if (g.kind === 'physical') paint.setShader(physical.makeShaderWithChildren(uniforms(physical, p), [src]));
       else if (lut) paint.setShader(instant.makeShaderWithChildren(uniforms(instant, p),
-        [src, lut.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, MipmapMode.None)]));
+        [src, tube.table]));
       else paint.setShader(src); // LUT still loading
       canvas.drawRect(Skia.XYWHRect(0, 0, w, h), paint);
+      paint.setShader(null); // or it holds this camera frame until the next one
     });
     frame.dispose();
   }, [grade, lut]);

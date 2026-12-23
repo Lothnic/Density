@@ -42,6 +42,21 @@ int main(int argc, char** argv) {
         try { developRgba(px.data(), w, h, size_t(w) * 4, ".", film, g); } catch (const std::exception&) { threw = true; }
         CHECK(threw && px == source);
     }
+    // Quarter turns: 1 2 3 / 4 5 6 clockwise, and four turns of a photo bring it back.
+    {
+        const std::vector<uint32_t> small{1, 2, 3, 0, 4, 5, 6, 0};  // a row is 4 long, 3 used
+        const std::vector<uint32_t> want[3] = {{4, 1, 5, 2, 6, 3}, {6, 5, 4, 3, 2, 1}, {3, 6, 2, 5, 1, 4}};
+        for (int q = 1; q <= 3; ++q) {
+            std::vector<uint32_t> out(6);
+            turnRgba(small.data(), 3, 2, 4, q, out.data(), q == 2 ? 3 : 2);
+            CHECK(out == want[q - 1]);
+        }
+        std::vector<uint32_t> a(size_t(w) * h), b(a.size());
+        std::memcpy(a.data(), source.data(), source.size());
+        const auto photo = a;
+        for (int i = 0, tw = w, th = h; i < 4; ++i, std::swap(tw, th), std::swap(a, b)) turnRgba(a.data(), tw, th, size_t(tw), 1, b.data(), size_t(th));
+        CHECK(a == photo);
+    }
     const auto table = tableRgba(".", "REEL_8");
     CHECK(table.size() == 33 * 1089 * 4 && table[3] == 255);
     all.insert(all.end(), table.begin(), table.end());
