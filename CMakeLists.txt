@@ -1,6 +1,6 @@
 # Lumen Desk (C++20). The 1.0 Python app it was ported from is at tag v1.0.0.
 cmake_minimum_required(VERSION 3.24)
-project(lumendesk2 VERSION 0.2.14 LANGUAGES C CXX)
+project(lumendesk2 VERSION 0.2.15 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
