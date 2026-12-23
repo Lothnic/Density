@@ -1,5 +1,5 @@
 // Performance bench (docs/performance.md): times the app's render paths on this machine.
-//   bench [--work DIR] [section ...]   sections: preview playback slider export crystal (default all)
+//   bench [--work DIR] [section ...]   sections: preview playback slider open export movie crystal (default all)
 // Inputs are generated once with the ffmpeg CLI into DIR (default /tmp/lumen-bench). Each section
 // prints its timings and the process's peak RSS so far; run one section per process for its own peak.
 #include <sys/resource.h>
@@ -233,6 +233,52 @@ void exporting() {
     peak();
 }
 
+// Desk::prepare: probe, full decode and the preview proxy. DIR/still24.dng is timed when it is there.
+void opening() {
+    std::printf("Opening a 24 MP photo (probe + decode + proxy)\n");
+    input("still24.png", "-f lavfi -i testsrc2=s=6000x4000 -frames:v 1");
+    input("photo24.jpg", "-f lavfi -i testsrc2=s=6000x4000,noise=alls=14 -frames:v 1 -q:v 3");
+    for (const char* name : {"photo24.jpg", "still24.png", "still24.dng"}) {
+        const fs::path p = work / name;
+        if (!fs::exists(p)) continue;
+        std::vector<double> t;
+        for (int i = 0; i < 4; ++i) {
+            fs::last_write_time(p, fs::file_time_type::clock::now());  // a RAW is developed once per file version
+            const auto a = Clock::now();
+            probe(p);
+            const Image full = decodeStill(p);
+            const Image px = proxy(full, 1300, 950);
+            t.push_back(ms(a));
+        }
+        report(name, t);
+    }
+    peak();
+}
+
+void movie() {
+    std::printf("Video export (stock + grain + halation, no audio)\n");
+    const fs::path hd = input("clip1080.mp4", "-f lavfi -i testsrc2=s=1920x1080:r=24 -t 5 -c:v libx264 -preset ultrafast -pix_fmt yuv420p");
+    const fs::path uhd = input("clip4k.mp4", "-f lavfi -i testsrc2=s=3840x2160:r=24 -t 4 -c:v libx264 -preset ultrafast -pix_fmt yuv420p");
+    const char* only = std::getenv("BENCH_CODEC");  // x264 or nvenc
+    for (const fs::path& src : {hd, uhd})
+        for (const char* codec : {"x264", "nvenc"}) {
+            if (only && std::string(only) != codec) continue;
+            const MediaInfo info = probe(src);
+            if (std::string(codec) == "nvenc" && !nvencAvailable(info.width, info.height, info.fps)) continue;
+            const fs::path out = work / "out.mp4";
+            fs::remove(out);
+            ExportJob job;
+            job.source = src;
+            job.target = out;
+            job.grade = grainHalation();
+            job.codec = codec;
+            const auto a = Clock::now();
+            exportMedia(job, [](int) {}, [] { return false; });
+            report((src.stem().string() + " " + codec + ", per frame").c_str(), {ms(a) / std::round(info.duration * info.fps.value())});
+        }
+    peak();
+}
+
 void crystal() {
     std::printf("Crystal region (Microscope inspect, 256 px view, 24 MP frame)\n");
     Image lin = decodeStill(input("still24.png", "-f lavfi -i testsrc2=s=6000x4000 -frames:v 1"));
@@ -271,14 +317,16 @@ int main(int argc, char** argv) {
         if (a == "--work" && i + 1 < argc) work = argv[++i];
         else run.push_back(a);
     }
-    if (run.empty()) run = {"preview", "playback", "slider", "export", "crystal"};
+    if (run.empty()) run = {"preview", "playback", "slider", "open", "export", "movie", "crystal"};
     try {
         for (const std::string& s : run) {
             if (s == "preview") preview();
             else if (s == "stages") stages();
             else if (s == "playback") playback();
             else if (s == "slider") slider();
+            else if (s == "open") opening();
             else if (s == "export") exporting();
+            else if (s == "movie") movie();
             else if (s == "crystal") crystal();
             else throw std::invalid_argument("unknown section " + s);
         }

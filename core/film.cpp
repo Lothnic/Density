@@ -357,11 +357,16 @@ bool FilmStage::gpu(GpuFrame& g,const Settings& s,const FrameInfo& f) const {
     const int w=g.width(),h=g.height();
     validate(o,w,h,lut.edge,lut.rgb.data());
     Plan plan(o,longSide(f,w,h),lut.rgb.data(),lut.edge);
-    // ponytail: up to 4 MP the frame is one tile (one dispatch per pass, ~60 MB scratch per MP) when its
-    // scratch fits the device's storage range; otherwise the CPU's tiles. Same output either way: borders
-    // cover every kernel.
-    const size_t whole=4*(size_t(w)*h*3*planes(plan)+plan.tables.size());
-    const int t=size_t(w)*h<=(size_t(1)<<22) && whole<=g.range()?max(w,h):o.tile;
+    // The largest tile that fits: borders overlap, so few large tiles are the least work. The scratch (60
+    // bytes a pixel) stays within the device's storage range and an eighth of its memory, and one dispatch
+    // within 65535 workgroups. Same output for every size: borders cover every kernel.
+    const auto fits=[&](int t){
+        const size_t px=size_t(min(w,t+2*plan.border))*min(h,t+2*plan.border);
+        const size_t bytes=4*(px*3*planes(plan)+plan.tables.size());
+        return px<=size_t(65535)*128 && bytes<=min(g.range(),max(g.memory()/8,size_t(256)<<20));
+    };
+    int t=max(w,h);
+    for(int next:{2560,2048,1536,1024,o.tile})if(!fits(t))t=min(t,next);
     vector<GpuFrame::Tile> list;
     int most=0;
     tiles(w,h,t,plan.border,[&](int x,int y,int tw,int th,int x0,int y0,int W,int H){

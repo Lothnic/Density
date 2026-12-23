@@ -14,13 +14,16 @@ public:
     // Throws when Vulkan is unavailable. `host` is read at finish() and overwritten with the result.
     // With `source`, the first finish() uploads `source` instead and `host` only receives the result,
     // which saves the caller a frame copy (Graph::run, Renderer::stages).
-    explicit GpuFrame(Image& host, const Image* source = nullptr);
-    int width() const { return (src ? *src : host).width; }
-    int height() const { return (src ? *src : host).height; }
+    // `bytes` is such a source at 8 bits.
+    explicit GpuFrame(Image& host, const Image* source = nullptr, const Rgb8* bytes = nullptr);
+    int width() const { return src8 ? src8->width : (src ? *src : host).width; }
+    int height() const { return src8 ? src8->height : (src ? *src : host).height; }
     bool empty() const { return ops.empty(); }
     size_t range() const { return limit; }  // the device's maxStorageBufferRange, bytes
+    size_t memory() const { return heap; }  // the device's own memory, bytes
     // Runs the queue: host.data holds the result, host.luma too when a pass wrote it. Empty queue: no-op.
-    void finish();
+    // With `out`, the last call: the result goes there, packed on the device, and host is left undefined.
+    void finish(Rgb8* out = nullptr);
 
     // One compute dispatch over the frame. Bindings (set 0): 0 the frame's RGB (w*h*3 floats, in place),
     // 1 the other RGB buffer, 2 luma (w*h; uploaded from host.luma when it is set), 3 `tables`.
@@ -63,13 +66,14 @@ private:
     };
     Image& host;
     const Image* src = nullptr;
-    size_t limit = 0;
+    const Rgb8* src8 = nullptr;
+    size_t limit = 0, heap = 0;
     std::vector<Op> ops;
 };
 
 #ifndef WITH_VULKAN
-inline GpuFrame::GpuFrame(Image& host, const Image*) : host(host) { throw std::runtime_error("Vulkan disabled in this build"); }
-inline void GpuFrame::finish() {}
+inline GpuFrame::GpuFrame(Image& host, const Image*, const Rgb8*) : host(host) { throw std::runtime_error("Vulkan disabled in this build"); }
+inline void GpuFrame::finish(Rgb8*) {}
 inline void GpuFrame::pass(Pass) {}
 inline void GpuFrame::film(std::vector<float>, int, std::vector<Tile>) {}
 #endif

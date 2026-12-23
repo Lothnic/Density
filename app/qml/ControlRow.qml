@@ -2,10 +2,12 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Lumen
+import "Help.js" as Help
 
 // One control of core/controls.inc (1.0 panel.slider / box): a menu (segmented buttons when the
 // choices are short) or a slider with its value. The value is plain text; hovering the row or
 // focusing it shows the entry field (filmlab.entry). The keyframe toggle shows in Motion only.
+// A control off its default shows a salmon pixel and a reset button; Delete resets the focused one.
 RowLayout {
     id: row
     property string name
@@ -23,6 +25,15 @@ RowLayout {
     readonly property int keyState: { grade.revision; return grade.keyState(name) }
     readonly property bool motion: typeof desk !== "undefined" && desk.workspace === 3
 
+    readonly property bool changed: { grade.revision; return grade.value(name) !== spec.initial }
+    readonly property string help: Help.text[name] || ""
+    function reset() {
+        if (!changed) return
+        if (menu) grade.choice(name, spec.initial)
+        else grade.adjust(name, spec.initial)
+    }
+    Keys.onDeletePressed: reset()
+
     objectName: "control:" + name
     visible: { grade.revision; return grade.shown(name) }
     enabled: { grade.revision; return grade.enabled(name) }
@@ -31,14 +42,40 @@ RowLayout {
 
     HoverHandler { id: hover }
 
-    Label {
-        text: row.title
-        color: row.enabled ? Theme.muted : Theme.faint
-        elide: Text.ElideRight
-        Layout.preferredWidth: 104
-        ToolTip.visible: labelHover.hovered && truncated
-        ToolTip.text: row.title
-        HoverHandler { id: labelHover }
+    Item {
+        Layout.preferredWidth: 112
+        implicitHeight: 28
+        Rectangle {
+            objectName: "changedMark"
+            visible: row.changed && row.enabled
+            x: -7
+            width: 4; height: 4
+            anchors.verticalCenter: parent.verticalCenter
+            color: Theme.secondaryInk
+        }
+        Label {
+            id: rowLabel
+            anchors { left: parent.left; right: resetButton.visible ? resetButton.left : parent.right; verticalCenter: parent.verticalCenter }
+            text: row.title
+            color: !row.enabled ? Theme.faint : row.changed ? Theme.text : Theme.muted
+            elide: Text.ElideRight
+            ToolTip.visible: labelHover.hovered && ToolTip.text !== ""
+            ToolTip.delay: 500
+            ToolTip.text: (truncated ? row.title + (row.help ? "\n" : "") : "") + row.help
+            HoverHandler { id: labelHover }
+        }
+        IconButton {
+            id: resetButton
+            objectName: "resetControl"
+            visible: row.changed && row.enabled
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            implicitWidth: 22
+            implicitHeight: 24
+            glyph: "reset"
+            focusPolicy: Qt.NoFocus  // Delete does this from the control itself
+            name: "Reset " + row.title
+            onClicked: row.reset()
+        }
     }
     PixelCombo {
         id: combo
@@ -48,6 +85,7 @@ RowLayout {
         currentIndex: { grade.revision; return grade.menuIndex(row.name) }
         onActivated: (index) => grade.choice(row.name, index)
         Accessible.name: row.title
+        Accessible.description: row.help
         Layout.fillWidth: true
     }
     // Short choices as one row of buttons. Same interface as the combo box (currentIndex, activated).
@@ -117,7 +155,15 @@ RowLayout {
         onPressedChanged: if (pressed) grade.remember()
         onMoved: grade.adjust(row.name, Math.round(value), pressed)
         Accessible.name: row.title
+        Accessible.description: row.help
         Layout.fillWidth: true
+        // Shift with the arrows: ten steps.
+        Keys.onPressed: e => {
+            const n = (e.modifiers & Qt.ShiftModifier) ? ({ [Qt.Key_Left]: -10, [Qt.Key_Right]: 10, [Qt.Key_Down]: -10, [Qt.Key_Up]: 10 })[e.key] : 0
+            if (!n) { e.accepted = false; return }
+            grade.adjust(row.name, Math.max(from, Math.min(to, grade.value(row.name) + n)))
+            e.accepted = true
+        }
         // Double-click types the value.
         TapHandler { onDoubleTapped: { entry.forceActiveFocus(); entry.selectAll() } }
         background: Item {
@@ -156,6 +202,8 @@ RowLayout {
         horizontalAlignment: Text.AlignRight
         selectByMouse: true
         onEditingFinished: grade.entry(row.name, text)
+        onAccepted: slider.forceActiveFocus(Qt.TabFocusReason)  // done typing: the app's keys (B, arrows) work again
+        Keys.onEscapePressed: { text = Qt.binding(() => { grade.revision; return grade.display(row.name) }); slider.forceActiveFocus(Qt.TabFocusReason) }
         Accessible.name: row.title + " value"
         Layout.preferredWidth: 58
         implicitHeight: 28

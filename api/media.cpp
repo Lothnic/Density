@@ -30,6 +30,7 @@ extern "C" {
 #include <libavfilter/buffersrc.h>
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
+#include <libavutil/imgutils.h>
 #include <libavutil/opt.h>
 }
 
@@ -204,16 +205,18 @@ string rotationFilters(const AVStream* st) {
 // ---- Stills ----------------------------------------------------------------------------------
 
 // media._rgb8: one channel value at the image's own depth -> 8-bit level.
-uint8_t level(const OIIO::TypeDesc& t, const void* p) {
-    switch (t.basetype) {
-    case OIIO::TypeDesc::UINT8: return *static_cast<const uint8_t*>(p);
-    case OIIO::TypeDesc::UINT16: return *static_cast<const uint16_t*>(p) >> 8;
-    case OIIO::TypeDesc::UINT32: return min<uint32_t>(*static_cast<const uint32_t*>(p), 65535) >> 8;
-    default: {
-        float v = *static_cast<const float*>(p);
-        return isnan(v) ? 0 : uint8_t(clamp(v, 0.f, 1.f) * 255 + .5f);
-    }
-    }
+uint8_t level(uint8_t v) { return v; }
+uint8_t level(uint16_t v) { return uint8_t(v >> 8); }
+uint8_t level(uint32_t v) { return uint8_t(min<uint32_t>(v, 65535) >> 8); }
+uint8_t level(float v) { return isnan(v) ? 0 : uint8_t(clamp(v, 0.f, 1.f) * 255 + .5f); }
+
+// The first three of n channels, or grey (and LA) three times, as 8-bit levels.
+template <class T>
+void levels(const vector<unsigned char>& px, int n, Rgb8& out) {
+    const T* p = reinterpret_cast<const T*>(px.data());
+#pragma omp parallel for
+    for (size_t i = 0; i < size_t(out.width) * out.height; ++i)
+        for (int c = 0; c < 3; ++c) out.data[i * 3 + c] = level(p[i * n + (n >= 3 ? c : 0)]);
 }
 
 // The pixel type 1.0 saw: PIL keeps 8 bits, scales 16-bit (and 32-bit integer) grey down, clips float.
@@ -226,31 +229,41 @@ OIIO::TypeDesc readType(OIIO::TypeDesc t) {
     }
 }
 
+// ImageOps.exif_transpose
+Rgb8 upright(Rgb8 x, int orientation) {
+    if (orientation <= 1 || orientation > 8) return x;
+    OIIO::ImageBuf buf(OIIO::ImageSpec(x.width, x.height, 3, OIIO::TypeDesc::UINT8), x.data.data());
+    buf.specmod().attribute("Orientation", orientation);
+    buf = OIIO::ImageBufAlgo::reorient(buf);
+    const OIIO::ImageSpec& s = buf.spec();
+    Rgb8 out(s.width, s.height);
+    buf.get_pixels(OIIO::ROI(s.x, s.x + s.width, s.y, s.y + s.height, 0, 1, 0, 3), OIIO::TypeDesc::UINT8, out.data.data());
+    return out;
+}
+
 unique_ptr<OIIO::ImageInput> openStill(const fs::path& path) {
-    auto in = OIIO::ImageInput::open(path.string());
+    OIIO::ImageSpec config;
+    config.attribute("oiio:UnassociatedAlpha", 1);  // PIL drops alpha without premultiplying
+    auto in = OIIO::ImageInput::open(path.string(), &config);
     if (!in) OIIO::geterror();  // not an image: clear OIIO's pending message
     if (in && string(in->format_name()).rfind("FFmpeg", 0) == 0) in.reset();  // movies go through FFmpeg below
     if (in) checkStillSize(in->spec().width, in->spec().height);
     return in;
 }
 
-Image readStill(const fs::path& path) {
-    OIIO::ImageSpec config;
-    config.attribute("oiio:UnassociatedAlpha", 1);  // PIL drops alpha without premultiplying
-    OIIO::ImageBuf buf(path.string(), 0, 0, nullptr, &config);
-    if (!buf.init_spec(path.string(), 0, 0)) fail("Cannot open image: " + path.string());
-    OIIO::TypeDesc type = readType(buf.spec().format);
-    if (!buf.read(0, 0, true, type)) fail("Cannot open image: " + buf.geterror());
-    buf = OIIO::ImageBufAlgo::reorient(buf);  // ImageOps.exif_transpose
-    const OIIO::ImageSpec& s = buf.spec();
-    int n = s.nchannels, size = int(type.size());
-    vector<unsigned char> px(size_t(s.width) * s.height * n * size);
-    buf.get_pixels(OIIO::ROI(s.x, s.x + s.width, s.y, s.y + s.height, 0, 1, 0, n), type, px.data());
-    Image out(s.width, s.height);
-    for (size_t i = 0; i < size_t(s.width) * s.height; ++i)
-        for (int c = 0; c < 3; ++c)
-            out.data[i * 3 + c] = level(type, &px[(i * n + (n >= 3 ? c : 0)) * size]) / 255.f;  // grey and LA -> RGB
-    return out;
+Rgb8 readStill(OIIO::ImageInput& in) {
+    const OIIO::ImageSpec& s = in.spec();
+    const OIIO::TypeDesc type = readType(s.format);
+    const int n = s.nchannels, orientation = s.get_int_attribute("Orientation", 1);
+    Rgb8 out(s.width, s.height);
+    const bool plain = type == OIIO::TypeDesc::UINT8 && n == 3;
+    vector<unsigned char> px(plain ? 0 : size_t(s.width) * s.height * n * type.size());
+    if (!in.read_image(0, 0, 0, n, type, plain ? out.data.data() : px.data())) fail("Cannot open image: " + in.geterror());
+    if (type == OIIO::TypeDesc::UINT16) levels<uint16_t>(px, n, out);
+    else if (type == OIIO::TypeDesc::UINT32) levels<uint32_t>(px, n, out);
+    else if (type == OIIO::TypeDesc::FLOAT) levels<float>(px, n, out);
+    else if (!plain) levels<uint8_t>(px, n, out);
+    return upright(std::move(out), orientation);
 }
 
 // ---- RAW (rawdev.py) -------------------------------------------------------------------------
@@ -293,6 +306,7 @@ shared_ptr<const Developed> develop(const string& path, int64_t mtime) {
     d->path = path, d->mtime = mtime, d->width = img->width, d->height = img->height;
     d->cam.resize(size_t(img->width) * img->height * 3);
     const uint16_t* src = reinterpret_cast<const uint16_t*>(img->data);
+#pragma omp parallel for
     for (size_t i = 0; i < size_t(img->width) * img->height; ++i)
         for (int c = 0; c < 3; ++c) d->cam[i * 3 + c] = src[i * img->colors + min(c, img->colors - 1)];
     LibRaw::dcraw_clear_mem(img);
@@ -311,23 +325,29 @@ shared_ptr<const Developed> develop(const string& path, int64_t mtime) {
 }
 
 // rawdev.encode in float32 as NumPy runs it: WB gains, clip, camera matrix, exposure, sRGB, 8 bits.
-Image encode(const Developed& d, int width, int height, const Settings& s) {
-    Image x(d.width, d.height);
-    for (size_t i = 0; i < x.data.size(); ++i) x.data[i] = float(d.cam[i]) / 65535.f;
-    if (width != d.width || height != d.height) x = resizeBilinear(x, width, height);  // lab.resize
+Rgb8 encode(const Developed& d, int width, int height, const Settings& s) {
+    Image x;  // the camera data at a smaller size
+    if (width != d.width || height != d.height) {
+        x = Image(d.width, d.height);
+#pragma omp parallel for
+        for (size_t i = 0; i < x.data.size(); ++i) x.data[i] = float(d.cam[i]) / 65535.f;
+        x = resizeBilinear(x, width, height);  // lab.resize
+    }
     float t = float(s.number("RAW temp") / 200), g = float(s.number("RAW tint") / 200);
     float e[3] = {t, -g, -t}, mean = (((0.f + e[0]) + e[1]) + e[2]) / 3.f, gain[3];
     for (int c = 0; c < 3; ++c) gain[c] = pow(2.f, e[c] - mean);
     float ev = float(pow(2.0, s.number("RAW exposure") / 10));
-    for (size_t i = 0; i < x.data.size(); i += 3) {
+    Rgb8 out(width, height);
+#pragma omp parallel for
+    for (size_t i = 0; i < out.data.size(); i += 3) {
         float c[3];
-        for (int k = 0; k < 3; ++k) c[k] = clamp(x.data[i + k] * gain[k], 0.f, 1.f);
+        for (int k = 0; k < 3; ++k) c[k] = clamp((x.width ? x.data[i + k] : float(d.cam[i + k]) / 65535.f) * gain[k], 0.f, 1.f);
         for (int r = 0; r < 3; ++r) {
             float v = (c[0] * d.m[r * 3] + c[1] * d.m[r * 3 + 1] + c[2] * d.m[r * 3 + 2]) * ev;
-            x.data[i + r] = float(uint8_t(display(v) * 255.f + .5f)) / 255.f;
+            out.data[i + r] = uint8_t(display(v) * 255.f + .5f);
         }
     }
-    return x;
+    return out;
 }
 
 shared_ptr<const Developed> developFile(const fs::path& path) {
@@ -344,8 +364,11 @@ uint32_t divisionU32(int divider) {  // libImaging Reduce.c, float on purpose
 }
 
 // Image.reduce((fx, fy)) on 8-bit RGB: block means with Pillow's fixed-point rounding.
-Plane reduce(const Plane& in, int fx, int fy) {
+Plane reduce(const Rgb8& from, int fx, int fy) {
+    const struct { int w, h, c; const uint8_t* v; const uint8_t* at(int x, int y) const { return v + (size_t(y) * w + x) * c; } }
+        in{from.width, from.height, 3, from.data.data()};
     Plane out((in.w + fx - 1) / fx, (in.h + fy - 1) / fy, in.c);
+#pragma omp parallel for
     for (int y = 0; y < out.h; ++y)
         for (int x = 0; x < out.w; ++x) {
             int bw = min(fx, in.w - x * fx), bh = min(fy, in.h - y * fy), n = bw * bh;
@@ -390,16 +413,19 @@ MediaInfo probe(const fs::path& path) {
     return videoInfo(f, abs);
 }
 
-Image decodeStill(const fs::path& path) {
+Rgb8 decodeStill8(const fs::path& path) {
     if (isRaw(path)) {
         auto d = developFile(path);
-        Image x = encode(*d, d->width, d->height, Settings{});
-        x.redevelop = [d](int w, int h, const Settings& s) { return encode(*d, w, h, s); };
+        Rgb8 x = encode(*d, d->width, d->height, Settings{});
+        x.redevelop = [d](int w, int h, const Settings& s) { return toImage(encode(*d, w, h, s)); };
         return x;
     }
-    if (!openStill(path)) fail("Cannot open image: " + path.string());
-    return readStill(path);
+    const auto in = openStill(path);
+    if (!in) fail("Cannot open image: " + path.string());
+    return readStill(*in);
 }
+
+Image decodeStill(const fs::path& path) { return toImage(decodeStill8(path)); }
 
 // libjpeg's scaled decode into px; false when it does not apply or the file is damaged. libjpeg reports
 // errors by longjmp: px, w and h belong to the caller, and nothing here has a destructor.
@@ -447,19 +473,13 @@ optional<Image> decodeReduced(const fs::path& path, int side) {
     unique_ptr<FILE, int (*)(FILE*)> file(fopen(path.string().c_str(), "rb"), fclose);
     vector<uint8_t> px;
     if (!file || !scaledJpeg(file.get(), side, px, w, h)) return nullopt;
-    OIIO::ImageBuf buf(OIIO::ImageSpec(w, h, 3, OIIO::TypeDesc::UINT8), px.data());
-    buf.specmod().attribute("Orientation", orientation);
-    buf = OIIO::ImageBufAlgo::reorient(buf);  // as readStill
-    const OIIO::ImageSpec& s = buf.spec();
-    Image out(s.width, s.height);
-    vector<uint8_t> level(out.data.size());
-    buf.get_pixels(OIIO::ROI(s.x, s.x + s.width, s.y, s.y + s.height, 0, 1, 0, 3), OIIO::TypeDesc::UINT8, level.data());
-    for (size_t i = 0; i < level.size(); ++i) out.data[i] = level[i] / 255.f;
-    return out;
+    Rgb8 out;
+    out.width = w, out.height = h, out.data = std::move(px);
+    return toImage(upright(std::move(out), orientation));  // as readStill
 }
 
 Image developRaw(const fs::path& path, int width, int height, const Settings& s) {
-    return encode(*developFile(path), width, height, s);
+    return toImage(encode(*developFile(path), width, height, s));
 }
 
 struct VideoDecoder::State {
@@ -477,7 +497,7 @@ struct VideoDecoder::State {
     // stream (one stream: VSCFR, which never fills the start). `emitted` counts frames returned.
     bool cfr = false, repeat = false;
     int64_t emitted = 0;
-    Image last;
+    Rgb8 last;
     ~State() {
         graph.reset();
         avcodec_free_context(&dec);
@@ -579,6 +599,13 @@ void VideoDecoder::open(double start, double end, Rational rate) {
 }
 
 bool VideoDecoder::next(Image& out) {
+    Rgb8 frame;
+    if (!next(frame)) return false;
+    out = toImage(frame);
+    return true;
+}
+
+bool VideoDecoder::next(Rgb8& out) {
     State& s = *state_;
     if (s.duration <= 0) return false;
     for (;;) {
@@ -600,11 +627,9 @@ bool VideoDecoder::next(Image& out) {
                 s.duration = 0;  // done: next() returns false from here on
                 return false;
             }
-            out = Image(s.out->width, s.out->height);
-            for (int y = 0; y < out.height; ++y) {
-                const uint8_t* row = s.out->data[0] + size_t(y) * s.out->linesize[0];
-                for (int i = 0; i < out.width * 3; ++i) out.data[size_t(y) * out.width * 3 + i] = row[i] / 255.f;
-            }
+            out.width = s.out->width, out.height = s.out->height;
+            out.data.resize(size_t(out.width) * out.height * 3);
+            av_image_copy_plane(out.data.data(), out.width * 3, s.out->data[0], s.out->linesize[0], out.width * 3, out.height);
             av_frame_unref(s.out);
             // CFR starts the output at 0: a first frame landing on slot 1 (start between source frames)
             // is written twice. fps output never starts later than slot 1.
@@ -617,14 +642,16 @@ bool VideoDecoder::next(Image& out) {
     }
 }
 
-Image VideoDecoder::frameAt(double seconds) {
+Rgb8 VideoDecoder::frameAt8(double seconds) {
     // preview.Seek: FFmpeg starts at the first frame at or after -ss; back off half a millisecond so a
     // frame-aligned time returns that frame.
     open(max(0.0, seconds - .0005), info_.duration);
-    Image frame;
+    Rgb8 frame;
     if (!next(frame)) fail("No frame available at the selected time");
     return frame;
 }
+
+Image VideoDecoder::frameAt(double seconds) { return toImage(frameAt8(seconds)); }
 
 vector<double> timestamps(const fs::path& path) {
     try {
@@ -713,7 +740,9 @@ vector<float> audioPeaks(const fs::path& path) {
     return peaks;
 }
 
-Image proxy(const Image& full, int maxWidth, int maxHeight) {
+Image proxy(const Image& full, int maxWidth, int maxHeight) { return toImage(proxy(toRgb8(full), maxWidth, maxHeight)); }
+
+Rgb8 proxy(const Rgb8& full, int maxWidth, int maxHeight) {
     // PIL Image.thumbnail((maxWidth, maxHeight)): keep the aspect, BICUBIC with reducing_gap 2.
     int W = full.width, H = full.height, x = maxWidth, y = maxHeight;
     if (x >= W && y >= H) return full;
@@ -727,14 +756,11 @@ Image proxy(const Image& full, int maxWidth, int maxHeight) {
     else
         y = roundAspect(x / aspect, [&](double n) { return n == 0 ? 0 : fabs(aspect - x / n); });
     if (x == W && y == H) return full;
-    Plane p = pil::fromImage(full);
     int fx = max(1, int(double(W) / x / 2)), fy = max(1, int(double(H) / y / 2));
-    vector<double> box = {0, 0, double(W), double(H)};
-    if (fx > 1 || fy > 1) {
-        p = reduce(p, fx, fy);
-        box = {0, 0, double(W) / fx, double(H) / fy};
-    }
-    Image out = pil::toImage(pil::resize(p, x, y, pil::Bicubic, box));
+    Plane p = reduce(full, fx, fy);  // 1 x 1 blocks: a copy
+    Plane q = pil::resize(p, x, y, pil::Bicubic, {0, 0, double(W) / fx, double(H) / fy});
+    Rgb8 out;
+    out.width = q.w, out.height = q.h, out.data = std::move(q.v);
     out.redevelop = full.redevelop;  // PIL's resize keeps im.info, so the RAW proof stays redevelopable
     return out;
 }

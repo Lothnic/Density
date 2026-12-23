@@ -1,6 +1,6 @@
-# Lumen Desk 2.0 (C++20). The 1.0 Python app and native/ stay beside it until the port completes.
+# Lumen Desk (C++20). The 1.0 Python app it was ported from is at tag v1.0.0.
 cmake_minimum_required(VERSION 3.24)
-project(lumendesk2 VERSION 2.1.4 LANGUAGES C CXX)
+project(lumendesk2 VERSION 0.2.14 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -55,7 +55,7 @@ target_link_libraries(lumenapi INTERFACE lumenlibrary)
 pkg_check_modules(EXPORTAV REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil libswscale libswresample libwebpmux libwebp)
 add_library(lumenexport STATIC api/export.cpp)
 target_include_directories(lumenexport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/api)
-target_link_libraries(lumenexport PUBLIC lumencore2 lumenmedia lumenproject PkgConfig::EXPORTAV)
+target_link_libraries(lumenexport PUBLIC lumencore2 lumenmedia lumenproject PkgConfig::EXPORTAV PRIVATE Threads::Threads $<TARGET_NAME_IF_EXISTS:OpenMP::OpenMP_CXX>)
 target_link_libraries(lumenapi INTERFACE lumenexport)
 
 # Scheduler lane: Renderer (api/scheduler.h).
@@ -106,7 +106,8 @@ pkg_check_modules(MEDIA REQUIRED IMPORTED_TARGET libavformat libavcodec libavfil
 add_library(lumenmedia STATIC api/media.cpp)
 target_include_directories(lumenmedia PUBLIC api)
 find_package(JPEG REQUIRED)  # reduced-size decode for thumbnails; OpenImageIO already needs it
-target_link_libraries(lumenmedia PUBLIC lumencore2 PRIVATE PkgConfig::MEDIA JPEG::JPEG)
+find_package(OpenMP)
+target_link_libraries(lumenmedia PUBLIC lumencore2 PRIVATE PkgConfig::MEDIA JPEG::JPEG $<TARGET_NAME_IF_EXISTS:OpenMP::OpenMP_CXX>)
 target_link_libraries(lumenapi INTERFACE lumenmedia)
 add_executable(test_media tests/test_media.cpp)
 target_link_libraries(test_media PRIVATE lumenmedia nlohmann_json::nlohmann_json)

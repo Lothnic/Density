@@ -27,6 +27,12 @@ static QObject* find(const char* name) {
     return o;
 }
 static bool shown(const char* name) { return find(name)->property("visible").toBool(); }
+static QQuickItem* row(QQuickItem* root, const QString& name) {  // a repeater's row: only in the visual tree
+    if (root->objectName() == name) return root;
+    for (QQuickItem* c : root->childItems())
+        if (QQuickItem* hit = row(c, name)) return hit;
+    return nullptr;
+}
 static void settle() {
     for (int i = 0; i < 10; ++i) QTest::qWait(20);
 }
@@ -200,6 +206,49 @@ int main(int argc, char** argv) {
     CHECK(window->property("collapsed").toBool() && !shown("leftSidebar") && !shown("workspaceStack"));
     key(Qt::Key_Tab);
     CHECK(!window->property("collapsed").toBool() && shown("leftSidebar"));
+    // Undo says what it undid.
+    desk->undo();
+    CHECK(shown("toast") && find("toast")->property("text").toString().startsWith("Undid Grain: "));
+    desk->redo();
+    // F6 reaches the panels; inside one Tab moves on instead of hiding it; Escape and a third F6 leave.
+    {
+        const auto inside = [&](const char* panel) {
+            auto* p = qobject_cast<QQuickItem*>(find(panel));
+            return window->activeFocusItem() && p->isAncestorOf(window->activeFocusItem());
+        };
+        key(Qt::Key_F6);
+        CHECK(inside("leftSidebar"));
+        const QQuickItem* first = window->activeFocusItem();
+        key(Qt::Key_Tab);
+        CHECK(inside("leftSidebar") && window->activeFocusItem() != first && !window->property("collapsed").toBool());
+        key(Qt::Key_F6);
+        CHECK(inside("workspaceStack"));
+        key(Qt::Key_Tab);
+        CHECK(inside("workspaceStack") && !window->property("collapsed").toBool());
+        key(Qt::Key_F6);
+        CHECK(!inside("workspaceStack") && !inside("leftSidebar"));
+        key(Qt::Key_F6);
+        key(Qt::Key_Escape);
+        CHECK(!inside("leftSidebar"));
+        desk->setWorkspace(1);
+        settle();
+        desk->setValue("Contrast", 20);
+        auto* slider = row(row(window->contentItem(), "control:Contrast"), "slider");
+        CHECK(slider);
+        slider->forceActiveFocus(Qt::TabFocusReason);
+        key(Qt::Key_Right, Qt::ShiftModifier);
+        CHECK(desk->value("Contrast") == 30);
+        key(Qt::Key_Delete);
+        CHECK(desk->value("Contrast") == 0);
+        key(Qt::Key_Escape);
+        for (int i = 0; i < 3; ++i) desk->undo();
+        desk->setWorkspace(2);
+        settle();
+        key(Qt::Key_F1);
+        CHECK(shown("shortcuts"));
+        key(Qt::Key_Escape);
+        CHECK(!shown("shortcuts"));
+    }
     // In a text field Tab moves focus instead, and B types rather than toggling compare.
     {
         QQmlComponent c(&engine);
@@ -269,9 +318,9 @@ int main(int argc, char** argv) {
     }
     // Each workspace's sidebar lists its modules in order, starting on 1.0's page (shell.PAGES): Deliver on Prints, Motion on Texture.
     auto above = [](const char* panel, const char* first, const char* second) {
-        auto* p = find(panel);
-        auto* a = p->findChild<QQuickItem*>(first);
-        auto* b = p->findChild<QQuickItem*>(second);
+        auto* p = qobject_cast<QQuickItem*>(find(panel));
+        auto* a = row(p, first);
+        auto* b = row(p, second);
         CHECK(a && b && a->isVisible() && b->isVisible());
         const double gap = b->mapToScene({0, 0}).y() - a->mapToScene({0, a->height()}).y();
         return gap >= 0 && gap <= 11;  // next in line, the hidden modules leave no space

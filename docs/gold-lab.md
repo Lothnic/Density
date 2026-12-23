@@ -1,6 +1,6 @@
 # Gold 200 measurement lab
 
-Use `tools/gold_lab.py` to answer three questions about a **specified camera, processing and scanner chain**.
+Use `tools/calibration/gold_lab.py` to answer three questions about a **specified camera, processing and scanner chain**.
 
 1. Does a frozen exposure correction improve Gold 200 chart predictions on a fresh roll?
 2. How do noise, apparent granularity and bright-edge spread compare with actual scans?
@@ -19,12 +19,12 @@ The fitting step adjusts **one exposure offset** in the Python physical referenc
 
 ## Run
 
-From the source root, use a Python environment with the dependencies in `requirements.txt`. RAW imports need rawpy. The final command exercises synthetic fixtures only.
+From the source root, use a Python environment with the dependencies in `tools/calibration/requirements.txt`. RAW imports need rawpy. The final command exercises synthetic fixtures only.
 
 ```sh
-python tools/gold_lab.py session/fit.json -o session/frozen.json
-python tools/gold_lab.py session/check.json --holdout session/frozen.json -o session/scores.json
-python tools/test_gold_lab.py -v
+python tools/calibration/gold_lab.py session/fit.json -o session/frozen.json
+python tools/calibration/gold_lab.py session/check.json --holdout session/frozen.json -o session/scores.json
+python tools/calibration/test_gold_lab.py -v
 ```
 
 The output filename must be new. File names inside each manifest are relative to that manifest. A minimal `fit.json` follows. Both inputs here are assumed cropped to the exact chart boundary.

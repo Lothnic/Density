@@ -152,8 +152,7 @@ const std::vector<std::string>& colourOutputs() {
     return v;
 }
 
-Image convertColour(const Image& in, const std::string& src, const std::string& dst) {
-    Image out = in;
+Image convertColour(Image out, const std::string& src, const std::string& dst) {
     if (src != dst && !out.data.empty()) {
 #ifdef LUMEN_LITE
         throw std::runtime_error("Only sRGB is supported in this build");
@@ -162,6 +161,7 @@ Image convertColour(const Image& in, const std::string& src, const std::string& 
         config()->getProcessor(src.c_str(), dst.c_str())->getDefaultCPUProcessor()->apply(desc);
 #endif
     }
+#pragma omp parallel for
     for (float& v : out.data) v = std::min(std::max(v, 0.f), 1.f);
     return out;
 }
@@ -192,7 +192,8 @@ Image InputSpaceStage::apply(Image in, const Settings& s, const FrameInfo&) cons
     if (src == "sRGB") return in;
     // colour.to_working grades an 8-bit image ((x*255+.5).astype('uint8')); later stages (HSL on
     // near-neutrals, curves) amplify the half level, so the grade sees the same levels as 1.0.
-    Image out = convertColour(in, src, "sRGB");
+    Image out = convertColour(std::move(in), src, "sRGB");
+#pragma omp parallel for
     for (float& v : out.data) v = std::floor(v * 255 + .5f) / 255;
     return out;
 }

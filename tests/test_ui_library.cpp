@@ -1,5 +1,5 @@
-// Offscreen smoke tests of the Library, Recipes and Deliver workspaces (app/library): load the component, drive it
-// through its model and controls, check the result. `test_ui_library library|recipes|deliver`.
+// Offscreen smoke tests of the Library, Recipes, Films and Deliver workspaces (app/library): load the component, drive it
+// through its model and controls, check the result. `test_ui_library library|recipes|films|deliver`.
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QImageReader>
@@ -235,6 +235,106 @@ static void recipes(const QString& tmp) {
     w.grab();
 }
 
+// Films: thumbnails of the current edit on each film, found by search and filters, chosen in one undo step.
+static void films(const QString& tmp) {
+    GradeModel grade;
+    grade.load(Settings());
+    const size_t all = grade.stocks().size() + 1;  // and "No film"
+    Workspace w("FilmsPanel");
+    auto* f = w.model<FilmModel>();
+    CHECK(f && !f->rendering());  // no edit bound: nothing renders
+    image(tmp + "/photo.png", Qt::darkCyan, 480, 320);
+    f->setHold(true);
+    w.item->setProperty("image", QImage(tmp + "/photo.png"));
+    w.item->setProperty("edit", QVariant::fromValue<QObject*>(&grade));
+    CHECK(size_t(f->rowCount()) == all && role(f, 0, "name") == "No film" && f->current() == 0);
+    waitFor([&] { return !f->rendering(); });
+    CHECK(f->renders() == 0);  // the main preview goes first
+    f->setHold(false);
+    waitFor([&] { return !f->rendering(); });
+    CHECK(size_t(f->renders()) == all);
+    const auto thumb = [&](int row) { return f->data(f->index(row), FilmModel::ThumbRole).value<QImage>(); };
+    const int sitter = rowOf(f, "Sitter 400");
+    CHECK(sitter > 0 && thumb(sitter).width() <= 448 && thumb(sitter) != thumb(0));
+
+    // Choosing one equals the stock menu and is one undo step.
+    GradeModel menu;
+    menu.load(Settings());
+    menu.preset("Sitter 400");
+    QString told;
+    QObject::connect(&grade, &GradeModel::notice, [&](const QString& t) { told = t; });
+    QMetaObject::invokeMethod(w.item, "applyAt", Q_ARG(QVariant, sitter));
+    for (const Control& c : controls()) CHECK(grade.value(c.name) == menu.value(c.name));
+    CHECK(grade.canUndo() && f->current() == sitter && f->data(f->index(sitter), FilmModel::CurrentRole).toBool());
+    waitFor([&] { return !f->rendering(); });
+    std::printf("  thumbnails: %d, after choosing a film: %d\n", int(all), f->renders() - int(all));
+    grade.undo();
+    CHECK(!grade.canUndo() && grade.settings().isDefault() && told == QString::fromUtf8("Undid film: Sitter 400 → No film"));
+    f->apply(0);
+    CHECK(!grade.canUndo());  // already without a film: no empty undo step
+    grade.adjust("Contrast", 20);
+    grade.undo();
+    CHECK(told == QString::fromUtf8("Undid Contrast: 20 → 0"));
+    grade.redo();
+    f->apply(sitter);
+    f->apply(0);  // "No film" keeps the other adjustments
+    CHECK(grade.value("Contrast") == 20 && grade.value("Stock") == 0 && grade.value("Grain") == 0 && grade.value("Halation") == 0);
+
+    // An edit while thumbnails render cancels them; the thumbnails end up showing the newest edit.
+    waitFor([&] { return !f->rendering(); });
+    const QImage flat = thumb(sitter);
+    const int before = f->renders();
+    grade.adjust("Exposure", 5);
+    waitFor([&] { return f->renders() > before; });
+    grade.adjust("Exposure", 15);
+    waitFor([&] { return !f->rendering(); });
+    std::printf("  an edit interrupted by another: %d renders\n", f->renders() - before);
+    CHECK(thumb(sitter) != flat && f->renders() - before < 2 * int(all));
+    f->setActive(false);
+    const int hidden = f->renders();
+    grade.adjust("Exposure", 0);
+    waitFor([&] { return !f->rendering(); });
+    CHECK(f->renders() == hidden);  // hidden: no work
+    f->setActive(true);
+
+    // Search and filters; stars and recents are kept between runs.
+    w.child("filmSearch")->setProperty("text", "sitter 400");
+    CHECK(f->rowCount() == 1 && role(f, 0, "name") == "Sitter 400");
+    w.child("filmSearch")->setProperty("text", "nothing like this");
+    CHECK(f->rowCount() == 0 && w.child("noFilms")->property("visible").toBool());
+    w.child("filmSearch")->setProperty("text", "");
+    int kinds = 0;
+    for (const char* k : {"colour", "slide", "mono"}) {
+        f->setFilter(k);
+        CHECK(f->rowCount() > 0);
+        kinds += f->rowCount();
+    }
+    CHECK(size_t(kinds) == all - 1);
+    f->setFilter("starred");
+    CHECK(f->rowCount() == 0);
+    f->setFilter("");
+    f->star(0);  // "No film" takes no star
+    f->star(sitter);
+    f->setFilter("");
+    FilmModel next;
+    for (const char* kept : {"starred", "recent"}) {
+        next.setFilter(kept);
+        CHECK(next.rowCount() == 1 && role(&next, 0, "name") == "Sitter 400");
+    }
+
+    // Keys: arrows move, Return chooses, F stars.
+    auto* grid = qobject_cast<QQuickItem*>(w.child("films"));
+    grid->forceActiveFocus();
+    grid->setProperty("currentIndex", 1);
+    w.key(Qt::Key_Right);
+    w.key(Qt::Key_Return);
+    CHECK(f->current() == 2);
+    w.key(Qt::Key_F);
+    CHECK(f->data(f->index(2), FilmModel::StarredRole).toBool());
+    waitFor([&] { return !f->rendering(); });
+    w.grab();
+}
+
 static int stateOf(ExportQueue* q, int row) { return q->data(q->index(row), ExportQueue::StateRole).toInt(); }
 
 static void deliver(const QString& tmp) {
@@ -253,10 +353,16 @@ static void deliver(const QString& tmp) {
     CHECK(labels == expected && d->still() && !d->movie());
     CHECK(d->sourceInfo() == "64 × 48");
     CHECK(!w.child("codec")->property("visible").toBool());
-    CHECK(d->summary() == "Format  PNG\nBit depth  8-bit");
+    CHECK(d->summary() == "Format  JPEG\nBit depth  8-bit");  // a first export suits sharing
+    // The suggested file: beside the source at first, named for what it is, and never one that exists.
+    CHECK(d->suggestion().toLocalFile() == tmp + "/in - edit.jpg");
+    image(tmp + "/in - edit.jpg", Qt::red);
+    CHECK(d->suggestion().toLocalFile() == tmp + "/in - edit 2.jpg");
+    d->setFormat(labels.indexOf("PNG"));
+    CHECK(d->summary() == "Format  PNG\nBit depth  8-bit" && d->suggestion().toLocalFile() == tmp + "/in - edit.png");
     d->setFormat(labels.indexOf("TIFF 16-bit"));
     CHECK(d->summary().contains("16-bit"));
-    d->setFormat(0);
+    d->setFormat(labels.indexOf("PNG"));
 
     // Queue: the format's extension is added; one export at a time with progress; cancel.
     ExportQueue* q = d->queue();
@@ -287,6 +393,11 @@ static void deliver(const QString& tmp) {
     waitFor([&] { return !q->running(); });
     CHECK(QFileInfo::exists(tmp + "/print.jpg") && !QFileInfo::exists(tmp + "/print.jpg.png"));
     CHECK(QImageReader(tmp + "/print.jpg").format() == "jpeg");
+    // The next export starts in the folder used last.
+    QDir().mkpath(tmp + "/prints");
+    CHECK(d->enqueue(tmp + "/prints/a.png").isEmpty());
+    waitFor([&] { return !q->running(); });
+    CHECK(QFileInfo(d->suggestion().toLocalFile()).path() == tmp + "/prints");
 
     // A clip: movie containers, codecs only once probed, the vcodec summary, sequences.
     const QString clip = tmp + "/clip.mp4";
@@ -371,9 +482,12 @@ int main(int argc, char** argv) {
     QDir().mkpath(tmp + "/recipes");
     qputenv("LUMEN_LIBRARY_DIR", (tmp + "/library").toUtf8());
     qputenv("LUMEN_RECIPE_DIR", (tmp + "/recipes").toUtf8());
+    qputenv("XDG_CONFIG_HOME", (tmp + "/config").toUtf8());  // stars, recents and export choices
+    QCoreApplication::setOrganizationName("Lumen Desk");
     const std::string ws = argv[1];
     if (ws == "library") library(tmp);
     else if (ws == "recipes") recipes(tmp);
+    else if (ws == "films") films(tmp);
     else if (ws == "deliver") deliver(tmp);
     else CHECK(!"unknown workspace");
     std::printf("PASS ui_%s\n", ws.c_str());

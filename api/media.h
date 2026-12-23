@@ -40,6 +40,7 @@ void checkStillSize(int64_t width, int64_t height);
 // Still as an 8-bit sRGB proof in float (media._rgb8 rules: EXIF transposed; 16/32-bit grey scaled
 // by >>8, float grey clipped, then RGB). RAW: rawdev.load, the camera development at its own size.
 Image decodeStill(const std::filesystem::path& path);
+Rgb8 decodeStill8(const std::filesystem::path& path);  // the same levels, not yet divided by 255
 // A JPEG decoded at 1/2, 1/4 or 1/8 size with its long side still at least `side` px, for thumbnails.
 // nullopt when that does not apply (not a JPEG, already small, CMYK, damaged): use decodeStill.
 std::optional<Image> decodeReduced(const std::filesystem::path& path, int side);
@@ -58,10 +59,12 @@ public:
     // preview.Seek: the frame on screen at `seconds` (FFmpeg starts at the first frame at or after
     // seconds - 0.5 ms). Throws "No frame available at the selected time".
     Image frameAt(double seconds);
+    Rgb8 frameAt8(double seconds);
     // media.Media.frames(start, end, width, rate): frames resampled to `rate` (0 = source fps) from
     // start for end - start seconds. next() returns false at the end. Throws "Video decoding failed".
     void open(double start, double end, Rational rate = {});
     bool next(Image& frame);
+    bool next(Rgb8& frame);  // the same frame without the division by 255
     const MediaInfo& info() const { return info_; }
 
 private:
@@ -82,3 +85,4 @@ std::vector<float> audioPeaks(const std::filesystem::path& path);
 // Proxy for preview: the frame or still scaled to fit `longSide` (main.Desk.load: stills 1300 x 950
 // thumbnail, video 1100 wide; playback 720 at 12 fps). The renderer gets the full size as span.
 Image proxy(const Image& full, int maxWidth, int maxHeight);
+Rgb8 proxy(const Rgb8& full, int maxWidth, int maxHeight);

@@ -102,7 +102,7 @@ void Desk::cancelRelink() {
 struct Desk::Prepared {
     MediaInfo info;
     std::array<double, 2> range;
-    Image full, preview;
+    Rgb8 full, preview;
 };
 
 // No QObject access here. RAW development, probing and first-frame decode can
@@ -113,7 +113,7 @@ Desk::Prepared Desk::prepare(const Project& d, const fs::path& media) {
     info = probe(media);
     range = resolveRange(d, info.duration);
     if (info.still) {
-        full = decodeStill(media);
+        full = decodeStill8(media);
         preview = proxy(full, 1300, 950);
     } else {
         VideoDecoder v(media, 1100);
@@ -182,7 +182,7 @@ void Desk::commit(const Project& d, const fs::path& project, bool relinked, Prep
     g_.setVideo(info.duration > 0);
     g_.setTime(range_[0]);
     g_.load(grade, kf);  // keyframes evaluated at the trim start, history cleared
-    v_.setSource(preview, g_.graded(), frame, std::max(info.width, info.height), std::move(full));  // compare off, fit
+    v_.setSource(std::move(preview), g_.graded(), frame, std::max(info.width, info.height), std::move(full));  // compare off, fit
     project_ = project;
     if (restoring_) project_ = d.project.value_or("");  // the edit the snapshot came from
     const Project clean = record(project_.empty() ? fs::path(info_.path) : project_);

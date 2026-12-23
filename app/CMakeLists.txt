@@ -11,13 +11,14 @@ qt_add_qml_module(lumenapp URI Lumen VERSION 1.0 RESOURCE_PREFIX /qt/qml OUTPUT_
     qml/HslMixer.qml qml/ProfileDialog.qml qml/ViewerCanvas.qml qml/ScopePanel.qml qml/InspectorDialog.qml qml/Transport.qml qml/Microscope.qml
     qml/PixelBox.qml qml/PixelIcon.qml qml/PixelDither.qml qml/PixelCombo.qml
     library/LibraryWorkspace.qml library/RecipesPanel.qml library/DeliverWorkspace.qml library/PanelButton.qml library/PanelCheck.qml
+    library/FilmsPanel.qml library/IconButton.qml qml/ShortcutsDialog.qml qml/Help.js
   SOURCES app.h app.cpp desk.h desk.cpp grade.h grade.cpp viewer.h viewer.cpp motion.h motion.cpp microscopemodel.h microscopemodel.cpp
     library/workspaces.h library/workspaces.cpp
   RESOURCES fonts/PixelifySans.ttf fonts/Silkscreen-Regular.ttf
   IMPORTS QtQuick.Dialogs)
 target_include_directories(lumenapp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/library)
 target_link_libraries(lumenapp PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Multimedia Qt6::Quick3D lumenapi
-                      PRIVATE PkgConfig::FFMPEG)
+                      PRIVATE PkgConfig::FFMPEG $<TARGET_NAME_IF_EXISTS:OpenMP::OpenMP_CXX>)
 
 qt_add_executable(lumendesk main.cpp)
 target_link_libraries(lumendesk PRIVATE lumenapp lumenappplugin)
@@ -39,7 +40,7 @@ set_tests_properties(app_version PROPERTIES PASS_REGULAR_EXPRESSION "^Lumen Desk
 set_target_properties(lumendesk PROPERTIES QT_QML_ROOT_PATH ${CMAKE_CURRENT_SOURCE_DIR})  # import scan for deployment
 
 # Main.qml holds the Library and Recipes models: tests keep them off the user's folders.
-set(shell_env "LUMEN_MUTE=1;LUMEN_LIBRARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/library;LUMEN_RECIPE_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/recipes")
+set(shell_env "LUMEN_MUTE=1;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/test_home/config;LUMEN_LIBRARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/library;LUMEN_RECIPE_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_home/recipes")
 add_test(NAME startup_responsive COMMAND lumendesk --check-startup)
 set_tests_properties(startup_responsive PROPERTIES TIMEOUT 45 PASS_REGULAR_EXPRESSION "Startup responsive"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;LUMEN_BACKEND=vulkan;${shell_env}")
@@ -90,7 +91,7 @@ add_executable(test_ui_library ${PROJECT_SOURCE_DIR}/tests/test_ui_library.cpp)
 target_link_libraries(test_ui_library PRIVATE lumenapp lumenappplugin)
 target_include_directories(test_ui_library PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 target_compile_definitions(test_ui_library PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-foreach(ws library recipes deliver)
+foreach(ws library recipes films deliver)
   add_test(NAME ui_${ws} COMMAND test_ui_library ${ws} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
   set_tests_properties(ui_${ws} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endforeach()
@@ -104,3 +105,6 @@ set_tests_properties(microscope_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offsc
 # UI review screenshots (tools/shots.cpp), not a test.
 add_executable(shots EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/tools/shots.cpp)
 target_link_libraries(shots PRIVATE lumenapp lumenappplugin)
+# App-side timings (tools/appbench.cpp), not a test.
+add_executable(appbench EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/tools/appbench.cpp)
+target_link_libraries(appbench PRIVATE lumenapp lumenappplugin)

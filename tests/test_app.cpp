@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
         return o->property("color").value<QColor>();
     };
     const char* parts[][2] = {{"topBarBackground", "window"}, {"leftSidebar", "panel"}, {"wordmark", "heading"},
-                              {"panelTitle", "text"}, {"looksTitle", "text"}};
+                              {"panelTitle", "text"}, {"filmsTitle", "text"}};
     std::vector<QColor> before;
     for (bool dark : {false, true}) {
         theme->setProperty("dark", dark);

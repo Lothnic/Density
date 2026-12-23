@@ -19,6 +19,18 @@ struct Image {
     Image(int w, int h) : width(w), height(h), data(size_t(w) * h * 3) {}
 };
 
+// The same frame at 8 bits. Stills, RAW proofs and video frames are 8-bit sources, and the screen, JPEG and
+// video take 8 bits: Graph::run8 moves a quarter of the bytes of an Image.
+struct Rgb8 {
+    int width = 0, height = 0;
+    std::vector<uint8_t> data;  // width*height*3
+    std::function<Image(int width, int height, const Settings&)> redevelop;  // as Image
+    Rgb8() = default;
+    Rgb8(int w, int h) : width(w), height(h), data(size_t(w) * h * 3) {}
+};
+Image toImage(const Rgb8& x);  // k/255
+Rgb8 toRgb8(const Image& x);   // clipped to [0, 1] and rounded; NaN is 0
+
 // Process setup for render loops (app, CLI, bench), called first in main:
 // - glibc returns every freed frame-sized buffer to the OS and faults it in again on the next
 //   allocation, which costs more than the stage maths at 1080p: buffers up to 128 MB stay in the heap

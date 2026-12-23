@@ -18,13 +18,28 @@ Rectangle {
     property alias start: deliver.start  // in and out points of a clip
     property alias end: deliver.end
 
+    signal finished(string text)         // an export ended: one line saying how
+
     DeliverModel { id: deliver }
+    Connections {
+        target: deliver.queue
+        function onFinished(row) {
+            const at = deliver.queue.index(row, 0)
+            root.finished(deliver.queue.data(at, Qt.UserRole + 4))  // ExportQueue.StatusRole
+        }
+    }
+    function folderOf(path) { return path.replace(/[\\/][^\\/]*$/, "") }
+    function url(path) { return "file://" + (path.startsWith("/") ? "" : "/") + path.split(/[\\/]/).map(encodeURIComponent).join("/") }
+    function save() {
+        target.selectedFile = deliver.suggestion()
+        target.open()
+    }
 
     // Covers the viewer underneath: its controls and pan/zoom take no clicks or wheel through this.
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
     FileDialog {
         id: target
-        title: "Choose a new file"
+        title: "Export to"
         fileMode: FileDialog.SaveFile
         nameFilters: deliver.formats.length ? [deliver.formats[deliver.format].label + " (*" + deliver.formats[deliver.format].ext + ")"] : []
         onAccepted: root.enqueue(selectedFile)
@@ -37,28 +52,23 @@ Rectangle {
         return message
     }
 
-    component Caption: Label { color: Theme.muted; font.pixelSize: 11; font.capitalization: Font.AllUppercase }
-    component Choice: ComboBox {
-        id: box
-        contentItem: Label { text: box.displayText; color: box.enabled ? Theme.text : Theme.muted; leftPadding: 10; verticalAlignment: Text.AlignVCenter }
-        background: Rectangle { implicitHeight: 30; radius: 5; color: Theme.raised; border.color: box.visualFocus ? Theme.accent : Theme.border }
-    }
-
+    component Caption: Label { color: Theme.heading; font.pixelSize: 13; font.weight: Font.Medium; Layout.topMargin: 6 }
     RowLayout {
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.margins: 16
         spacing: 16
         ColumnLayout {
             objectName: "settings"
             // At most half the width: the queue keeps room to read job names and status.
-            Layout.preferredWidth: Math.min(Theme.adjustments, (root.width - 57) / 2)
+            Layout.preferredWidth: Math.min(Theme.adjustments, (root.width - 65) / 2)
             Layout.maximumWidth: Layout.preferredWidth
             Layout.fillHeight: true
             spacing: 8
-            Caption { text: "Source" }
-            Label { objectName: "sourceInfo"; text: deliver.sourceInfo; color: Theme.text; font.family: Theme.mono; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Label { text: "Export"; color: Theme.text; font.family: Theme.pixel; font.features: Theme.plainLetters; font.pixelSize: 20; font.weight: Font.DemiBold }
+            Caption { text: "Your file"; Layout.topMargin: 0 }
+            Label { objectName: "sourceInfo"; text: deliver.sourceInfo; color: Theme.muted; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.Wrap }
             Caption { text: "Format" }
-            Choice {
+            PixelCombo {
                 objectName: "format"
                 Accessible.name: "Format"
                 Layout.fillWidth: true
@@ -69,7 +79,7 @@ Rectangle {
                 onActivated: index => deliver.format = index
             }
             Caption { text: "Codec"; visible: deliver.movie }
-            Choice {
+            PixelCombo {
                 objectName: "codec"
                 Accessible.name: "Codec"
                 visible: deliver.movie
@@ -90,33 +100,33 @@ Rectangle {
                 checked: deliver.audio
                 onToggled: deliver.audio = checked
             }
-            Caption { text: "Writes" }
+            Caption { text: "What you get" }
             Label {
                 objectName: "summary"
                 Layout.fillWidth: true
                 text: deliver.summary
-                color: Theme.text
-                font.family: Theme.mono
+                color: Theme.muted
                 font.pixelSize: 12
                 lineHeight: 1.3
                 wrapMode: Text.Wrap
             }
-            Item { Layout.fillHeight: true }
             PanelButton {
                 objectName: "export"
-                text: "Add to queue  ↗"
+                text: "Save as…"
+                glyph: "export"
                 primary: true
-                Layout.fillWidth: true
+                Layout.topMargin: 10
                 enabled: deliver.formats.length > 0 && (!deliver.movie || deliver.codecs.length > 0)
-                onClicked: target.open()
+                onClicked: root.save()
             }
+            Item { Layout.fillHeight: true }
         }
-        Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.border }
+        Rectangle { Layout.preferredWidth: Theme.px; Layout.fillHeight: true; color: Theme.border }
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 8
-            Caption { text: "Export queue" }
+            Caption { text: "Exports"; Layout.topMargin: 32 }
             ListView {
                 id: queue
                 objectName: "queue"
@@ -125,7 +135,7 @@ Rectangle {
                 clip: true
                 spacing: 6
                 model: deliver.queue
-                delegate: Rectangle {
+                delegate: PixelBox {
                     id: job
                     required property int index
                     required property string name
@@ -133,42 +143,55 @@ Rectangle {
                     required property string status
                     required property int progress
                     required property int state
+                    readonly property bool done: state === ExportQueue.Done
                     width: ListView.view.width
-                    height: 58
-                    radius: 6
+                    height: jobColumn.implicitHeight + 20
                     color: Theme.raised
-                    ToolTip.visible: hover.hovered
-                    ToolTip.text: job.target
+                    border: state === ExportQueue.Failed ? Theme.error : done ? Theme.accent : Theme.line
                     HoverHandler { id: hover }
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 10
-                        ColumnLayout {
+                    ToolTip.visible: hover.hovered
+                    ToolTip.delay: 700
+                    ToolTip.text: job.target
+                    ColumnLayout {
+                        id: jobColumn
+                        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
+                        spacing: 6
+                        Label { text: job.name; color: Theme.text; font.weight: Font.Medium; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                        ProgressBar {
+                            id: bar
                             Layout.fillWidth: true
-                            spacing: 4
-                            Label { text: job.name; color: Theme.text; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                            ProgressBar {
-                                Layout.fillWidth: true
-                                from: 0; to: 100
-                                value: job.progress
-                                visible: job.state === ExportQueue.Running
-                                background: Rectangle { implicitHeight: 4; radius: 2; color: Theme.border }
-                                contentItem: Rectangle { width: parent.visualPosition * parent.width; height: 4; radius: 2; color: Theme.accent }
-                            }
-                            Label {
-                                text: job.status
-                                color: job.state === ExportQueue.Failed ? Theme.accent : Theme.muted
-                                font.family: Theme.mono; font.pixelSize: 11
-                                elide: Text.ElideRight; Layout.fillWidth: true
-                            }
+                            from: 0; to: 100
+                            value: job.progress
+                            visible: job.state === ExportQueue.Running
+                            Accessible.name: "Exporting " + job.name
+                            background: PixelBox { implicitHeight: 5 * Theme.px; px: 1; color: Theme.panel }
+                            contentItem: Item { Rectangle { width: Math.round(bar.visualPosition * parent.width / Theme.px) * Theme.px; height: parent.height; color: Theme.accent } }
                         }
-                        PanelButton {
-                            text: "Cancel"
-                            visible: job.state === ExportQueue.Queued || job.state === ExportQueue.Running
-                            onClicked: deliver.queue.cancel(job.index)
+                        Label {
+                            text: job.done ? "Saved in " + root.folderOf(job.target) : job.status
+                            color: job.state === ExportQueue.Failed ? Theme.error : Theme.muted
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 3
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        RowLayout {
+                            visible: job.done || job.state <= ExportQueue.Running
+                            spacing: 8
+                            PanelButton { objectName: "openResult"; visible: job.done; text: "Open"; Accessible.name: "Open " + job.name; onClicked: Qt.openUrlExternally(root.url(job.target)) }
+                            PanelButton { objectName: "showFolder"; visible: job.done; text: "Show folder"; glyph: "folder"; Accessible.name: "Show the folder of " + job.name; onClicked: Qt.openUrlExternally(root.url(root.folderOf(job.target))) }
+                            PanelButton { visible: !job.done; text: "Cancel"; Accessible.name: "Cancel " + job.name; onClicked: deliver.queue.cancel(job.index) }
                         }
                     }
+                }
+                Label {
+                    visible: queue.count === 0
+                    width: parent.width
+                    text: "Nothing exported yet. Finished files show up here, with a button to open them."
+                    color: Theme.faint
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
                 }
             }
         }

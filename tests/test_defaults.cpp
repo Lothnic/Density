@@ -1,4 +1,4 @@
-// 1.0 defaults (core/defaults.inc, core/controls.inc from tools/gen_defaults.py): every control reads
+// 1.0 defaults (core/defaults.inc, core/controls.inc): every control reads
 // its 1.0 default from an empty Settings, a default grade renders as 1.0 (the input unchanged), and a
 // sparse grade renders exactly like the same grade with every default spelled out.
 #include <cstdio>

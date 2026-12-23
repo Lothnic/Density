@@ -20,12 +20,17 @@ extern "C" {
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <condition_variable>
 #include <cstdlib>
+#include <deque>
+#include <exception>
 #include <fstream>
+#include <future>
 #include <map>
 #include <mutex>
 #include <set>
 #include <stdexcept>
+#include <thread>
 #include "colour.h"
 #include "frames.h"
 #include "graph.h"
@@ -64,24 +69,25 @@ struct TempDir {
 
 // stills.as_float, then the 8-bit level a non-precise render returns (PIL image).
 Image finish(Image x, bool precise) {
-    for (float& v : x.data) {
-        v = std::isnan(v) ? 0.f : std::clamp(v, 0.f, 1.f);
-        if (!precise) v = float(int(v * 255 + .5f)) / 255;
-    }
+    if (!precise) return toImage(toRgb8(x));
+#pragma omp parallel for
+    for (float& v : x.data) v = std::isnan(v) ? 0.f : std::clamp(v, 0.f, 1.f);
     x.luma.clear();
     return x;
 }
 
 const std::string& outputSpace(const Settings& s) { return colourOutputs().at(size_t(s.integer("Output space", 0))); }
 
-void writeImage(const fs::path& path, const Image& x, OIIO::TypeDesc type, const std::vector<uint8_t>& icc,
+// `x`: an Image or Rgb8.
+template <class Frame>
+void writeImage(const fs::path& path, const Frame& x, OIIO::TypeDesc type, const std::vector<uint8_t>& icc,
                 const char* compression) {
     auto out = OIIO::ImageOutput::create(path.string());
     if (!out) throw std::invalid_argument("Unsupported still format " + normalExtension(path));
     OIIO::ImageSpec spec(x.width, x.height, 3, type);
     if (!icc.empty()) spec.attribute("ICCProfile", OIIO::TypeDesc(OIIO::TypeDesc::UINT8, int(icc.size())), icc.data());
     if (compression) spec.attribute("Compression", compression);
-    if (!out->open(path.string(), spec) || !out->write_image(OIIO::TypeDesc::FLOAT, x.data.data()) || !out->close())
+    if (!out->open(path.string(), spec) || !out->write_image(OIIO::BaseTypeFromC<typename decltype(x.data)::value_type>::value, x.data.data()) || !out->close())
         throw std::runtime_error("could not write " + path.string() + ": " + out->geterror());
 }
 
@@ -376,12 +382,12 @@ public:
         av_frame_free(&frame_);
     }
     // One output frame: display RGB already in the output space.
-    void write(const Image& x) {
+    void write(const Rgb8& x) {
         const int W = enc_.c->width;
-        for (int y = 0; y < h_; ++y)
-            for (int i = 0; i < w_ * 3; ++i) rgb_[size_t(y) * W * 3 + i] = uint8_t(x.data[size_t(y) * w_ * 3 + i] * 255 + .5f);
+        const bool even = W == w_ && enc_.c->height == h_;
+        if (!even) av_image_copy_plane(rgb_.data(), W * 3, x.data.data(), w_ * 3, w_ * 3, h_);
         if (av_frame_make_writable(frame_) < 0) throw std::bad_alloc();
-        const uint8_t* src[1] = {rgb_.data()};
+        const uint8_t* src[1] = {even ? x.data.data() : rgb_.data()};
         const int stride[1] = {W * 3};
         sws_scale(sws_, src, stride, 0, enc_.c->height, frame_->data, frame_->linesize);
         frame_->pts = n_++;
@@ -495,11 +501,80 @@ struct Render {
     explicit Render(const Settings& p) {
         if (p.integer("Renderer") == 2) tube = std::make_unique<Tube>();
     }
-    Image operator()(const Image& im, const Settings& q, int exposure, double dt, bool precise) {
-        if (tube) return finish(tube->read(InputSpaceStage().apply(im, q, {}), q, dt, graph.selectedBackend()), false);
+    Rgb8 operator()(const Rgb8& im, const Settings& q, int exposure, double dt) {
+        if (tube) return toRgb8(tube->read(InputSpaceStage().apply(toImage(im), q, {}), q, dt, graph.selectedBackend()));
         FrameInfo f;
         f.frame = exposure;
-        return finish(graph.run(im, q, f), precise);
+        return graph.run8(im, q, f);
+    }
+    Image precise(const Rgb8& im, const Settings& q, int exposure, double dt) {
+        if (tube) return toImage((*this)(im, q, exposure, dt));
+        FrameInfo f;
+        f.frame = exposure;
+        return finish(graph.run(im, q, f), true);
+    }
+};
+
+// The 8-bit frame in the output space.
+Rgb8 delivered(Rgb8 x, const Settings& s) {
+    return outputSpace(s) == "sRGB" ? std::move(x) : toRgb8(toOutput(toImage(x), s));
+}
+
+// Hands items from one thread to the next in order, holding at most two.
+template <class T>
+class Handoff {
+public:
+    // false: the taker has stopped.
+    bool put(T v) {
+        std::unique_lock g(lock_);
+        wake_.wait(g, [&] { return items_.size() < 2 || closed_; });
+        if (closed_) return false;
+        items_.push_back(std::move(v));
+        wake_.notify_all();
+        return true;
+    }
+    // nullopt: closed and empty.
+    std::optional<T> take() {
+        std::unique_lock g(lock_);
+        wake_.wait(g, [&] { return !items_.empty() || closed_; });
+        if (items_.empty()) return std::nullopt;
+        T v = std::move(items_.front());
+        items_.pop_front();
+        wake_.notify_all();
+        return v;
+    }
+    void close() {
+        std::lock_guard g(lock_);
+        closed_ = true;
+        wake_.notify_all();
+    }
+
+private:
+    std::mutex lock_;
+    std::condition_variable wake_;
+    std::deque<T> items_;
+    bool closed_ = false;
+};
+
+// Runs f on its own thread. Its exception waits in `failed`; read it after join().
+struct Worker {
+    std::exception_ptr failed;
+    std::function<void()> stop;  // unblocks f when the caller leaves early
+    std::thread thread;
+    Worker(std::function<void()> f, std::function<void()> stop)
+        : stop(std::move(stop)), thread([this, f = std::move(f)] {
+              try {
+                  f();
+              } catch (...) {
+                  failed = std::current_exception();
+              }
+          }) {}
+    void join() {
+        if (thread.joinable()) thread.join();
+    }
+    ~Worker() {
+        stop();
+        join();
     }
 };
 
@@ -521,19 +596,27 @@ std::optional<fs::path> sequence(const ExportJob& job, const MediaInfo& info, co
     Render render(p);
     VideoDecoder decoder(job.source);
     decoder.open(start, end);
-    Image im;
+    Rgb8 im;
     int64_t n = 0;
     char name[32];
+    // Files are written by several threads: compressing a PNG takes longer than rendering the frame.
+    std::deque<std::future<void>> writes;
+    const size_t writers = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u);
     while (decoder.next(im)) {
         ++n;
         if (cancel()) return std::nullopt;
         const Settings q = evaluate(p, keys, start + double(n - 1) / fps);
         const int64_t frame = first + n - 1;
-        Image out = render(im, q, int(temporal::exposure(frame, info.fps.num, info.fps.den, q)), 1 / fps, isDeep(e));
+        const int exposure = int(temporal::exposure(frame, info.fps.num, info.fps.den, q));
         std::snprintf(name, sizeof name, "_%06lld", static_cast<long long>(frame));
-        writeStill(work / (folder.filename().string() + name + e), out, q);
+        const fs::path file = work / (folder.filename().string() + name + e);
+        if (writes.size() >= writers) writes.front().get(), writes.pop_front();
+        const auto write = [file, q](auto out) { writeStill(file, std::move(out), q); };
+        if (isDeep(e)) writes.push_back(std::async(std::launch::async, write, render.precise(im, q, exposure, 1 / fps)));
+        else writes.push_back(std::async(std::launch::async, write, render(im, q, exposure, 1 / fps)));
         progress(std::min(99, int(100 * n / fps / std::max(end - start, 1e-9))));
     }
+    for (auto& w : writes) w.get();
     if (!n) throw std::invalid_argument("The selected range contains no frames");
     if (cancel()) return std::nullopt;
     // ponytail: rename refuses a non-empty folder but may replace an empty one created in the race window (as 1.0).
@@ -553,18 +636,33 @@ bool encodeMovie(const fs::path& tmp, const std::string& key, const ExportJob& j
     decoder.open(start, end);
     const int64_t first = std::llround(start * fps);
     int64_t n = 0, held = -1;
-    Image im, rgb;
-    while (decoder.next(im)) {
+    // Decode, render and encode overlap, each on its own thread and in frame order.
+    Handoff<Rgb8> decoded;
+    Handoff<std::shared_ptr<const Rgb8>> rendered;
+    Worker decoding([&] {
+        const struct Close { Handoff<Rgb8>& q; ~Close() { q.close(); } } close{decoded};
+        for (Rgb8 im; decoder.next(im) && decoded.put(std::move(im)); im = {}) {}
+    }, [&] { decoded.close(); });
+    Worker encoding([&] {
+        const struct Close { decltype(rendered)& q; ~Close() { q.close(); } } close{rendered};  // it failed: stop the render
+        while (auto x = rendered.take()) movie.write(**x);
+    }, [&] { rendered.close(); });
+    std::shared_ptr<const Rgb8> rgb;
+    while (auto im = decoded.take()) {
         ++n;
         if (cancel()) return false;
         const Settings q = evaluate(p, keys, start + double(n - 1) / fps);
         // One film exposure is rendered once and held across the output frames it spans.
         const int64_t e = temporal::exposure(first + n - 1, info.fps.num, info.fps.den, q);
-        if (render.tube) rgb = toOutput(render(im, q, int(e), 1 / fps, false), q);
-        else if (e != held) rgb = toOutput(render(im, q, int(e), 1 / fps, false), q), held = e;
-        movie.write(rgb);
+        if (render.tube || e != held) rgb = std::make_shared<const Rgb8>(delivered(render(*im, q, int(e), 1 / fps), q)), held = e;
+        if (!rendered.put(rgb)) break;
         progress(std::min(99, int(100 * n / fps / std::max(end - start, 1e-9))));
     }
+    rendered.close();
+    encoding.join();
+    if (encoding.failed) std::rethrow_exception(encoding.failed);
+    decoding.join();
+    if (decoding.failed) std::rethrow_exception(decoding.failed);
     if (!n) throw std::invalid_argument("The selected range contains no frames");
     movie.finish();
     return true;
@@ -588,20 +686,28 @@ bool stillAvailable(const std::string& ext) {
     return cache[ext] = listed && OIIO::ImageOutput::create("probe" + ext) != nullptr;
 }
 
-void writeStill(const fs::path& path, const Image& rendered, const Settings& s) {
+void writeStill(const fs::path& path, Image rendered, const Settings& s) {
     const std::string e = normalExtension(path);
     if (!stillAvailable(e)) throw std::invalid_argument("Unsupported still format " + e);
     const std::string& space = outputSpace(s);
-    if (e == ".tif") return writeImage(path, convertColour(finish(rendered, true), "sRGB", space), OIIO::TypeDesc::UINT16, iccProfile(space), "none");
+    if (e == ".tif") return writeImage(path, convertColour(finish(std::move(rendered), true), "sRGB", space), OIIO::TypeDesc::UINT16, iccProfile(space), "none");
     if (e == ".exr") {
         // ponytail: EXR stays scene-linear Rec.709 (the OCIO reference) whatever the output space (as 1.0).
-        Image x = finish(rendered, true);
+        Image x = finish(std::move(rendered), true);
+#pragma omp parallel for
         for (float& v : x.data) v = v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f);
         return writeImage(path, x, OIIO::TypeDesc::HALF, {}, "zip");
     }
+    writeStill(path, toRgb8(rendered), s);
+}
+
+void writeStill(const fs::path& path, const Rgb8& rendered, const Settings& s) {
+    const std::string e = normalExtension(path);
+    if (!stillAvailable(e)) throw std::invalid_argument("Unsupported still format " + e);
+    if (isDeep(e)) return writeStill(path, toImage(rendered), s);
     // colour.save(quality=96): the 8-bit render in the output space with its ICC profile.
-    Image x = finish(toOutput(finish(rendered, false), s), false);
-    const std::vector<uint8_t> icc = iccProfile(space);
+    const Rgb8 x = delivered(rendered, s);
+    const std::vector<uint8_t> icc = iccProfile(outputSpace(s));
     writeImage(path, x, OIIO::TypeDesc::UINT8, icc, e == ".jpg" ? "jpeg:96" : e == ".webp" ? "webp:96" : nullptr);
     if (e == ".webp") embedWebpIcc(path, icc);
 }
@@ -732,7 +838,9 @@ ExportResult exportMedia(const ExportJob& job, const std::function<void(int)>& p
     std::string used;
     if (info.still) {
         const Settings q = evaluate(p, keys, 0);  // stills.save: engine.render(frame 0), float for deep formats
-        writeStill(tmp, finish(exportGraph().run(decodeStill(job.source), q, FrameInfo{}), isDeep(ext)), q);
+        const Rgb8 source = decodeStill8(job.source);
+        if (isDeep(ext)) writeStill(tmp, exportGraph().run(source, q, FrameInfo{}), q);
+        else writeStill(tmp, exportGraph().run8(source, q, FrameInfo{}), q);
     } else {
         int previous = -1;
         auto report = [&](int v) {

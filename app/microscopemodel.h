@@ -58,12 +58,12 @@ public:
     // The frame to inspect, display-referred (a decoded still, RAW proof or video frame). A picked
     // region keeps its place in the frame and renders again. `exposure`: the film frame (video frame
     // number), which seeds its grain as in the film stage.
-    void setImage(const Image& display, const QString& path, int exposure = 0);
+    void setImage(std::shared_ptr<const Rgb8> display, const QString& path, int exposure = 0);
     int exposure() const { return exposure_; }
     QString frameUrl() const { return QString("image://microscope/frame/%1").arg(sources); }
     QImage frame() const;
-    int fullWidth() const { return linear->width; }
-    int fullHeight() const { return linear->height; }
+    int fullWidth() const { return display_->width; }
+    int fullHeight() const { return display_->height; }
     QStringList modes() const;
     QString mode() const { return mode_; }
     void setMode(const QString& m);
@@ -117,10 +117,10 @@ private:
     QImage compose(const MicroscopeResult& r) const;
 
     QString source_;
-    QImage frame_;    // the frame as shown in the picker (under lock)
+    std::shared_ptr<const Rgb8> display_ = std::make_shared<Rgb8>();  // the frame, shared with the viewer (under lock)
     int sources = 0;  // frame generation, for frameUrl
     int exposure_ = 0;
-    std::shared_ptr<const Image> linear = std::make_shared<Image>();  // full frame, linear RGB
+    std::shared_ptr<const Image> linear;  // the same in linear light, made when a region first renders
     Settings grade;
     QString mode_ = "Photo";
     int scale = 16, layer_ = -1;

@@ -45,6 +45,26 @@ std::string number(double v) {
 }
 }  // namespace
 
+Image toImage(const Rgb8& in) {
+    Image out;
+    out.width = in.width, out.height = in.height, out.redevelop = in.redevelop;
+    out.data.resize(in.data.size());
+#pragma omp parallel for
+    for (size_t i = 0; i < in.data.size(); ++i) out.data[i] = in.data[i] / 255.f;
+    return out;
+}
+
+Rgb8 toRgb8(const Image& in) {
+    Rgb8 out(in.width, in.height);
+    out.redevelop = in.redevelop;
+#pragma omp parallel for
+    for (size_t i = 0; i < in.data.size(); ++i) {
+        const float v = in.data[i];
+        out.data[i] = uint8_t((v > 0 ? std::min(v, 1.f) : 0.f) * 255.f + .5f);
+    }
+    return out;
+}
+
 Reference loadReference(const std::string& base) {
     Json side = Json::parse(slurp(base + ".json"));
     auto field = [&](const char* key) -> const Json& {

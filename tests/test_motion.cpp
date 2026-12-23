@@ -99,6 +99,7 @@ int main(int argc, char** argv) {
         auto* scope = engine.singletonInstance<MicroscopeBackend*>("Lumen", "MicroscopeBackend");
         CHECK(scope && QFileInfo(scope->source()) == QFileInfo(clip) && scope->frame().size() == QSize(160, 96));
     }
+    window->findChild<QObject*>("leftSidebar")->setProperty("showFilms", false);  // Looks render while shown
     {  // so do the recipe thumbnails (1.0 RecipeBrowser.source: desk.raw), 240 x 144 rather than the chart's 240 x 165
         auto* recipes = qobject_cast<QAbstractItemModel*>(window->findChild<QObject*>("leftSidebar")->property("model").value<QObject*>());
         CHECK(recipes && recipes->rowCount() > 0);
@@ -184,7 +185,7 @@ int main(int argc, char** argv) {
     grade->load(Settings{});
     waitFor([&] { return !tr->seeking() && tr->image() == frames[12]; });
     auto* viewer = qobject_cast<Viewer*>(engine.rootContext()->contextProperty("viewer").value<QObject*>());
-    CHECK(toQImage(viewer->frame()) == frames[12]);  // Develop's canvas follows the playhead
+    CHECK(toQImage(Rgb8(*viewer->frame())) == frames[12]);  // Develop's canvas follows the playhead
     std::puts("  keyframes at the playhead, graded seek frames");
 
     // Seek coalescing: a burst of seeks runs at most the one in flight and the newest.

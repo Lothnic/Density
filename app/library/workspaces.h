@@ -8,10 +8,12 @@
 #include <QPointer>
 #include <QQuickPaintedItem>
 #include <QThread>
+#include <QTimer>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 #include <atomic>
 #include "export.h"
+#include "grade.h"
 #include "library.h"
 #include "lut.h"
 #include "recipes.h"
@@ -22,7 +24,7 @@ Settings fromVariant(const QVariantMap& m);
 // A QML path: a file URL from a dialog or a plain path.
 std::filesystem::path localPath(const QString& pathOrUrl);
 
-// Paints a QImage held in a model role (recipe thumbnails), fitted and centred.
+// Paints a QImage held in a model role (recipe and film thumbnails), centred and filling the item.
 class ThumbItem : public QQuickPaintedItem {
     Q_OBJECT
     QML_ELEMENT
@@ -102,6 +104,7 @@ class RecipeModel : public QAbstractListModel {
     Q_PROPERTY(QStringList modules READ modules CONSTANT)
     Q_PROPERTY(QStringList saveModules READ saveModules WRITE setSaveModules NOTIFY saveModulesChanged)
     Q_PROPERTY(bool rendering READ rendering NOTIFY renderingChanged)
+    Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)  // off: thumbnails wait until shown
 public:
     enum Role { NameRole = Qt::UserRole + 1, LabelRole, ProblemsRole, InfoRole, TipRole, ThumbRole };
     explicit RecipeModel(QObject* parent = nullptr);
@@ -120,6 +123,8 @@ public:
     QStringList saveModules() const { return saveModules_; }
     void setSaveModules(const QStringList& m);
     bool rendering() const { return worker_ != nullptr; }
+    bool active() const { return active_; }
+    void setActive(bool on);
 
     Q_INVOKABLE void reload();             // re-read recipes and re-render thumbnails
     Q_INVOKABLE bool apply(int row);       // recipes.apply into grade; warning on a problem
@@ -133,6 +138,7 @@ signals:
     void imageChanged();
     void saveModulesChanged();
     void renderingChanged();
+    void activeChanged();
     void applied();  // grade replaced by a recipe: the project records an undo step
     void warning(const QString& message);
 
@@ -147,10 +153,80 @@ private:
     const std::vector<Stock>& stocks_;  // appStocks(): sees profiles imported this session
     std::vector<Row> rows_;
     Settings grade_;
-    bool preserve_ = false, again_ = false;
+    bool preserve_ = false, again_ = false, active_ = true, stale_ = false;
     QImage image_;
     QStringList saveModules_;
     QThread* worker_ = nullptr;
+};
+
+// The films (appStocks()) to choose from by eye: each shows the current photo and edit on that film.
+// Thumbnails are small, rendered one at a time on an idle-priority CPU worker, only while `active`,
+// after the edit has been still for a moment, and never while `hold` (the main preview is rendering).
+// They are cached by the exact settings and picture, so choosing a film renders nothing new.
+class FilmModel : public QAbstractListModel {
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QObject* edit READ edit WRITE setEdit NOTIFY editChanged)  // the GradeModel
+    Q_PROPERTY(QImage image READ image WRITE setImage NOTIFY imageChanged)
+    Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
+    Q_PROPERTY(bool hold READ hold WRITE setHold NOTIFY holdChanged)
+    Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY filterChanged)
+    Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)  // "", colour, slide, mono, starred, recent
+    Q_PROPERTY(bool rendering READ rendering NOTIFY renderingChanged)
+public:
+    enum Role { NameRole = Qt::UserRole + 1, NoteRole, InfoRole, StarredRole, CurrentRole, ThumbRole };
+    explicit FilmModel(QObject* parent = nullptr);
+    ~FilmModel() override;
+    int rowCount(const QModelIndex& = {}) const override { return int(rows_.size()); }
+    QVariant data(const QModelIndex& index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    QObject* edit() const { return edit_; }
+    void setEdit(QObject* g);
+    QImage image() const { return image_; }
+    void setImage(const QImage& i);
+    bool active() const { return active_; }
+    void setActive(bool on);
+    bool hold() const { return hold_; }
+    void setHold(bool on);
+    QString query() const { return query_; }
+    void setQuery(const QString& q);
+    QString filter() const { return filter_; }
+    void setFilter(const QString& f);
+    bool rendering() const { return worker_ != nullptr || timer_.isActive(); }
+    int renders() const { return renders_; }  // thumbnails rendered so far (tests)
+
+    Q_INVOKABLE void apply(int row);  // GradeModel::film: one undo step; remembered under Recent
+    Q_INVOKABLE void star(int row);   // toggle; saved between runs
+    Q_INVOKABLE int current() const;  // row of the film in use, -1 when not listed
+
+signals:
+    void editChanged();
+    void imageChanged();
+    void activeChanged();
+    void holdChanged();
+    void filterChanged();
+    void renderingChanged();
+
+private:
+    struct Thumb { std::vector<int> settings; quint64 picture = 0; QImage image; };
+    void list();      // rows_ from the filter and the search
+    void edited();    // the grade changed
+    void schedule();  // cancel what is running and render again once things are still
+    void render();
+    QPointer<GradeModel> edit_;
+    std::vector<int> rows_;  // Stock values, 0 = no film
+    std::map<int, Thumb> thumbs_;
+    QImage image_;
+    quint64 picture_ = 1;
+    size_t known_ = 0;  // stocks listed: an imported profile adds one
+    QString query_, filter_;
+    QStringList starred_, recent_;  // stock keys
+    bool active_ = true;
+    int renders_ = 0;
+    QTimer timer_;
+    QThread* worker_ = nullptr;
+    std::atomic<bool> hold_ = false, cancel_ = false;
 };
 
 // One export of the queue.
@@ -241,6 +317,9 @@ public:
     void setEnd(double e) { end_ = e; emit rangeChanged(); }
     ExportQueue* queue() { return &queue_; }
 
+    // Where the save dialog starts: the last export's folder (else the source's), and a free name made
+    // from the source and its film, so repeated exports never collide.
+    Q_INVOKABLE QUrl suggestion() const;
     // Adds an export of the current source and grade to `target` (the format's extension is added
     // when missing, a movie takes its codec's container). "" when queued, else 1.0's message.
     Q_INVOKABLE QString enqueue(const QString& pathOrUrl);
@@ -259,6 +338,7 @@ private:
     struct Format { std::string ext; QString label; bool movie; };
     std::vector<Format> formatList() const;
     void probe();
+    QString remembered() const;  // settings key of the last format chosen for this kind of source
     QString source_, sourceError_, codec_;
     MediaInfo info_;
     int format_ = 0;

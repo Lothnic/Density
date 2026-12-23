@@ -339,7 +339,7 @@ const Stock builtins[] = {
     {"MONO_CINE_250", "Monolith 250", "B&W Negative · high-contrast cine", "MonoCine250.cube", 250, true, false, 1.2, 90, .25, .1, {1, 1, 1}},
     {"EXPIRED_400", "Attic 400", "Color Negative · expired consumer", "Expired400.cube", 400, false, false, 1.8, 90, .4, .18, {1, .45, .15}},
     {"REEL_8", "Homereel 50", "Color Reversal · Super 8", "Reel8.cube", 50, false, false, 2.2, 110, .35, .2, {1, .35, .12}},
-    // 2.1.4. Append only: projects without a stock_id refer to the first eight by number (project.cpp).
+    // 0.2.14. Append only: projects without a stock_id refer to the first eight by number (project.cpp).
     {"PORTRAIT_400", "Sitter 400", "Color Negative · portrait", "Portrait400.cube", 400, false, false, .85, 70, .25, .12, {1, .4, .18}},
     {"PORTRAIT_800", "Sitter 800", "Color Negative · low-light portrait", "Portrait800.cube", 800, false, false, 1, 80, .35, .15, {1, .38, .15}},
     {"STUDIO_160", "Atelier 160", "Color Negative · soft studio portrait", "Studio160.cube", 160, false, false, .85, 70, .2, .12, {1, .4, .2}},
