@@ -105,3 +105,6 @@ set_tests_properties(microscope_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offsc
 # UI review screenshots (tools/shots.cpp), not a test.
 add_executable(shots EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/tools/shots.cpp)
 target_link_libraries(shots PRIVATE lumenapp lumenappplugin)
+# App-side timings (tools/appbench.cpp), not a test.
+add_executable(appbench EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/tools/appbench.cpp)
+target_link_libraries(appbench PRIVATE lumenapp lumenappplugin)
