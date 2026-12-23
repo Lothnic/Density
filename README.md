@@ -33,7 +33,7 @@ Select Harvest 200 and Physical film · Gold 200. Open Stock → More → Negati
 
 Use 2.1 or later to reopen grades with this new mode. The two older menu values remain 0 and 1. The [Gold 200 measurement guide](docs/gold-lab.md) covers controlled capture, independent roll evaluation, grain and edge measurements. The included test fixtures establish software behaviour only.
 
-The [native Android camera](https://github.com/Lothnic/LumenCamera) supports photo and video capture. The phone app in `mobile/` (Expo) develops photos with this same C++ engine on the `next-mobile` branch; the copy here is older until that branch is merged.
+The [native Android camera](https://github.com/Lothnic/LumenCamera) supports photo and video capture. The phone app in `mobile/` (Expo) develops photos with this same C++ engine. An APK is on the releases page.
 
 ## Build from source
 
