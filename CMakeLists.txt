@@ -1,4 +1,4 @@
-# Lumen Desk 2.0 (C++20). The 1.0 Python app and native/ stay beside it until the port completes.
+# Lumen Desk (C++20). The 1.0 Python app it was ported from is at tag v1.0.0.
 cmake_minimum_required(VERSION 3.24)
 project(lumendesk2 VERSION 0.2.14 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
