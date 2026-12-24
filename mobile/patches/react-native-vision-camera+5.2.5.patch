@@ -1,0 +1,176 @@
+diff --git a/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/extensions/converters/TargetPhotoContainerFormat+toOutputFormat.kt b/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/extensions/converters/TargetPhotoContainerFormat+toOutputFormat.kt
+index 682ef82..8f993fd 100644
+--- a/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/extensions/converters/TargetPhotoContainerFormat+toOutputFormat.kt
++++ b/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/extensions/converters/TargetPhotoContainerFormat+toOutputFormat.kt
+@@ -19,8 +19,8 @@ fun TargetPhotoContainerFormat.toOutputFormat(allowHDR: Boolean): @ImageCapture.
+       throw Error("PhotoContainerFormat \"heic\" is not supported on this Device!")
+     }
+     TargetPhotoContainerFormat.DNG -> {
+-      // DNG = RAW
+-      ImageCapture.OUTPUT_FORMAT_RAW
++      // Lumen: RAW, and the JPEG of the same exposure
++      ImageCapture.OUTPUT_FORMAT_RAW_JPEG
+     }
+     TargetPhotoContainerFormat.NATIVE -> {
+       // JPEG is the default format on Android
+diff --git a/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/hybrids/inputs/HybridCameraDevice.kt b/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/hybrids/inputs/HybridCameraDevice.kt
+index a00188f..e5e26d0 100644
+--- a/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/hybrids/inputs/HybridCameraDevice.kt
++++ b/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/hybrids/inputs/HybridCameraDevice.kt
+@@ -23,6 +23,7 @@ import com.margelo.nitro.camera.OutputStreamType
+ import com.margelo.nitro.camera.PixelFormat
+ import com.margelo.nitro.camera.Range
+ import com.margelo.nitro.camera.Size
++import com.margelo.nitro.camera.TargetPhotoContainerFormat
+ import com.margelo.nitro.camera.TargetStabilizationMode
+ import com.margelo.nitro.camera.extensions.cameraCharacteristicsOrNull
+ import com.margelo.nitro.camera.extensions.cameraIdOrNull
+@@ -43,6 +44,7 @@ import com.margelo.nitro.camera.extensions.modelID
+ import com.margelo.nitro.camera.extensions.position
+ import com.margelo.nitro.camera.extensions.supportsDistortionCorrection
+ import com.margelo.nitro.camera.extensions.zoomLensSwitchFactors
++import com.margelo.nitro.camera.hybrids.outputs.HybridPhotoOutput
+ import com.margelo.nitro.camera.public.NativeCameraDevice
+ import com.margelo.nitro.camera.public.NativeCameraOutput
+ import com.margelo.nitro.camera.public.NativeCameraSessionConfig
+@@ -213,6 +215,10 @@ class HybridCameraDevice(
+   }
+ 
+   override fun supportsOutput(output: HybridCameraOutputSpec): Boolean {
++    // Lumen: not every camera can take a DNG with its JPEG
++    if (output is HybridPhotoOutput && output.options.containerFormat == TargetPhotoContainerFormat.DNG) {
++      return imageCapabilities.supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
++    }
+     return output is NativeCameraOutput
+   }
+ 
+diff --git a/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/hybrids/outputs/HybridPhotoOutput.kt b/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/hybrids/outputs/HybridPhotoOutput.kt
+index a384e82..ae49ff3 100644
+--- a/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/hybrids/outputs/HybridPhotoOutput.kt
++++ b/node_modules/react-native-vision-camera/android/src/main/java/com/margelo/nitro/camera/hybrids/outputs/HybridPhotoOutput.kt
+@@ -1,11 +1,18 @@
+ package com.margelo.nitro.camera.hybrids.outputs
+ 
++import android.graphics.Bitmap
++import android.graphics.ImageFormat
++import android.hardware.camera2.CaptureRequest
+ import android.media.MediaActionSound
+ import android.os.SystemClock
+ import android.util.Log
++import androidx.annotation.OptIn
++import androidx.camera.camera2.interop.Camera2Interop
++import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+ import androidx.camera.core.CameraInfo
+ import androidx.camera.core.CameraSelector
+ import androidx.camera.core.ImageCapture
++import androidx.camera.core.ImageCaptureException
+ import androidx.camera.core.resolutionselector.ResolutionSelector
+ import androidx.camera.core.takePicture
+ import com.margelo.nitro.camera.CameraOrientation
+@@ -38,11 +45,15 @@ import com.margelo.nitro.image.HybridImage
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.suspendCancellableCoroutine
+ import java.io.File
++import kotlin.coroutines.resume
++import kotlin.coroutines.resumeWithException
+ import kotlin.math.roundToInt
+ 
+ class HybridPhotoOutput(
+-  private val options: PhotoOutputOptions,
++  // Lumen: read by HybridCameraDevice.supportsOutput
++  internal val options: PhotoOutputOptions,
+ ) : HybridCameraPhotoOutputSpec(),
+   NativeCameraOutput {
+   override val mediaType: MediaType = MediaType.VIDEO
+@@ -73,6 +84,7 @@ class HybridPhotoOutput(
+     }
+   }
+ 
++  @OptIn(ExperimentalCamera2Interop::class)
+   override fun createUseCase(
+     mirrorMode: MirrorMode,
+     config: NativeCameraOutput.Config,
+@@ -108,6 +120,20 @@ class HybridPhotoOutput(
+           val outputFormat = options.containerFormat.toOutputFormat(allowHDR)
+           setOutputFormat(outputFormat)
+ 
++          // Lumen: photos without the phone's noise reduction (the simplest cameras have no such mode and
++          // ignore this), and the lens shading map, which DngCreator writes only if the capture reports it.
++          Camera2Interop
++            .Extender(this)
++            .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF)
++            .apply {
++              if (outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
++                setCaptureRequestOption(
++                  CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE,
++                  CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE_ON,
++                )
++              }
++            }
++
+           // Capture Mode (Quality, Speed, ...)
+           val captureMode = options.qualityPrioritization.toCaptureMode()
+           setCaptureMode(captureMode)
+@@ -260,8 +286,17 @@ class HybridPhotoOutput(
+       var didFireOnDidCapturePhoto = false
+       var timestamp: Double? = null
+       val result =
+-        imageCapture.takePicture(
++        imageCapture.takePictureFiles(
+           outputFileOptions,
++          // Lumen: a DNG comes with the JPEG of the same exposure, beside it under the same name.
++          if (imageCapture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
++            ImageCapture.OutputFileOptions
++              .Builder(File(file.path.removeSuffix(".dng") + ".jpg"))
++              .setMetadata(metadata)
++              .build()
++          } else {
++            null
++          },
+           {
+             timestamp = SystemClock.elapsedRealtimeNanos().toDouble() / 1_000_000_000.0
+             callbacks.onWillBeginCapture?.invoke()
+@@ -307,3 +342,41 @@ class HybridPhotoOutput(
+     return Promise.resolved()
+   }
+ }
++
++/**
++ * Lumen: CameraX's `takePicture` for one file, or for a DNG and its JPEG. Those are saved in
++ * either order, so this returns the DNG's result once both files are complete.
++ */
++private suspend fun ImageCapture.takePictureFiles(
++  file: ImageCapture.OutputFileOptions,
++  jpeg: ImageCapture.OutputFileOptions?,
++  onStarted: () -> Unit,
++  onProgress: (Int) -> Unit,
++  onPostview: (Bitmap) -> Unit,
++): ImageCapture.OutputFileResults {
++  if (jpeg == null) return takePicture(file, onStarted, onProgress, onPostview)
++  return suspendCancellableCoroutine { continuation ->
++    val saved = mutableListOf<ImageCapture.OutputFileResults>()
++    val callback =
++      object : ImageCapture.OnImageSavedCallback {
++        override fun onCaptureStarted() = onStarted()
++
++        override fun onCaptureProcessProgressed(progress: Int) = onProgress(progress)
++
++        override fun onPostviewBitmapAvailable(bitmap: Bitmap) = onPostview(bitmap)
++
++        override fun onImageSaved(results: ImageCapture.OutputFileResults) {
++          saved += results
++          if (saved.size == 2 && continuation.isActive) {
++            continuation.resume(saved.first { it.imageFormat == ImageFormat.RAW_SENSOR })
++          }
++        }
++
++        override fun onError(exception: ImageCaptureException) {
++          if (continuation.isActive) continuation.resumeWithException(exception)
++        }
++      }
++    // The direct executor would call back on several threads; the main one keeps `saved` safe.
++    takePicture(file, jpeg, { android.os.Handler(android.os.Looper.getMainLooper()).post(it) }, callback)
++  }
++}

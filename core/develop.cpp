@@ -1,6 +1,8 @@
 #include "develop.h"
 #include <algorithm>
+#include <functional>
 #include <stdexcept>
+#include "dng.h"
 #include "graph.h"
 
 static size_t indexOf(const std::vector<Stock>& stocks, const std::string& key) {
@@ -9,8 +11,9 @@ static size_t indexOf(const std::vector<Stock>& stocks, const std::string& key) 
     throw std::invalid_argument("Unknown film " + key);
 }
 
-void developRgba(uint8_t* pixels, int width, int height, size_t stride, const std::string& films,
-                 const std::string& film, const std::map<std::string, double>& grade) {
+// Checks everything before `source` reads the picture, and writes the pixels only once it is developed.
+static void developFrom(const std::function<Image()>& source, uint8_t* pixels, int width, int height, size_t stride,
+                        const std::string& films, const std::string& film, const std::map<std::string, double>& grade) {
     if (!pixels || width < 1 || height < 1 || stride < size_t(width) * 4) throw std::invalid_argument("Bad image");
     for (const auto& [key, value] : grade) {
         const Control* c = findControl(key);
@@ -20,11 +23,7 @@ void developRgba(uint8_t* pixels, int width, int height, size_t stride, const st
     auto numbers = grade;
     if (!film.empty()) numbers["Stock"] = double(indexOf(stocks, film) + 1);
     const Settings s = withStock(Settings(numbers), stocks);
-    Image in(width, height);
-#pragma omp parallel for schedule(guided)
-    for (int y = 0; y < height; ++y)
-        for (int x = 0; x < width; ++x)
-            for (int c = 0; c < 3; ++c) in.data[3 * (size_t(y) * width + x) + c] = pixels[y * stride + 4 * size_t(x) + c] / 255.f;
+    const Image in = source();
     FrameInfo f;
     f.span = std::max(width, height);
     const Image out = Graph().run(in, s, f);
@@ -35,6 +34,34 @@ void developRgba(uint8_t* pixels, int width, int height, size_t stride, const st
             for (int c = 0; c < 3; ++c)
                 pixels[y * stride + 4 * size_t(x) + c] =
                     uint8_t(std::clamp(out.data[3 * (size_t(y) * width + x) + c], 0.f, 1.f) * 255 + .5f);
+}
+
+void developRgba(uint8_t* pixels, int width, int height, size_t stride, const std::string& films,
+                 const std::string& film, const std::map<std::string, double>& grade) {
+    developFrom([&] {
+        Image in(width, height);
+#pragma omp parallel for schedule(guided)
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+                for (int c = 0; c < 3; ++c) in.data[3 * (size_t(y) * width + x) + c] = pixels[y * stride + 4 * size_t(x) + c] / 255.f;
+        return in;
+    }, pixels, width, height, stride, films, film, grade);
+}
+
+void developRaw(uint8_t* pixels, int width, int height, size_t stride, const std::string& raw, int orientation, double zoom,
+                const std::string& films, const std::string& film, const std::map<std::string, double>& grade) {
+    auto rest = grade;
+    const auto ev = grade.find("Exposure");
+    const double stops = ev == grade.end() ? 0 : ev->second / 10;
+    const Control* c = findControl("Exposure");
+    if (ev != grade.end() && !(ev->second >= c->min && ev->second <= c->max)) throw std::invalid_argument("Invalid setting Exposure");
+    rest.erase("Exposure");
+    developFrom([&] {
+        const bool turned = orientation >= 5 && orientation <= 8;
+        Image in = orient(readDng(raw, zoom, turned ? height : width, turned ? width : height), orientation);
+        toneLike(in, pixels, stride, stops);
+        return in;
+    }, pixels, width, height, stride, films, film, rest);
 }
 
 void turnRgba(const uint32_t* pixels, int width, int height, size_t stride, int quarters, uint32_t* out, size_t outStride) {

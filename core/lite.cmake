@@ -5,7 +5,7 @@ set(lite_sources image settings film graph lut tone colour optics resample grain
   damage print film/gold film/crystal)
 list(TRANSFORM lite_sources PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
 list(TRANSFORM lite_sources APPEND .cpp)
-add_library(lumencore_lite STATIC ${lite_sources} ${CMAKE_CURRENT_LIST_DIR}/develop.cpp)
+add_library(lumencore_lite STATIC ${lite_sources} ${CMAKE_CURRENT_LIST_DIR}/develop.cpp ${CMAKE_CURRENT_LIST_DIR}/dng.cpp)
 target_include_directories(lumencore_lite PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 target_compile_definitions(lumencore_lite PUBLIC LUMEN_LITE)
 target_compile_features(lumencore_lite PUBLIC cxx_std_20)

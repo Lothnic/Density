@@ -5,7 +5,8 @@ import LumenCore, { type Film } from '../modules/lumen-core/src';
 // File name carries the capture time and process: lumen-<ms>-<process>.jpg
 // App-private: roll/export.ts copies shots to the phone's gallery or to other apps.
 const dir = new Directory(Paths.document, 'film-roll');
-// Camera originals waiting for the core. One is deleted only once its developed JPEG is in the roll.
+// Camera originals waiting for the core: a JPEG, and beside it the DNG (about 25 MB) if the camera takes RAW.
+// They are deleted only once the developed JPEG is in the roll.
 const undeveloped = new Directory(Paths.document, 'undeveloped');
 const MAX_SIDE = 2592; // ponytail: 5 MP; the core needs about 1 GB for 12 MP, which phones may not have to spare
 
@@ -46,14 +47,26 @@ export async function addToRoll(jpeg: Uint8Array, process: string): Promise<void
   await file.write(jpeg);
 }
 
-/** Develops a camera photo with the C++ core. If that fails, the photo goes into the roll as it is. */
-export async function developToRoll(path: string, process: string, film: string, grade: Record<string, number>) {
+/**
+ * Develops a camera photo with the C++ core. A DNG is developed from its RAW data, and from the JPEG beside it if that
+ * can't be read. If nothing works, the camera's JPEG goes into the roll as it is. zoom: the camera's for this photo.
+ */
+export async function developToRoll(path: string, process: string, film: string, grade: Record<string, number>, zoom: number) {
   for (const d of [dir, undeveloped]) if (!d.exists) d.create();
   const name = shotName(process);
   const original = new File(undeveloped, name);
-  new File(`file://${path}`).moveSync(original);
+  new File(`file://${path.replace(/\.dng$/, '.jpg')}`).moveSync(original); // first: recoverUndeveloped needs it
+  let raw: File | null = null;
+  if (path.endsWith('.dng')) {
+    raw = rawOf(original);
+    new File(`file://${path}`).moveSync(raw);
+  }
+  const develop = (dng?: string) => LumenCore.develop(original.uri, new File(dir, name).uri, film, grade, MAX_SIDE, dng, zoom);
   try {
-    const done = await LumenCore.develop(original.uri, new File(dir, name).uri, film, grade, MAX_SIDE);
+    const done = await (raw
+      ? develop(raw.uri).catch(e => { console.warn('RAW not developed, using the JPEG', e); return develop(); })
+      : develop());
+    if (raw?.exists) raw.delete();
     original.delete();
     return done;
   } catch (e) {
@@ -70,7 +83,11 @@ export async function developAgain(shot: Shot, film: Film): Promise<string> {
   return uri;
 }
 
+const rawOf = (jpeg: File) => new File(undeveloped, jpeg.name.replace(/\.jpg$/, '.dng'));
+
 function keep(original: File) {
+  const raw = rawOf(original);
+  if (raw.exists) raw.delete(); // ponytail: the kept JPEG can be developed again, its RAW can't
   original.moveSync(new File(dir, original.name.replace(/^(lumen-\d+)-.*$/, '$1-Undeveloped.jpg')));
 }
 
@@ -79,7 +96,7 @@ export function recoverUndeveloped() {
   try {
     if (!undeveloped.exists) return;
     if (!dir.exists) dir.create();
-    for (const f of undeveloped.list()) if (f instanceof File) keep(f);
+    for (const f of undeveloped.list()) if (f instanceof File && f.name.endsWith('.jpg')) keep(f);
   } catch (e) {
     console.warn('Undeveloped shots are still waiting', e);
   }

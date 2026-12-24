@@ -12,6 +12,13 @@
 void developRgba(uint8_t* pixels, int width, int height, size_t stride, const std::string& films,
                  const std::string& film, const std::map<std::string, double>& grade);
 
+// The same from the RAW photo (DNG) taken with this one. pixels: the camera's own JPEG, already upright. It sets the
+// size and the brightness, and is replaced by the developed RAW. orientation: the JPEG file's EXIF value.
+// zoom: the camera's at the time; RAW files always hold the whole sensor. Exposure works on the sensor's own light,
+// so turning it down brings back highlights the JPEG has lost.
+void developRaw(uint8_t* pixels, int width, int height, size_t stride, const std::string& raw, int orientation, double zoom,
+                const std::string& films, const std::string& film, const std::map<std::string, double>& grade);
+
 // Turns width x height RGBA pixels clockwise by 1 to 3 quarters into out (height x width for 1 and 3).
 // Strides in pixels.
 void turnRgba(const uint32_t* pixels, int width, int height, size_t stride, int quarters, uint32_t* out, size_t outStride);

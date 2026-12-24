@@ -56,8 +56,6 @@ export default function App() {
 function Lumen() {
   const camera = useRef<SkiaCameraRef>(null);
   const { hasPermission, canRequestPermission, requestPermission } = useCameraPermission();
-  const photo = usePhotoOutput({ targetResolution: CommonResolutions.QHD_4_3, containerFormat: 'jpeg', quality: 0.95 });
-  const outputs = useMemo(() => [photo], [photo]);
   const daylight = useImage(require('./film/gold.png'));
 
   const [look, setLook] = useState(() => LOOKS.find(l => l.id === saved.look)!);
@@ -80,6 +78,11 @@ function Lumen() {
   const [stage, setStage] = useState({ width: 0, height: 0 });
 
   const device = useCameraDevice(front ? 'front' : 'back');
+  // RAW where the camera has it, else its JPEG. Neither has the phone's noise reduction (patches/).
+  const jpeg = usePhotoOutput({ targetResolution: CommonResolutions.QHD_4_3, containerFormat: 'jpeg', quality: 0.95 });
+  const raw = usePhotoOutput({ targetResolution: CommonResolutions.HIGHEST_4_3, containerFormat: 'dng' });
+  const photo = useMemo(() => (device?.supportsOutput(raw) ? raw : jpeg), [device, raw, jpeg]);
+  const outputs = useMemo(() => [photo], [photo]);
   const zoom = useSharedValue(1);
   const blink = useSharedValue(0);
   const values = settings[look.id] ?? look.initial;
@@ -133,14 +136,14 @@ function Lumen() {
     return () => sub.remove();
   }, [canBack]);
 
-  const develop = async (path: string) => {
+  const develop = async (path: string, zoomed: number) => {
     const [Mix, Exposure, Grain, Halation] = values;
     // Lumen Desk's own control names and ticks (core/controls.inc).
     const grade: Record<string, number> = original ? { Exposure } : { Mix, Exposure, Grain, Size: GRAIN_SIZE, Halation, Bloom: look.bloom };
     if (!original && look.kind === 'physical') grade.Renderer = 1;
     setDeveloping(n => n + 1);
     try {
-      await developToRoll(path, original ? 'Original' : look.name, original ? '' : look.film, grade);
+      await developToRoll(path, original ? 'Original' : look.name, original ? '' : look.film, grade, zoomed);
       AccessibilityInfo.announceForAccessibility('Added to Film Roll');
     } catch (e) {
       setMessage({ text: `Kept undeveloped: ${(e as Error).message}`, error: true });
@@ -163,8 +166,9 @@ function Lumen() {
     if (!original) setRecent(r => [look.id, ...r.filter(id => id !== look.id)].slice(0, 3));
     try {
       if (fullPhoto) {
+        const zoomed = zoom.get(); // RAW always holds the whole sensor: the core crops it
         const { filePath } = await photo.capturePhotoToFile({ flashMode: canFlash ? flash : 'off' }, {});
-        develop(filePath); // not awaited: the next shot can be taken meanwhile, the core queues them
+        develop(filePath, zoomed); // not awaited: the next shot can be taken meanwhile, the core queues them
         return;
       }
       const shot = camera.current?.takeSnapshot();

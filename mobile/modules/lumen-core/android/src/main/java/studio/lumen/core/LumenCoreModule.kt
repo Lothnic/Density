@@ -56,12 +56,12 @@ class LumenCoreModule : Module() {
 
     Function("table") { film: String -> nativeTable(films, film) }
 
-    AsyncFunction("develop") Coroutine { input: String, output: String, film: String, grade: Map<String, Double>, maxSide: Int ->
+    AsyncFunction("develop") Coroutine { input: String, output: String, film: String, grade: Map<String, Double>, maxSide: Int, raw: String?, zoom: Double? ->
       withContext(darkroom) {
         val start = SystemClock.elapsedRealtime()
         try {
           val photo = load(path(input), maxSide)
-          nativeDevelop(photo, films, film, grade.keys.toTypedArray(), grade.values.toDoubleArray())
+          nativeDevelop(photo, raw?.let(::path), orientation(path(input)), max(1.0, zoom ?: 1.0), films, film, grade.keys.toTypedArray(), grade.values.toDoubleArray())
           val target = File(path(output))
           val part = File("${target.path}.part")  // the roll never sees half a file
           val written = part.outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, 95, it) }
@@ -70,7 +70,7 @@ class LumenCoreModule : Module() {
           val size = photo.width to photo.height
           photo.recycle()
           val ms = (SystemClock.elapsedRealtime() - start).toInt()
-          Log.i("Lumen", "Developed ${size.first} x ${size.second} in $ms ms")
+          Log.i("Lumen", "Developed ${size.first} x ${size.second}${if (raw == null) "" else " from RAW"} in $ms ms")
           mapOf("width" to size.first, "height" to size.second, "ms" to ms)
         } catch (e: OutOfMemoryError) {
           throw DevelopException("Not enough memory to develop this photo", e)
@@ -103,6 +103,8 @@ class LumenCoreModule : Module() {
     photo.saveAttributes()
   }
 
+  private fun orientation(path: String) = ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+
   /** The photo upright, in sRGB, at most maxSide pixels on its long side. */
   private fun load(path: String, maxSide: Int): Bitmap {
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -116,7 +118,7 @@ class LumenCoreModule : Module() {
     o.inPreferredConfig = Bitmap.Config.ARGB_8888
     o.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
     val raw = BitmapFactory.decodeFile(path, o) ?: throw IOException("Cannot read the photo")
-    val orientation = ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    val orientation = orientation(path)
     val quarters = when (orientation) {
       ExifInterface.ORIENTATION_ROTATE_90 -> 1
       ExifInterface.ORIENTATION_ROTATE_180 -> 2
@@ -149,7 +151,8 @@ class LumenCoreModule : Module() {
   private external fun nativeFilms(): String
   private external fun nativeTable(films: String, film: String): ByteArray
   private external fun nativeTurn(from: Bitmap, to: Bitmap, quarters: Int)
-  private external fun nativeDevelop(photo: Bitmap, films: String, film: String, keys: Array<String>, values: DoubleArray)
+  private external fun nativeDevelop(photo: Bitmap, raw: String?, orientation: Int, zoom: Double, films: String, film: String,
+    keys: Array<String>, values: DoubleArray)
 
   companion object {
     init { System.loadLibrary("lumencore") }

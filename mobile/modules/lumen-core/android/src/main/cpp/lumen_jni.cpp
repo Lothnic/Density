@@ -63,7 +63,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_studio_lumen_core_LumenCoreModule_n
 }
 
 extern "C" JNIEXPORT void JNICALL Java_studio_lumen_core_LumenCoreModule_nativeDevelop(
-    JNIEnv* env, jobject, jobject bitmap, jstring films, jstring film, jobjectArray keys, jdoubleArray values) {
+    JNIEnv* env, jobject, jobject bitmap, jstring raw, jint orientation, jdouble zoom, jstring films, jstring film, jobjectArray keys, jdoubleArray values) {
     guarded(env, [&] {
         std::map<std::string, double> grade;
         const jsize n = env->GetArrayLength(keys);
@@ -74,10 +74,13 @@ extern "C" JNIEXPORT void JNICALL Java_studio_lumen_core_LumenCoreModule_nativeD
             grade[text(env, key)] = v[size_t(i)];
             env->DeleteLocalRef(key);
         }
-        const std::string dir = text(env, films), stock = text(env, film);
+        const std::string dir = text(env, films), stock = text(env, film), dng = raw ? text(env, raw) : "";
         setupRendering();  // OpenMP's thread count is per calling thread
         const Pixels p(env, bitmap);
-        developRgba(static_cast<uint8_t*>(p.data), int(p.info.width), int(p.info.height), p.info.stride, dir, stock, grade);
+        const auto px = static_cast<uint8_t*>(p.data);
+        const int w = int(p.info.width), h = int(p.info.height);
+        if (dng.empty()) developRgba(px, w, h, p.info.stride, dir, stock, grade);
+        else developRaw(px, w, h, p.info.stride, dng, orientation, zoom, dir, stock, grade);
     });
 }
 

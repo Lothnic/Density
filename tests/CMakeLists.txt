@@ -56,9 +56,13 @@ set_tests_properties(gpu_fallback_none PROPERTIES ENVIRONMENT VK_DRIVER_FILES=/n
 add_test(NAME gpu_tube_none COMMAND test_gpu_tube WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(gpu_tube_none PROPERTIES ENVIRONMENT VK_DRIVER_FILES=/nonexistent.json)
 # The phone's lite core develops photos as the full core does, within one 8-bit level (fastpow.h, film.cpp's Coarse).
-add_executable(test_develop_full test_develop.cpp ${PROJECT_SOURCE_DIR}/core/develop.cpp)
+add_executable(test_develop_full test_develop.cpp ${PROJECT_SOURCE_DIR}/core/develop.cpp ${PROJECT_SOURCE_DIR}/core/dng.cpp)
 target_link_libraries(test_develop_full PRIVATE lumencore2)
 add_executable(test_develop test_develop.cpp)
 target_link_libraries(test_develop PRIVATE lumencore_lite)
 add_test(NAME develop COMMAND sh -c "$<TARGET_FILE:test_develop_full> ${CMAKE_CURRENT_BINARY_DIR}/develop_full.bin && $<TARGET_FILE:test_develop> ${CMAKE_CURRENT_BINARY_DIR}/develop_lite.bin ${CMAKE_CURRENT_BINARY_DIR}/develop_full.bin 1"
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+# The phone's RAW photos: a DNG written by the test, with every correction the reader makes.
+add_executable(test_dng test_dng.cpp)
+target_link_libraries(test_dng PRIVATE lumencore_lite)
+add_test(NAME dng COMMAND test_dng ${CMAKE_CURRENT_BINARY_DIR}/test.dng WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
