@@ -17,6 +17,8 @@ Rectangle {
         (desk.hasMedia && (desk.workspace === 1 || desk.workspace === 2 ||
                            (desk.workspace === 3 && !transport.loaded))))
     function stepZoom(factor) { viewer.zoomBy(factor, area.width / 2, area.height / 2) }
+    readonly property bool film: typeof developer !== "undefined"  // the app; some tests show the canvas alone
+    readonly property bool narrow: area.width < chip.width + develop.width + 48
     signal openRequested()
     signal demoRequested()
 
@@ -86,6 +88,32 @@ Rectangle {
                     source: viewer.generation > 0 ? "image://viewer/graded/" + viewer.generation : ""
                     cache: false
                     smooth: viewer.zoom * viewer.dpr < 1
+                }
+            }
+            // "Develop film": the negative fills in over the photo, tile by tile, and turns into the picture.
+            Item {
+                id: negative
+                objectName: "negative"
+                readonly property bool running: root.film && developer.running && !developer.exporting
+                x: viewer.imageRect.x; y: viewer.imageRect.y
+                width: viewer.imageRect.width; height: viewer.imageRect.height
+                // Stays until the picture is on the canvas, then clears.
+                opacity: running || (root.film && viewer.developed && viewer.busy) ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { enabled: negative.opacity === 1 && viewer.developed; NumberAnimation { duration: 1100; easing.type: Easing.InOutQuad } }
+                Image {
+                    anchors.fill: parent
+                    source: negative.visible ? "image://developer/negative/" + developer.generation : ""
+                    cache: false
+                    smooth: viewer.zoom * viewer.dpr < 1
+                }
+                Rectangle {  // the tile that just finished
+                    objectName: "developedTile"
+                    visible: negative.running && developer.progress > 0 && developer.progress < 1
+                    x: developer.tile.x * parent.width; y: developer.tile.y * parent.height
+                    width: Math.max(4, developer.tile.width * parent.width); height: Math.max(4, developer.tile.height * parent.height)
+                    color: "transparent"
+                    border { width: Theme.px; color: Theme.secondary }
                 }
             }
             MouseArea {
@@ -175,6 +203,43 @@ Rectangle {
                 font.pixelSize: 12
                 padding: 6
                 background: PixelBox { color: Theme.window }
+            }
+            DevelopingCard {
+                objectName: "developingCard"
+                visible: negative.running
+                // Below the tiles at first; above them once they come down to it.
+                readonly property real low: chip.y - height - 12
+                readonly property bool reached: negative.y + (developer.tile.y + developer.tile.height) * negative.height > low
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: reached ? 12 : low
+                width: Math.min(implicitWidth, area.width - 24)
+                Behavior on y { enabled: negative.running && developer.progress > 0; NumberAnimation { duration: 350; easing.type: Easing.InOutQuad } }
+            }
+            // Develop the photo for real, whatever the film. Afterwards it says what is on the canvas.
+            PanelButton {
+                id: develop
+                objectName: "developFilm"
+                visible: root.film && developer.available && !developer.running && !viewer.developed
+                anchors { right: parent.right; rightMargin: 12; bottom: root.narrow ? chip.top : parent.bottom; bottomMargin: 12 }
+                text: (root.film && developer.otherFilm) ? "Develop on Harvest 200" : "Develop film"
+                glyph: "clock"
+                primary: true
+                onClicked: developer.start()
+                ToolTip.visible: hovered
+                ToolTip.delay: 450
+                ToolTip.text: (root.film && developer.otherFilm)
+                    ? "Develops every crystal of the negative while you watch. Only Harvest 200 can do this, so the photo changes to it. Undo brings your film back."
+                    : "Develops every crystal of the negative while you watch. The preview shows the average grain."
+            }
+            Label {
+                objectName: "developedNote"
+                visible: root.film && viewer.developed && !viewer.busy && !developer.running
+                anchors { right: parent.right; rightMargin: 12; bottom: root.narrow ? chip.top : parent.bottom; bottomMargin: 12 }
+                text: "Developed crystal by crystal"
+                color: Theme.text
+                font.pixelSize: 12
+                padding: 8
+                background: PixelBox { color: Theme.window; border: Theme.accent }
             }
             // Zoom and grain inspection, bottom left.
             PixelBox {

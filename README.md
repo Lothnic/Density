@@ -31,7 +31,7 @@ Select Harvest 200 and Physical film · Gold 200. Open Stock → More → Negati
 
     build/rel/cli/lumen-cli render Test_chart.png result.png Stock=GOLD_200 Renderer=1 "Discrete sites=2" Grain=70 Seed=47
 
-**Grain · every crystal** goes further when you export a photo: it develops each crystal of the negative, over 70 billion for 35 mm. That takes about half a minute on a laptop RTX 4060 and far longer without a capable graphics card. Previews and video use the crystal statistics. See [the crystal engine](docs/crystal.md#every-crystal).
+**Develop film**, the button at the bottom right of every open photo, goes further: it develops each crystal of the negative, over 70 billion for 35 mm, while you watch. The negative fills in as its tiles finish, a loupe shows the dye clouds of the tile at hand, and the card counts the crystals and the time left. Then the negative turns into the photo, and exporting it writes that picture at once. This takes about half a minute on a laptop RTX 4060 and far longer without a capable graphics card. The button selects Physical film · Gold 200 with **Grain · every crystal**, the only film with a crystal model, and Undo brings the earlier film back; with that option an export develops the negative too, and shows it under Deliver. Previews and video use the crystal statistics. See [the crystal engine](docs/crystal.md#every-crystal).
 
 Use 2.1 or later to reopen grades with this new mode. The two older menu values remain 0 and 1. The [Gold 200 measurement guide](docs/gold-lab.md) covers controlled capture, independent roll evaluation, grain and edge measurements. The included test fixtures establish software behaviour only.
 

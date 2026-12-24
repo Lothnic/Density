@@ -838,12 +838,19 @@ ExportResult exportMedia(const ExportJob& job, const std::function<void(int)>& p
     std::string used;
     if (info.still) {
         const Settings q = evaluate(p, keys, 0);  // stills.save: engine.render(frame 0), float for deep formats
+        if (job.developed && !isDeep(ext)) {
+            writeStill(tmp, *job.developed, q);
+            publish(tmp, target);
+            progress(100);
+            return {target, ""};
+        }
         const Rgb8 source = decodeStill8(job.source);
         struct Stopped {};
         int previous = 0;
-        const std::function<void(double)> crystals = [&](double done) {
+        const CrystalWatch crystals = [&](const CrystalProgress& tile) {
             if (cancel()) throw Stopped{};
-            const int v = std::min(99, int(100 * done));
+            if (job.watch) job.watch(tile);
+            const int v = std::min(99, int(100 * tile.done));
             if (v > previous) previous = v, progress(v);
         };
         FrameInfo f;

@@ -3,7 +3,6 @@
 // Layer order is red-sensitive/cyan, green-sensitive/magenta, blue-sensitive/yellow.
 #include <array>
 #include <cstdint>
-#include <functional>
 #include <vector>
 #include "stage.h"
 
@@ -59,7 +58,7 @@ struct RenderOptions {
     double time = 100, temp = 38, size = 4, push = 0;
     bool discrete = false;
     bool crystalGrain = false;
-    const std::function<void(double)>* everyCrystal = nullptr;  // with crystalGrain: FrameInfo::crystals
+    const CrystalWatch* everyCrystal = nullptr;  // with crystalGrain: FrameInfo::crystals
     int frame = 0;  // crystal keys keep seed and exposure index separate
     uint32_t seed = 0;
     int fullWidth = 0, fullHeight = 0, x = 0, y = 0;  // region placement for pitch and noise

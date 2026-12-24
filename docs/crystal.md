@@ -25,6 +25,19 @@ The time depends on the film area, not on the number of pixels: a 4032 x 3024 ph
 
     lumen-cli render photo.dng out.png Stock=GOLD_200 Renderer=1 "Discrete sites=3" Grain=100
 
+### Watching it develop
+
+`addEveryCrystal` takes a `CrystalWatch` and calls it after each tile with a `CrystalProgress`: the share done, the crystals counted and developed so far, the tile's own dye densities and, at most twice a second, a loupe of 200 x 150 points at 0.2 um on the same crystals. The watch only reads, so the picture is the same to the bit with or without it. An exception thrown from it stops the work.
+
+`FilmDeveloper` (`app/developing.{h,cpp}`) turns this into the **Develop film** view and the negative shown during an export:
+
+- The negative is the net dye plus the orange base, seen on a light table (`negativeColour`). It has the grain and halation of the finished photo; nothing is drawn for show.
+- The loupe is lit like a microscope: balanced for the base, with the clearest spots white (`microscopeView`). Its brightness therefore does not compare between tiles, its colours and shapes do.
+- The total is an estimate, crystals so far over the share done, and settles as the tiles finish.
+- The finished picture stays on the canvas until an edit. An 8-bit export of the same photo and grade writes it; 16-bit and float formats develop again for their extra precision.
+
+`tests/test_developing.cpp` checks that the picture equals an export's to the byte, that Stop and edits end the work, and that the counts only grow.
+
 ## Model
 
 1. **Exposure.** The gold model (`core/film/gold.*`, port of 1.0 `gold_physics.py`) turns linear RGB

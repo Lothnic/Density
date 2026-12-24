@@ -653,6 +653,11 @@ void ExportQueue::next() {
     it->status = QStringLiteral("Rendering…");
     changed(row);
     cancel_ = false;
+    ExportJob& running = it->job;
+    const Settings film = running.grade.effective();
+    if (developer_ && !running.developed && film.integer("Renderer") == 1 && film.integer("Discrete sites") == 3 && film.integer("Grain") > 0 &&
+        running.codec.empty() && !running.end)
+        running.watch = developer_->exportWatch();
     worker_ = QThread::create([this, row, job = it->job] {
         ExportResult r;
         QString error;
@@ -679,6 +684,8 @@ void ExportQueue::finish(int row, const ExportResult& r, const QString& error) {
     delete worker_;
     worker_ = nullptr;
     Entry& e = jobs_[size_t(row)];
+    if (e.job.watch && developer_) developer_->ended();
+    e.job.watch = {}, e.job.developed = {};
     if (!error.isEmpty()) {
         e.state = Failed;
         e.status = "Export failed   /   " + error;
@@ -702,6 +709,14 @@ void ExportQueue::finish(int row, const ExportResult& r, const QString& error) {
 DeliverModel::DeliverModel(QObject* parent) : QObject(parent), queue_(this) {
     const char* env = std::getenv("LUMEN_ENCODER");  // main.Desk: the encoder box starts at LUMEN_ENCODER
     codec_ = env && *env ? QString::fromUtf8(env) : QStringLiteral("auto");
+}
+
+QObject* DeliverModel::developer() const { return developer_; }
+
+void DeliverModel::setDeveloper(QObject* d) {
+    developer_ = qobject_cast<FilmDeveloper*>(d);
+    queue_.setDeveloper(developer_);
+    emit gradeChanged();
 }
 
 DeliverModel::~DeliverModel() {
@@ -907,6 +922,8 @@ QString DeliverModel::enqueue(const QString& pathOrUrl) {
     job.target = target;
     job.grade = withStock(grade_, stocks());
     job.keyframes = keyframes_;
+    const bool deep = std::ranges::any_of(stillFormats, [&](const StillFormat& s) { return s.deep && f.ext == s.ext; });
+    if (developer_ && info_.still && !deep) job.developed = developer_->result(source_, job.grade);  // already on the canvas
     job.start = info_.still ? 0 : start_;
     if (!info_.still) job.end = end_;
     QSettings saved;

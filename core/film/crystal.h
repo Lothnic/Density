@@ -133,11 +133,11 @@ void addCrystalNoise(Image& noise, const std::vector<float>& exposure, const Cry
 // The same fluctuations from the crystals themselves: every crystal of the area is developed, as
 // renderRegion does, and the density expected at the pixel's exposure is taken off. Light falls evenly over
 // each pixel. Runs in tiles on `device`; any x, y and size agree on shared pixels (but for a border of a few
-// um at the image's own edge). `progress` gets 0..1 between tiles, and may throw to stop. Returns the
+// um at the image's own edge). `watch` gets every finished tile, and may throw to stop. Returns the
 // number of crystals.
 uint64_t addEveryCrystal(Image& noise, const std::vector<float>& exposure, const CrystalSettings& settings,
                          uint32_t seed, int frame, int x, int y, double pitch, double amount,
-                         const std::function<void(double)>& progress = {}, CrystalDevice device = CrystalDevice::Auto);
+                         const CrystalWatch& watch = {}, CrystalDevice device = CrystalDevice::Auto);
 // The statistical noise for gold.comp: appends power[grainCount], sigma[grainCount] per dye, sets each dye's
 // noise key and the largest cloud sigma (um).
 void crystalNoiseTables(const CrystalSettings& s, uint32_t seed, int frame, double pitch, std::vector<float>& tables,

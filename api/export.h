@@ -5,6 +5,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "keyframes.h"
 #include "media.h"
 #include "settings.h"
+#include "stage.h"
 
 namespace fs = std::filesystem;
 
@@ -65,6 +67,8 @@ struct ExportJob {
     std::optional<double> end;  // default: clip duration
     std::string codec;          // codecs() key; "" = LUMEN_ENCODER, else x264
     bool audio = true;
+    CrystalWatch watch;         // a photo with every crystal: sees each tile of the negative, on the export's thread
+    std::shared_ptr<const Rgb8> developed;  // this photo and grade as already rendered in full: 8-bit formats write it as it is
 };
 struct ExportResult {
     std::optional<fs::path> output;  // nullopt when cancelled

@@ -252,12 +252,39 @@ int main() {
             return e;
         };
         Image all(w, h), statistical(w, h), again(w, h);
-        double last = 0;
-        const uint64_t crystals = addEveryCrystal(all, fields(w, h, 0), push, 9, 2, 0, 0, pitch, 1, [&](double v) {
-            CHECK(v >= last && v <= 1);
-            last = v;
+        Image dye(w, h);
+        double last = 0, worst = 0;
+        int loupes = 0;
+        uint64_t reported = 0;
+        const uint64_t crystals = addEveryCrystal(all, fields(w, h, 0), push, 9, 2, 0, 0, pitch, 1, [&](const CrystalProgress& t) {
+            CHECK(t.done > last && t.done <= 1);
+            last = t.done, reported = t.crystals;
+            CHECK(t.developed > 0 && t.developed < t.crystals);
+            for (int j = 0; j < t.height; ++j)
+                for (int i = 0; i < t.width; ++i)
+                    for (int c = 0; c < 3; ++c) dye.data[(size_t(t.y + j) * w + t.x + i) * 3 + c] = t.dye[(size_t(j) * t.width + i) * 3 + c];
+            if (!t.loupe) return;
+            // The loupe shows the tile's own crystals: its light averages to the density of the pixels it covers.
+            ++loupes;
+            const double cx = (t.x + t.width / 2.) * pitch, cy = (t.y + t.height / 2.) * pitch;
+            const double lw = t.loupeWidth * t.loupePitch, lh = t.loupeHeight * t.loupePitch;
+            const int x0 = int(std::ceil((cx - lw / 2) / pitch)), y0 = int(std::ceil((cy - lh / 2) / pitch)), side = int(pitch / t.loupePitch + .5);
+            const int ox = int(std::lround((x0 * pitch - cx + lw / 2) / t.loupePitch)), oy = int(std::lround((y0 * pitch - cy + lh / 2) / t.loupePitch));
+            for (int j = 0; (j + 1) * side + oy <= t.loupeHeight; ++j)
+                for (int i = 0; (i + 1) * side + ox <= t.loupeWidth; ++i)
+                    for (int c = 0; c < 3; ++c) {
+                        double light = 0;
+                        for (int v = 0; v < side; ++v)
+                            for (int u = 0; u < side; ++u)
+                                light += std::pow(10., -t.loupe[(size_t(oy + j * side + v) * t.loupeWidth + ox + i * side + u) * 3 + c]);
+                        const double fine = -std::log10(light / (side * side));
+                        const float coarse = t.dye[(size_t(y0 - t.y + j) * t.width + x0 - t.x + i) * 3 + c];
+                        worst = std::max(worst, std::fabs(fine - coarse));
+                    }
         }, CrystalDevice::Cpu);
-        CHECK(last == 1);
+        std::printf("  loupe against its pixels: %.3f D at most\n", worst);
+        CHECK(last == 1 && reported == crystals && loupes > 0 && worst < .1);
+        CHECK(*std::min_element(dye.data.begin(), dye.data.end()) > 0);
         const double perArea = double(crystals) / (w * h * pitch * pitch);
         std::printf("  %.0f crystals per um^2\n", perArea);
         CHECK(perArea > 75 && perArea < 92);
@@ -285,7 +312,7 @@ int main() {
         struct Stop {};
         bool stopped = false;
         try {
-            addEveryCrystal(again, fields(w, h, 0), push, 9, 2, 0, 0, pitch, 1, [](double) { throw Stop{}; }, CrystalDevice::Cpu);
+            addEveryCrystal(again, fields(w, h, 0), push, 9, 2, 0, 0, pitch, 1, [](const CrystalProgress&) { throw Stop{}; }, CrystalDevice::Cpu);
         } catch (const Stop&) { stopped = true; }
         CHECK(stopped);
     }

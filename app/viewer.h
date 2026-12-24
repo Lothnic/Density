@@ -118,6 +118,7 @@ class Viewer : public QObject {
     Q_PROPERTY(double split READ split WRITE setSplit NOTIFY compareChanged)
     Q_PROPERTY(int generation READ generation NOTIFY imageChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY imageChanged)
+    Q_PROPERTY(bool developed READ developed NOTIFY imageChanged)
     Q_PROPERTY(QString error READ error NOTIFY imageChanged)
     Q_PROPERTY(int channel READ channel WRITE setChannel NOTIFY scopeChanged)
     Q_PROPERTY(bool log READ log WRITE setLog NOTIFY scopeChanged)
@@ -140,6 +141,9 @@ public:
     QString rendererName() const { return rendererName_; }
     void setFrame(Rgb8 proxy, int frame, int span);  // seek/playback: same media, view kept
     void setGrade(const Settings& grade);  // an edit: re-render the same source (unchanged: nothing)
+    // The photo developed in full with the grade as it is: shown instead of the preview until an edit.
+    void setDeveloped(std::shared_ptr<const Rgb8> picture);
+    bool developed() const { return developed_ != nullptr; }
     std::shared_ptr<const Rgb8> frame() const { return full_ ? full_ : proxy_; }  // the source: full still, else the frame
     int exposure() const { return frame_; }  // film exposure index of frame()
     QImage sourceImage() const;
@@ -196,6 +200,7 @@ private:
     QThreadPool pool_;
     std::shared_ptr<const Rgb8> proxy_ = std::make_shared<Rgb8>();
     std::shared_ptr<const Rgb8> full_;  // keep a running detail job alive across media changes
+    std::shared_ptr<const Rgb8> developed_;
     bool useFull_ = false, welcome_ = false;
     QString rendererName_ = QStringLiteral("CPU / C++20");
     Settings grade_;

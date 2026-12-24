@@ -913,7 +913,7 @@ void addCrystalNoise(Image& noise, const std::vector<float>& exposure, const Cry
 }
 
 uint64_t addEveryCrystal(Image& noise, const std::vector<float>& exposure, const CrystalSettings& s, uint32_t seed,
-                         int frame, int x, int y, double pitch, double amount, const std::function<void(double)>& progress,
+                         int frame, int x, int y, double pitch, double amount, const CrystalWatch& watch,
                          CrystalDevice device) {
     const int w = noise.width, h = noise.height;
     if (w <= 0 || h <= 0 || exposure.size() != noise.data.size() || !(pitch > 0))
@@ -928,7 +928,9 @@ uint64_t addEveryCrystal(Image& noise, const std::vector<float>& exposure, const
 #endif
     // Pixels around a tile whose crystals reach into it.
     const int border = int(std::ceil((6 * d.sigma + 2) / pitch)) + 1;
-    uint64_t crystals = 0;
+    CrystalProgress seen;
+    std::vector<float> dye, loupe;
+    auto looked = std::chrono::steady_clock::time_point{};
     // Tiles agree for any size. Their size follows the time they take: long enough to hide the cost of a
     // submission and the border, short enough that the desktop stays usable and no driver watchdog fires.
     double side = 256;  // um
@@ -937,7 +939,6 @@ uint64_t addEveryCrystal(Image& noise, const std::vector<float>& exposure, const
         const auto start = std::chrono::steady_clock::now();
         int tiles = 0;
         for (int tx = 0; tx < w; tx += step, ++tiles) {
-            if (progress) progress((ty + double(th) * tx / w) / h);
             const int tw = std::min(step, w - tx);
             const int bx = std::max(tx - border, 0), by = std::max(ty - border, 0);
             const int bw = std::min(tx + tw + border, w) - bx, bh = std::min(ty + th + border, h) - by;
@@ -947,31 +948,36 @@ uint64_t addEveryCrystal(Image& noise, const std::vector<float>& exposure, const
                 for (int j = 0; j < bh; ++j)
                     for (int i = 0; i < bw; ++i)
                         planes[(size_t(L) * bh + j) * bw + i] = exposure[((size_t(by) + j) * w + bx + i) * 3 + stock.layers[L].dye];
-            std::vector<double> prm = setup(stock, d, long(x) + tx, long(y) + ty, pitch, tw, th);
-            prm[C_LEFT] = (double(x) + bx) * pitch, prm[C_TOP] = (double(y) + by) * pitch, prm[C_IPITCH] = 1 / pitch;
-            prm[C_BW] = bw, prm[C_BH] = bh, prm[C_STEP] = 1;
-            setPlanes(prm, area);
-            std::vector<double> density(3 * n);
             std::vector<uint64_t> counts(9, 0);
+            // The dye of the crystals in `gw` x `gh` pixels of `px` um from grid point (gx, gy), under this tile's light.
+            const auto developed = [&](long gx, long gy, double px, int gw, int gh) {
+                std::vector<double> prm = setup(stock, d, gx, gy, px, gw, gh);
+                prm[C_LEFT] = (double(x) + bx) * pitch, prm[C_TOP] = (double(y) + by) * pitch, prm[C_IPITCH] = 1 / pitch;
+                prm[C_BW] = bw, prm[C_BH] = bh, prm[C_STEP] = 1;
+                setPlanes(prm, area);
+                const size_t cells = size_t(gw) * gh;
+                std::vector<double> density(3 * cells);
 #ifdef WITH_VULKAN
-            if (device != CrystalDevice::Cpu) try {
-                const Developed gpu = developOnGpu(stock, prm, planes, key);
-                for (int L = 0; L < int(prm[C_LAYERS]); ++L)
-                    addDye(prm, L, gpu.longs(gpu.push.density) + L * n, 0x1p-32, n, density.data());
-                std::copy_n(gpu.longs(gpu.push.counts), 9, counts.begin());
-            } catch (const std::exception&) {
-                if (device == CrystalDevice::Vulkan) throw;
-                device = CrystalDevice::Cpu;
-            }
+                if (device != CrystalDevice::Cpu) try {
+                    const Developed gpu = developOnGpu(stock, prm, planes, key);
+                    for (int L = 0; L < int(prm[C_LAYERS]); ++L)
+                        addDye(prm, L, gpu.longs(gpu.push.density) + L * cells, 0x1p-32, cells, density.data());
+                    std::copy_n(gpu.longs(gpu.push.counts), 9, counts.begin());
+                    return density;
+                } catch (const std::exception&) {
+                    if (device == CrystalDevice::Vulkan) throw;
+                    device = CrystalDevice::Cpu;
+                }
 #endif
-            if (device == CrystalDevice::Cpu) {
                 CrystalInspect tally;
-                tally.counts.assign(9, 0), tally.developed.assign(n, 0);
+                tally.counts.assign(9, 0), tally.developed.assign(cells, 0);
                 simulate(prm, planes.data(), key, -1, density, &tally);
                 counts = tally.counts;
-            }
+                return density;
+            };
+            const std::vector<double> density = developed(long(x) + tx, long(y) + ty, pitch, tw, th);
             for (int L = 0; L < 3; ++L) {
-                crystals += counts[size_t(L) * 3];
+                seen.crystals += counts[size_t(L) * 3], seen.developed += counts[size_t(L) * 3 + 2];
                 const int dye = stock.layers[L].dye;
                 for (int j = 0; j < th; ++j)
                     for (int i = 0; i < tw; ++i) {
@@ -979,13 +985,33 @@ uint64_t addEveryCrystal(Image& noise, const std::vector<float>& exposure, const
                         noise.data[p] = float(amount * (density[(size_t(L) * th + j) * tw + i] - lookup(grain->mean[L], exposure[p])));
                     }
             }
+            if (!watch) continue;
+            const auto perPixel = [&](const std::vector<double>& layers, std::vector<float>& out) {
+                const size_t cells = layers.size() / 3;
+                out.resize(layers.size());
+                for (int L = 0; L < 3; ++L)
+                    for (size_t i = 0; i < cells; ++i) out[i * 3 + stock.layers[L].dye] = float(layers[L * cells + i]);
+            };
+            perPixel(density, dye);
+            seen.done = (ty + double(th) * (tx + tw) / w) / h;
+            seen.x = tx, seen.y = ty, seen.width = tw, seen.height = th, seen.dye = dye.data();
+            seen.fullWidth = w, seen.fullHeight = h;
+            seen.loupe = nullptr;
+            if (const auto now = std::chrono::steady_clock::now(); now - looked > std::chrono::milliseconds(500)) {
+                looked = now;
+                constexpr double fine = .2;  // um
+                constexpr int lw = 200, lh = 150;
+                perPixel(developed(std::lround((x + tx + tw / 2.) * pitch / fine) - lw / 2,
+                                   std::lround((y + ty + th / 2.) * pitch / fine) - lh / 2, fine, lw, lh), loupe);
+                seen.loupe = loupe.data(), seen.loupeWidth = lw, seen.loupeHeight = lh, seen.loupePitch = fine;
+            }
+            watch(seen);
         }
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() / tiles;
         side = std::clamp(side * std::clamp(std::sqrt(.1 / std::max(seconds, 1e-6)), .25, 4.), 64., 4000.);
         ty += th;
     }
-    if (progress) progress(1);
-    return crystals;
+    return seen.crystals;
 }
 
 Image renderStatistical(const CrystalStock& stock, const CrystalSettings& s, uint32_t seed, int frame, int fullWidth,

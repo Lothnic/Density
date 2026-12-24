@@ -9,10 +9,10 @@ set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(lumenapp URI Lumen VERSION 1.0 RESOURCE_PREFIX /qt/qml OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Lumen
   QML_FILES qml/Main.qml qml/Theme.qml qml/Adjustments.qml qml/Module.qml qml/ControlRow.qml qml/CurveEditor.qml
     qml/HslMixer.qml qml/ProfileDialog.qml qml/ViewerCanvas.qml qml/ScopePanel.qml qml/InspectorDialog.qml qml/Transport.qml qml/Microscope.qml
-    qml/PixelBox.qml qml/PixelIcon.qml qml/PixelDither.qml qml/PixelCombo.qml
+    qml/PixelBox.qml qml/PixelIcon.qml qml/PixelDither.qml qml/PixelCombo.qml qml/DevelopingCard.qml
     library/LibraryWorkspace.qml library/RecipesPanel.qml library/DeliverWorkspace.qml library/PanelButton.qml library/PanelCheck.qml
     library/FilmsPanel.qml library/IconButton.qml qml/ShortcutsDialog.qml qml/Help.js
-  SOURCES app.h app.cpp desk.h desk.cpp grade.h grade.cpp viewer.h viewer.cpp motion.h motion.cpp microscopemodel.h microscopemodel.cpp
+  SOURCES app.h app.cpp desk.h desk.cpp grade.h grade.cpp viewer.h viewer.cpp developing.h developing.cpp motion.h motion.cpp microscopemodel.h microscopemodel.cpp
     library/workspaces.h library/workspaces.cpp
   RESOURCES fonts/PixelifySans.ttf fonts/Silkscreen-Regular.ttf
   IMPORTS QtQuick.Dialogs)
@@ -76,6 +76,12 @@ target_include_directories(test_viewer PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 target_compile_definitions(test_viewer PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME viewer COMMAND test_viewer WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(viewer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+add_executable(test_developing ${PROJECT_SOURCE_DIR}/tests/test_developing.cpp)
+target_link_libraries(test_developing PRIVATE lumenapp lumenappplugin)
+target_include_directories(test_developing PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+add_test(NAME developing COMMAND test_developing WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(developing PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;${shell_env}")
 
 add_executable(test_motion ${PROJECT_SOURCE_DIR}/tests/test_motion.cpp)
 target_link_libraries(test_motion PRIVATE lumenapp lumenappplugin Qt6::Test)

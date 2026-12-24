@@ -15,6 +15,7 @@ Rectangle {
     property alias source: deliver.source
     property alias grade: deliver.grade
     property alias edit: deliver.edit    // a GradeModel: its settings and keyframes at enqueue
+    property alias filmDeveloper: deliver.developer  // shows photos that develop every crystal
     property alias start: deliver.start  // in and out points of a clip
     property alias end: deliver.end
 
@@ -127,6 +128,26 @@ Rectangle {
             Layout.fillHeight: true
             spacing: 8
             Caption { text: "Exports"; Layout.topMargin: 32 }
+            // An export that develops every crystal: its negative and what the engine is doing.
+            Loader {
+                id: film
+                active: deliver.developer !== null && deliver.developer.running && deliver.developer.exporting
+                visible: active
+                Layout.fillWidth: true
+                Layout.preferredHeight: active ? item.implicitHeight : 0
+                sourceComponent: ColumnLayout {
+                    spacing: 8
+                    Image {
+                        objectName: "exportNegative"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(root.height * 0.42, 420)
+                        fillMode: Image.PreserveAspectFit
+                        source: developer.progress > 0 ? "image://developer/negative/" + developer.generation : ""  // nothing to see before the first tile
+                        cache: false
+                    }
+                    DevelopingCard { cancellable: false; Layout.fillWidth: true }
+                }
+            }
             ListView {
                 id: queue
                 objectName: "queue"

@@ -6,6 +6,7 @@
 #include <memory>
 #include <QQmlContext>
 #include "desk.h"
+#include "developing.h"
 #include "lut.h"
 #include "motion.h"
 #include "viewer.h"
@@ -77,6 +78,9 @@ Desk* setupEngine(QQmlEngine& engine) {
     auto* desk = new Desk(*grade, *viewer, &engine);
     engine.rootContext()->setContextProperty("desk", desk);
     engine.rootContext()->setContextProperty("transport", transport);
+    auto* developer = new FilmDeveloper(*desk, *grade, *viewer, &engine);
+    engine.rootContext()->setContextProperty("developer", developer);
+    engine.addImageProvider("developer", new DeveloperImages(developer));
     engine.addImageProvider("motion", new MotionImageProvider(transport));
     // main.Desk.load: opened media reaches the transport with the edit's trims, the playhead at the
     // in point (a still leaves it unloaded, as 1.0 hides it). Seek and playback frames render with the

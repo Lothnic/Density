@@ -435,6 +435,7 @@ ApplicationWindow {
                         visible: desk.workspace === 5
                         source: desk.mediaPath
                         edit: window.gradeModel
+                        filmDeveloper: developer
                         start: window.transportBackend.inPoint
                         end: window.transportBackend.outPoint
                         // A new source resets the model's range after the transport took the edit's
@@ -463,6 +464,7 @@ ApplicationWindow {
                         Accessible.name: text
                         Timer { id: fade; interval: 2600 }
                         Connections { target: window.gradeModel; function onNotice(text) { toast.show(text) } }
+                        Connections { target: developer; function onFinished(text) { toast.show(text) } }
                     }
                 }
                 // main.Desk: the transport row sits under the canvas whenever a clip is open, so the

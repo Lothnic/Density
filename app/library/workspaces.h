@@ -12,6 +12,7 @@
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 #include <atomic>
+#include "developing.h"
 #include "export.h"
 #include "grade.h"
 #include "library.h"
@@ -249,6 +250,7 @@ public:
 
     void add(ExportJob job);
     Q_INVOKABLE void cancel(int row);  // queued: never runs; running: cancel requested
+    void setDeveloper(FilmDeveloper* d) { developer_ = d; }  // shows photos that develop every crystal
 
 signals:
     void runningChanged();
@@ -260,6 +262,7 @@ private:
     void finish(int row, const ExportResult& r, const QString& error);
     void changed(int row);
     std::vector<Entry> jobs_;
+    QPointer<FilmDeveloper> developer_;
     QThread* worker_ = nullptr;
     std::atomic<bool> cancel_ = false;
 };
@@ -287,6 +290,7 @@ class DeliverModel : public QObject {
     Q_PROPERTY(double end READ end WRITE setEnd NOTIFY rangeChanged)
     Q_PROPERTY(ExportQueue* queue READ queue CONSTANT)
     Q_PROPERTY(QObject* edit MEMBER edit_ NOTIFY gradeChanged)  // a GradeModel: overrides grade and keyframes
+    Q_PROPERTY(QObject* developer READ developer WRITE setDeveloper NOTIFY gradeChanged)  // a FilmDeveloper
 public:
     explicit DeliverModel(QObject* parent = nullptr);
     ~DeliverModel() override;
@@ -316,6 +320,8 @@ public:
     double end() const { return end_; }
     void setEnd(double e) { end_ = e; emit rangeChanged(); }
     ExportQueue* queue() { return &queue_; }
+    QObject* developer() const;
+    void setDeveloper(QObject* d);
 
     // Where the save dialog starts: the last export's folder (else the source's), and a free name made
     // from the source and its film, so repeated exports never collide.
@@ -349,6 +355,7 @@ private:
     Settings grade_;
     Keyframes keyframes_;
     QPointer<QObject> edit_;
+    QPointer<FilmDeveloper> developer_;
     double start_ = 0, end_ = 0;
     ExportQueue queue_;
 };

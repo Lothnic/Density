@@ -296,6 +296,7 @@ QImage Viewer::sourceImage() const { return toQImage(Rgb8(*proxy_)); }
 
 void Viewer::setFrame(Rgb8 next, int frame, int span) {
     proxy_ = std::make_shared<const Rgb8>(std::move(next));
+    developed_.reset();
     const Rgb8& proxy = *proxy_;
     frame_ = frame;
     span_ = span;
@@ -311,7 +312,13 @@ void Viewer::setFrame(Rgb8 next, int frame, int span) {
 void Viewer::setGrade(const Settings& grade) {
     if (proxy_->width && grade.numbers() == grade_.numbers() && grade.texts() == grade_.texts()) return;
     grade_ = grade;
+    developed_.reset();
     render(true);
+}
+
+void Viewer::setDeveloped(std::shared_ptr<const Rgb8> picture) {
+    developed_ = std::move(picture);
+    render();
 }
 
 void Viewer::render(bool quick) {
@@ -323,7 +330,7 @@ void Viewer::render(bool quick) {
     FrameInfo f;
     f.frame = frame_;
     f.span = span_;
-    pool_.start([this, job, quick = quick && useFull_, proxy = proxy_, source = useFull_ ? full_ : proxy_, grade = grade_, f, welcome = welcome_] {
+    pool_.start([this, job, quick = quick && useFull_, proxy = proxy_, source = useFull_ ? full_ : proxy_, developed = developed_, grade = grade_, f, welcome = welcome_] {
         QString error;
         QString label = QString::fromLatin1(cpuLabel);
         const auto show = [&](Pair p, bool last) {
@@ -366,7 +373,7 @@ void Viewer::render(bool quick) {
                     kept.scope = ::histogram(kept.image);
                 }
                 p.original = kept.image, p.scopes[1] = kept.scope;
-                p.graded = toQImage(graph.run8(*from, grade, f));
+                p.graded = toQImage(developed ? Rgb8(*developed) : graph.run8(*from, grade, f));
                 p.scopes[0] = ::histogram(p.graded);
                 return p;
             };

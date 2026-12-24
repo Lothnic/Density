@@ -70,6 +70,8 @@ public:
     Q_INVOKABLE void remember();
     Q_INVOKABLE void adjust(const QString& k, int v, bool dragging = false);  // main.Desk.adjust
     Q_INVOKABLE void choice(const QString& k, int v);                         // main.Desk.choice
+    bool goldStock() const;    // the film in use is Harvest 200, the one with a crystal model
+    void toEveryCrystal();     // physical Harvest 200, every crystal, some grain: one undo step
     Q_INVOKABLE void entry(const QString& k, const QString& text);            // filmlab.entry
     Q_INVOKABLE void reset(const QString& module);                            // filmlab.reset
     Q_INVOKABLE bool edited(const QString& module) const;                     // any control off its default
@@ -110,6 +112,7 @@ signals:
     void notice(const QString& text);   // what undo, redo or a reset just did, shown briefly on the canvas
 
 private:
+    void toGold();  // Harvest 200 with its usual texture, unless it is in use
     void set(const std::string& k, double v) { p_ = p_.with(k, v); }
     void sync();  // main.Desk.sync: re-key keyed controls, publish
     double now() const { return video_ ? time_ : 0; }

@@ -288,14 +288,32 @@ void GradeModel::adjust(const QString& k, int v, bool dragging) {
     sync();
 }
 
+bool GradeModel::goldStock() const {
+    const Stock* r = stock();
+    return r && r->key == "GOLD_200";
+}
+
+void GradeModel::toGold() {
+    if (goldStock()) return;
+    set("Stock", stockIndex("GOLD_200"));
+    for (auto [key, x] : {std::pair{"Grain", 32}, {"Size", 4}, {"Halation", 15}, {"Mix", 100}}) set(key, x);
+}
+
 void GradeModel::choice(const QString& k, int v) {
     remember();
-    const Stock* r = stock();
-    if (k == "Renderer" && v == 1 && !(r && r->key == "GOLD_200")) {
-        set("Stock", stockIndex("GOLD_200"));
-        for (auto [key, x] : {std::pair{"Grain", 32}, {"Size", 4}, {"Halation", 15}, {"Mix", 100}}) set(key, x);
-    }
+    if (k == "Renderer" && v == 1) toGold();
     set(k.toStdString(), v);
+    sync();
+}
+
+void GradeModel::toEveryCrystal() {
+    if (goldStock() && value("Renderer") == 1 && value("Discrete sites") == 3 && value("Grain") > 0 && !value("Bypass Stock")) return;
+    remember();
+    toGold();
+    set("Renderer", 1);
+    set("Discrete sites", 3);
+    set("Bypass Stock", 0);
+    if (!value("Grain")) set("Grain", 100);
     sync();
 }
 

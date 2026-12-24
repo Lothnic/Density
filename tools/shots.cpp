@@ -1,4 +1,5 @@
 // Screenshots of the shell for UI review (docs/2.1-shots), light and dark. Not a test.
+//   shots --develop DIR photo|edit.lumen [width height]: the develop view of a photo while it works, and after.
 //   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software build/rel/app/shots docs/2.1-shots [photo]
 // With a photo, also on that photo: photo (Film Lab), search (films), split (before/after), keys (the
 // shortcuts sheet) and deliver (one finished export).
@@ -14,6 +15,7 @@
 #include <functional>
 #include "app.h"
 #include "desk.h"
+#include "developing.h"
 #include "viewer.h"
 #include "workspaces.h"
 
@@ -34,7 +36,7 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle("Basic");
     const QString out = argc > 1 ? argv[1] : "docs/2.1-shots";
-    QDir().mkpath(out);
+    if (out != "--develop") QDir().mkpath(out);
     QQmlApplicationEngine engine;
     setupEngine(engine);
     engine.loadFromModule("Lumen", "Main");
@@ -51,6 +53,46 @@ int main(int argc, char** argv) {
         t.restart();
         do settle(100); while (((films && films->rendering()) || (looks && looks->rendering())) && t.elapsed() < 60000);
     };
+    if (out == "--develop" && argc > 3) {
+        const QDir dir(argv[2]);
+        window->resize(argc > 5 ? QSize(QString(argv[4]).toInt(), QString(argv[5]).toInt()) : QSize(1440, 900));
+        window->show();
+        ready();
+        desk->openPath(QString::fromLocal8Bit(argv[3]));
+        while (desk->opening()) settle(50);
+        ready();
+        auto* film = engine.rootContext()->contextProperty("developer").value<FilmDeveloper*>();
+        if (!film || !film->available()) return 2;
+        window->grabWindow().save(dir.filePath("develop-0.png"));
+        film->start();
+        settle(60);
+        window->grabWindow().save(dir.filePath("develop-1.png"));
+        for (double at : {.15, .6}) {
+            while (film->running() && film->progress() < at) settle(50);
+            window->grabWindow().save(dir.filePath(QString("develop-%1.png").arg(int(at * 100))));
+        }
+        while (film->running()) settle(50);
+        ready();
+        window->grabWindow().save(dir.filePath("develop-end.png"));
+        settle(1500);
+        window->grabWindow().save(dir.filePath("develop-done.png"));
+        desk->requestExport();
+        const QString target = dir.filePath("develop-export.jpg");
+        auto* deliver = window->findChild<DeliverModel*>();
+        QElapsedTimer t;
+        t.start();
+        QFile::remove(target);
+        std::printf("%s\n", qPrintable(deliver->enqueue(target)));
+        while (deliver->queue()->running()) settle(20);
+        std::printf("export after developing: %lld ms\n", static_cast<long long>(t.elapsed()));
+        engine.rootContext()->contextProperty("grade").value<GradeModel*>()->adjust("Seed", 7);  // another negative: this export develops it
+        deliver->enqueue(dir.filePath("develop-export2.jpg"));
+        while (deliver->queue()->running() && film->progress() < .5) settle(50);
+        window->grabWindow().save(dir.filePath("develop-exporting.png"));
+        deliver->queue()->cancel(1);
+        while (deliver->queue()->running()) settle(50);
+        return 0;
+    }
     // Every shot in both colour sets: pixel-light-<name>-<width>.png and pixel-dark-<name>-<width>.png.
     QObject* theme = engine.singletonInstance<QObject*>("Lumen", "Theme");
     if (!theme) return 1;

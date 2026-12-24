@@ -39,8 +39,8 @@ static int render(int argc, char** argv) {
     FrameInfo f;
     f.span = std::max(in.width, in.height);
     int shown = 0;
-    const std::function<void(double)> crystals = [&](double done) {  // "Discrete sites=3"
-        if (const int v = int(100 * done); v >= shown + 5) shown = v, std::fprintf(stderr, "crystals %d%%\n", v);
+    const CrystalWatch crystals = [&](const CrystalProgress& tile) {  // "Discrete sites=3"
+        if (const int v = int(100 * tile.done); v >= shown + 5) shown = v, std::fprintf(stderr, "crystals %d%%\n", v);
     };
     f.crystals = &crystals;
     Image out = Graph().run(in, withStock(Settings(grade), stocks), f);
