@@ -55,13 +55,16 @@ constexpr int grainCount = 181;
 
 struct CrystalStock {
     uint32_t id = 1;                 // hashed with the seed: different stocks draw different crystals
+    const gold::Stock* film = &gold::goldStock();  // curves, spectra and glow the crystals are fitted to
     std::vector<CrystalLayer> layers;
     bool mono = false;               // one panchromatic silver layer, scanned as neutral density
     float fog = .003f;               // chance an unexposed crystal develops at nominal development
-    float cloud = .4f, growth = .7f; // dye cloud sigma per um of crystal diameter: at zero development, added at nominal
+    // Dye cloud sigma per um of crystal diameter: at zero development, and added at nominal. The grain's noise then
+    // falls with spatial frequency as real film's does (docs/crystal.md, "Dye cloud size").
+    float cloud = .85f, growth = 1.45f;
 };
 
-CrystalStock colourStock();  // three layers calibrated to the gold model's grey and maximum density
+CrystalStock colourStock(const gold::Stock& film = gold::goldStock());  // the film's three layers, calibrated to its curves
 CrystalStock monoStock();    // one 5 um panchromatic layer
 // Fits sensitivity, photons and yield of every layer to its grey, gamma and dmax targets. Call after editing a layer.
 void calibrate(CrystalStock& stock);
@@ -99,10 +102,8 @@ struct CrystalInspect {
     std::vector<uint64_t> counts;    // per layer: crystals, latent, developed, centred in the output
 };
 
-// Where renderRegion runs. Auto: Vulkan compute (crystal.comp) when a device with 64-bit integer,
-// float and atomic support is present, else the CPU. Crystals in the inspection box are listed on
-// the CPU either way (only the cells inside the box are revisited).
-enum class CrystalDevice { Auto, Cpu, Vulkan };
+// CrystalDevice (gold.h): crystals in the inspection box are listed on the CPU either way (only the cells inside
+// the box are revisited).
 
 // Margin (image pixels) a region needs so that its pixels equal the full-frame render.
 int crystalMargin(const CrystalStock& stock, const CrystalSettings& s, int fullWidth, int fullHeight);
@@ -126,10 +127,11 @@ constexpr double widePixel = 1e9;
 void grainRecord(const CrystalStock& stock, int layer, const CrystalSettings& s, std::vector<float>& mean,
                  std::vector<float>& power, std::vector<float>& sigma, double pixel = widePixel);
 
-// Gold production path. Exposure is interleaved layer H after EV, projection and backing
+// Production path for photos. Exposure is interleaved layer H after EV, projection and backing
 // reflection. Write signed developed-density fluctuations (no mean or scanner pass).
 void addCrystalNoise(Image& noise, const std::vector<float>& exposure, const CrystalSettings& settings,
-                     uint32_t seed, int frame, int x, int y, double pitch, double amount);
+                     uint32_t seed, int frame, int x, int y, double pitch, double amount,
+                     const gold::Stock& film = gold::goldStock());
 // The same fluctuations from the crystals themselves: every crystal of the area is developed, as
 // renderRegion does, and the density expected at the pixel's exposure is taken off. Light falls evenly over
 // each pixel. Runs in tiles on `device`; any x, y and size agree on shared pixels (but for a border of a few
@@ -137,7 +139,8 @@ void addCrystalNoise(Image& noise, const std::vector<float>& exposure, const Cry
 // number of crystals.
 uint64_t addEveryCrystal(Image& noise, const std::vector<float>& exposure, const CrystalSettings& settings,
                          uint32_t seed, int frame, int x, int y, double pitch, double amount,
-                         const CrystalWatch& watch = {}, CrystalDevice device = CrystalDevice::Auto);
+                         const CrystalWatch& watch = {}, CrystalDevice device = CrystalDevice::Auto,
+                         const gold::Stock& film = gold::goldStock());
 // The statistical noise for gold.comp: appends power[grainCount], sigma[grainCount] per dye, sets each dye's
 // noise key and the largest cloud sigma (um).
 void crystalNoiseTables(const CrystalSettings& s, uint32_t seed, int frame, double pitch, std::vector<float>& tables,
@@ -146,6 +149,8 @@ void crystalNoiseTables(const CrystalSettings& s, uint32_t seed, int frame, doub
 // Datasheet-style measurements on a uniformly exposed patch of one layer.
 // Expected (not sampled) dye density at relative exposure h through a wide aperture.
 double expectedDensity(const CrystalStock& stock, int layer, double h, const CrystalSettings& s = {});
+// Share of the contrast of a fine pattern, `frequency` cycles/mm, that the dye clouds keep around relative exposure h.
+double cloudResponse(const CrystalStock& stock, int layer, double h, double frequency);
 // Simulated dye density map of a side x side um patch at relative exposure h, `pixel` um per sample.
 std::vector<float> densityPatch(const CrystalStock& stock, int layer, double h, uint32_t seed, double side,
                                 double pixel, const CrystalSettings& s = {});
@@ -158,3 +163,23 @@ Granularity granularity(const CrystalStock& stock, int layer, uint32_t seed, con
 // Radially averaged noise power spectrum of an n x n density map (n a power of two is not required):
 // pairs of (cycles/mm, power in density^2 um^2), from the mean-removed map.
 std::vector<std::pair<double, double>> noisePower(const std::vector<float>& map, int n, double pixel);
+
+// A spot of a photo whose every crystal was developed (addEveryCrystal), for looking closer (gold::closer).
+struct CrystalSpot {
+    int x = 0, y = 0, width = 0, height = 0;  // pixels of the photo `exposure` and `curve` cover, interleaved
+    const float* exposure = nullptr;          // layer H, as addEveryCrystal takes it
+    const float* curve = nullptr;             // the dye density the photo has there before its grain
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;       // of those, the pixels the view touches. The others only border them.
+    double pitch = 0;                         // um per pixel of the photo
+    long gx = 0, gy = 0;                      // the view's first point on the film, in points of `px` um
+    double px = 0;                            // um per point, at most `pitch`
+};
+// Pixels of the photo around the view whose crystals reach into it.
+int crystalBorder(const CrystalSettings& s, double pitch, const gold::Stock& film = gold::goldStock());
+// Fills `view` with the dye density of those same crystals at px um. The photo's pixels hold a little more or less dye
+// than the crystals drawn finely (the film's own curve, and the shortcut for light between clouds), so the dye in each
+// is scaled until the light through it is the photo's. Points outside x0..x1, y0..y1 stay 0. `between` is called
+// before every tile, at most .05 s apart on a graphics card; throwing from it gives up.
+void drawCrystals(Image& view, const CrystalSpot& spot, const CrystalSettings& s, uint32_t seed, int frame,
+                  CrystalDevice device = CrystalDevice::Auto, const gold::Stock& film = gold::goldStock(),
+                  const std::function<void()>& between = {});

@@ -5,10 +5,12 @@
 #include "blur_comp.h"
 #include "bytes_comp.h"
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <mutex>
 #include <memory>
 #include <stdexcept>
+#include <thread>
 #include <unordered_map>
 #ifdef __linux__
 #include <sys/mman.h>
@@ -16,8 +18,11 @@
 namespace {
 using namespace std;
 bool lost=false;  // VK_ERROR_DEVICE_LOST seen: gpu() builds a new device next time
+int pretend=0;    // dispatches still to be lost on purpose (loseDevice)
 void check(VkResult r){
     lost|=r==VK_ERROR_DEVICE_LOST;
+    if(r==VK_ERROR_DEVICE_LOST)throw runtime_error("The graphics card stopped answering. Try again; if it keeps happening, restart the computer.");
+    if(r==VK_ERROR_OUT_OF_DEVICE_MEMORY)throw runtime_error("The graphics card has no memory left. Close other programs that use it and try again.");
     if(r!=VK_SUCCESS)throw runtime_error("Vulkan status "+to_string(r));
 }
 struct Buffer {
@@ -310,6 +315,7 @@ struct GPU {
         submit.commandBufferCount=1;submit.pCommandBuffers=&cb;
         check(vkQueueSubmit(queue,1,&submit,VK_NULL_HANDLE));
         check(vkQueueWaitIdle(queue));
+        if(pretend && pretend--)check(VK_ERROR_DEVICE_LOST);
         memcpy(host,mapped,bytes);
     }
 };
@@ -329,6 +335,7 @@ unique_ptr<GPU>& holder(){
 // Callers hold renderLock.
 GPU& gpu(){
     static string error;
+    static bool worked=false;  // a card that was there comes back: only a computer without one is told so for good
     auto& g=holder();
     if(!error.empty())throw runtime_error(error);
     if(lost)g.reset(),lost=false;
@@ -337,7 +344,8 @@ GPU& gpu(){
             auto result=make_unique<GPU>();
             result->init();
             g=move(result);
-        }catch(const exception& e){error=e.what();throw;}
+            worked=true;
+        }catch(const exception& e){if(!worked)error=e.what();throw;}
     }
     return *g;
 }
@@ -353,7 +361,21 @@ void crystalDispatch(void* host,size_t bytes,const CrystalPush& push,uint32_t ce
     // crystal.comp pass 0: 8 x 8 invocations of one cell each, a slice per um of depth over all layers.
     const uint32_t groups[3][3]={{(cellsX+7)/8,(cellsY+7)/8,cellsZ},{uint32_t(push.room+63)/64,1,1},{(width+7)/8,(height+7)/8,1}};
     std::lock_guard lock(renderLock);
-    gpu().crystal(host,bytes,push,groups);
+    // Drivers can lose the card through no fault of ours (NVIDIA's did twice in a day of constant developing). Nothing is
+    // written to `host` before the end, so the same tile starts again on a new device, up to 5 times in 3 seconds.
+    bool down=false;
+    for(int again=0;;++again){
+        try{return gpu().crystal(host,bytes,push,groups);}
+        catch(const std::runtime_error&){
+            down|=lost;
+            if(!down || again==4)throw;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200<<again));
+    }
+}
+void loseDevice(int times){
+    std::lock_guard lock(renderLock);
+    pretend=times;
 }
 
 GpuFrame::GpuFrame(Image& host,const Image* source,const Rgb8* bytes):host(host),src(source),src8(bytes){

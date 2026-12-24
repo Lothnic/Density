@@ -54,6 +54,8 @@ struct CrystalPush {
 };
 // Runs crystal.comp on host[bytes] in place: the cell pass over cellsX x cellsY columns of cellsZ cells (all layers), then
 // the scan over width x height. Throws when the device lacks 64-bit integers, doubles or int64 atomics.
+// Survives a driver that loses the card.
 void crystalDispatch(void* host, size_t bytes, const CrystalPush& push, uint32_t cellsX, uint32_t cellsY, uint32_t cellsZ,
                      uint32_t width, uint32_t height);
+void loseDevice(int times);  // for tests: the next so many dispatches find the card lost
 #endif

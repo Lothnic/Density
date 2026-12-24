@@ -6,6 +6,7 @@
 #include <bit>
 #include <chrono>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -91,13 +92,13 @@ std::vector<Coating> coatings(const CrystalStock& stock, int only = -1) {
         c.layer = L, c.dye = l.dye, c.tabular = l.tabular, c.aspect = l.aspect, c.qe = l.qe;
         // Relative sensitivity of gold latent class r: its rate over the middle rate, to the power of the
         // layer's calibrated spread exponent.
-        const double middle = std::sqrt(double(gold::classRate(0)) * gold::classRate(gold::classes - 1));
-        for (int r = 0; r < gold::classes; ++r) c.rate[r] = std::pow(gold::classRate(r) / middle, l.sensitivity);
+        const double middle = std::sqrt(double(stock.film->rate[0]) * stock.film->rate[gold::classes - 1]);
+        for (int r = 0; r < gold::classes; ++r) c.rate[r] = std::pow(stock.film->rate[r] / middle, l.sensitivity);
         if (l.parts.empty()) {
             c.bottom = l.bottom, c.top = l.top, c.fraction = l.fraction, c.diameter = l.diameter, c.spread = l.spread;
             c.photons = l.photons, c.yield = l.yield;
             // Sensitivity classes drawn with probability proportional to the class's gold dye mass.
-            for (int r = 0; r < gold::classes; ++r) c.share[r] = gold::classMass(r, l.dye);
+            for (int r = 0; r < gold::classes; ++r) c.share[r] = stock.film->mass[r][l.dye];
             out.push_back(c);
         }
         for (const CrystalPart& p : l.parts) {
@@ -233,21 +234,22 @@ double coatingSlope(const Coating& l, double x, double shade) {
     return l.limit > 0 ? (coating(l, x + e, shade) - coating(l, std::max(x - e, 0.), shade)) / (x + e - std::max(x - e, 0.)) : 1;
 }
 
-// Fits the coatings of a layer to gold's curve for its dye at nominal development: the shares of the
+// Fits the coatings of a layer to the film's curve for its dye at nominal development: the shares of the
 // sensitivity classes and the yields, by non-negative least squares (Gauss-Newton on the coupler limits).
 // Sizes, silver and limits, which set the grain, stay as given.
-void fitCoatings(CrystalLayer& l, const Develop& d) {
+void fitCoatings(CrystalLayer& l, const Develop& d, const gold::Stock& film) {
     constexpr int points = 66, classes = gold::classes;
     const int parts = int(l.parts.size()), n = parts * classes;
     CrystalStock one;
+    one.film = &film;
     l.sensitivity = 1;
     for (CrystalPart& p : l.parts) {
         if (!(p.top > p.bottom && p.fraction > 0 && p.limit > 0 && p.slowest >= 0 && p.slowest <= p.fastest && p.fastest < classes))
             throw std::invalid_argument("Invalid crystal coating");
         // A crystal of the median size receives gold's own hit rate for its class.
-        p.photons = std::sqrt(double(gold::classRate(0)) * gold::classRate(classes - 1)) / (l.qe * pi / 4 * p.diameter * p.diameter);
+        p.photons = std::sqrt(double(film.rate[0]) * film.rate[classes - 1]) / (l.qe * pi / 4 * p.diameter * p.diameter);
         std::fill_n(p.share, classes, 0.);
-        for (int r = p.slowest; r <= p.fastest; ++r) p.share[r] = gold::classMass(r, l.dye) * 1.2 + .01;
+        for (int r = p.slowest; r <= p.fastest; ++r) p.share[r] = film.mass[r][l.dye] * 1.2 + .01;
     }
     one.layers = {l};
     const std::vector<Coating> coats = coatings(one);
@@ -267,7 +269,7 @@ void fitCoatings(CrystalLayer& l, const Develop& d) {
     for (int i = 0; i < points; ++i) {
         const double h = std::pow(10., -5 + .1 * i);
         gold::Vec3 g;
-        gold::latent({float(h), float(h), float(h)}, g);
+        gold::latent({float(h), float(h), float(h)}, g, nullptr, film);
         target[i] = g[l.dye];
         for (int c = 0; c < n; ++c)
             for (size_t j = 0; j < each && w[c] > 0; ++j) {
@@ -446,16 +448,24 @@ std::vector<double> regionParams(const CrystalStock& stock, const CrystalSetting
         throw std::invalid_argument("Invalid crystal region");
     if (linear.width != bw || linear.height != bh) throw std::invalid_argument("Input must cover the region plus margin");
     const double pitch = s.gate * 1000 / std::max(fullWidth, fullHeight), px = pitch / r.scale;
-    gold::Mat3 proj = gold::projection(s.kelvin);
-    float unit = float(std::pow(10., gold::reference) / .18 * std::exp2(s.ev + d.speed));
+    const gold::Stock& film = *stock.film;
+    const bool glows = film.glow.thickness > 0;
+    gold::Mat3 proj = gold::projection(s.kelvin, film);
+    float unit = float(std::pow(10., film.reference) / .18 * std::exp2(s.ev + d.speed));
     std::vector<float> e(size_t(bw) * bh * 3);
+    if (glows) {
+        std::transform(linear.data.begin(), linear.data.end(), e.begin(), [](float v) { return std::max(v, 0.f); });
+        const int x = r.x - r.margin, y = r.y - r.margin;
+        const gold::Veil back = s.halo ? gold::veil(e.data(), bw, bh, film, s.kelvin, pitch, x, y) : gold::Veil{};
+        gold::exposeGlowing(e, bw, bh, film, s.kelvin, unit, s.halo, pitch, back, x, y);
+    } else
     for (size_t p = 0; p < size_t(bw) * bh; ++p)
         for (int k = 0; k < 3; ++k) {
             const float* l = &linear.data[p * 3];
             e[p * 3 + k] = (std::max(l[0], 0.f) * proj[0][k] + std::max(l[1], 0.f) * proj[1][k] +
                             std::max(l[2], 0.f) * proj[2][k]) * unit;
         }
-    if (s.halo) {
+    if (s.halo && !glows) {
         const float tint[3] = {.145f, .031f, .006f};
         std::vector<float> spread = e;
         for (int k = 0; k < 3; ++k) gold::blur(spread, bw, bh, 3, k, 80 / pitch);
@@ -480,8 +490,8 @@ std::vector<double> regionParams(const CrystalStock& stock, const CrystalSetting
 // exposure (this, over the layer's grey density), then reduced to luma.
 gold::Vec3 monoDye(const CrystalStock& stock) {
     gold::Vec3 grey;
-    float g = float(std::pow(10., gold::reference));
-    gold::latent({g, g, g}, grey);
+    float g = float(std::pow(10., stock.film->reference));
+    gold::latent({g, g, g}, grey, nullptr, *stock.film);
     for (float& v : grey) v /= stock.layers[0].grey;
     return grey;
 }
@@ -497,7 +507,7 @@ Image scan(const CrystalStock& stock, const std::vector<double>& density, int ow
             for (int c = 0; c < 3; ++c) dye[c] = float(density[p] * grey[c]);
         else
             for (size_t L = 0; L < stock.layers.size(); ++L) dye[stock.layers[L].dye] += float(density[L * n + p]);
-        gold::Vec3 v = gold::positive(dye);
+        gold::Vec3 v = gold::positive(dye, *stock.film);
         if (stock.mono) v.fill(v[0] * luma[0] + v[1] * luma[1] + v[2] * luma[2]);
         for (int c = 0; c < 3; ++c) out.data[p * 3 + c] = gold::encode(v[c]);
     }
@@ -552,7 +562,7 @@ Developed developOnGpu(const CrystalStock& stock, const std::vector<double>& prm
     const size_t n = size_t(prm[C_OW]) * size_t(prm[C_OH]);
     const gold::Vec3 grey = monoDye(stock);
     std::vector<float> tables{float(stock.mono), grey[0], grey[1], grey[2]};
-    std::vector<float> scan = gold::scanTables();
+    std::vector<float> scan = gold::scanTables(*stock.film);
     tables.insert(tables.end(), scan.begin(), scan.end());
     // Cell population CDF per coating (64 steps of poisson()'s recurrence, -1: use the exact sampler), then
     // 48 floats per coating for fast() in crystal.comp: the values below, class sensitivities, class CDF.
@@ -629,11 +639,11 @@ void calibrate(CrystalStock& stock) {
     if (stock.layers.empty() || (stock.mono && stock.layers.size() != 1))
         throw std::invalid_argument("A stock needs layers; a mono stock exactly one");
     Develop nominal = develop(stock, CrystalSettings{});
-    const double grey = std::pow(10., gold::reference);
+    const double grey = std::pow(10., stock.film->reference);
     for (int L = 0; L < int(stock.layers.size()); ++L) {
         CrystalLayer& l = stock.layers[L];
         if (!l.parts.empty()) {
-            fitCoatings(l, nominal);
+            fitCoatings(l, nominal, *stock.film);
             grainRecord(stock, L, CrystalSettings{}, l.mean, l.power, l.sigma);
             continue;
         }
@@ -669,34 +679,29 @@ void scaleCrystals(CrystalStock& stock, double factor) {
     calibrate(stock);
 }
 
-CrystalStock colourStock() {
+CrystalStock colourStock(const gold::Stock& film) {
     CrystalStock s;
-    s.id = 0x200c;
+    s.id = film.id;
+    s.film = &film;
     gold::Vec3 grey, up, down;
-    float g = float(std::pow(10., gold::reference)), r = float(std::sqrt(10.));
-    gold::latent({g, g, g}, grey);
-    gold::latent({g * r, g * r, g * r}, up);
-    gold::latent({g / r, g / r, g / r}, down);
-    const float dmax[3] = {2.261068f, 2.0292f, 2.3188457f};  // sum of gold MASS per layer: gold's maximum
+    float g = float(std::pow(10., film.reference)), r = float(std::sqrt(10.));
+    gold::latent({g, g, g}, grey, nullptr, film);
+    gold::latent({g * r, g * r, g * r}, up, nullptr, film);
+    gold::latent({g / r, g / r, g / r}, down, nullptr, film);
     const float depth[3] = {0, 4, 8};
-    // Fitted by tools/crystal_fit to gold's curves and a data sheet's grain (docs/crystal.md), fastest first.
-    const CrystalPart fitted[3][3] = {
-        {{2, 3, .397f, .372f, .16f, 1.50f, 9, 15}, {1, 2, .390f, .324f, .40f, .30f, 8, 10}, {0, 1, .194f, .281f, .40f, .76f, 0, 8}},
-        {{2, 3, .399f, .355f, .15f, 1.25f, 9, 15}, {1, 2, .400f, .299f, .37f, .83f, 8, 9}, {0, 1, .149f, .260f, .37f, .61f, 0, 9}},
-        {{2, 3, .376f, .499f, .19f, 1.34f, 9, 15}, {1, 2, .396f, .428f, .40f, 1.05f, 8, 13}, {0, 1, .167f, .372f, .40f, .69f, 0, 10}}};
     for (int c = 0; c < 3; ++c) {
         CrystalLayer l;
         l.dye = c;
         l.bottom = depth[c];
         l.top = depth[c] + 3;
-        for (CrystalPart p : fitted[c]) {
-            p.bottom += l.bottom, p.top += l.bottom;
-            l.parts.push_back(p);
+        for (int k = 0; k < 3; ++k) {  // 1 um each, the fastest on top
+            const gold::Coat& p = film.coats[c][k];
+            l.parts.push_back({l.bottom + 2 - k, l.bottom + 3 - k, p.fraction, p.diameter, p.spread, p.limit, p.slowest, p.fastest});
         }
         l.grey = grey[c];
         l.gamma = up[c] - down[c];
-        l.dmax = dmax[c];
-        l.base = gold::base[c];
+        l.dmax = film.dmax[c];
+        l.base = film.base[c];
         s.layers.push_back(l);
     }
     calibrate(s);
@@ -707,6 +712,7 @@ CrystalStock monoStock() {
     CrystalStock s;
     s.id = 0x100b;
     s.mono = true;
+    s.cloud = .4f, s.growth = .7f;  // silver stays where its crystal was: no dye spreads around it
     CrystalLayer l;
     l.dye = 1;  // sensitivity classes of the gold green layer
     l.bottom = 0;
@@ -722,7 +728,7 @@ CrystalStock monoStock() {
 
 int crystalMargin(const CrystalStock& stock, const CrystalSettings& s, int fullWidth, int fullHeight) {
     double pitch = s.gate * 1000 / std::max(fullWidth, fullHeight);
-    int halo = s.halo ? int(4 * 80 / pitch + .5) : 0;
+    int halo = !s.halo ? 0 : stock.film->glow.thickness > 0 ? int(gold::glowReach / pitch) + 2 : int(4 * 80 / pitch + .5);
     return halo + int(std::ceil((6 * develop(stock, s).sigma + 1) / pitch)) + 2;
 }
 
@@ -748,10 +754,13 @@ Image renderRegion(const CrystalStock& stock, const CrystalSettings& s, uint32_t
             const Developed gpu = developOnGpu(stock, prm, planes, seedKey(stock, seed, frame));
             Image out(ow, oh);
             std::memcpy(out.data.data(), gpu.floats(gpu.push.rgb), n * 12);
-            if (inspect) {
+            const bool rescan = stock.film != &gold::goldStock();  // the shader's paper balance is Gold's
+            if (inspect || rescan) {
                 std::vector<double> density(layers * n);
                 for (int L = 0; L < int(prm[C_LAYERS]); ++L)
                     addDye(prm, L, gpu.longs(gpu.push.density) + L * n, 0x1p-32, n, density.data());
+                if (rescan) out = scan(stock, density, ow, oh);
+                if (!inspect) return out;
                 inspect->density.assign(density.begin(), density.end());
                 const uint32_t* mask = gpu.words(gpu.push.mask);
                 for (size_t i = 0; i < n; ++i) inspect->developed[i] = uint8_t(mask[i]);
@@ -838,26 +847,30 @@ void emitClouds(double* plane, Kernel& field, int L, const std::vector<float>& p
         }
 }
 
-const CrystalStock& photoStock() {
-    static const CrystalStock stock = colourStock();
-    return stock;
+const CrystalStock& photoStock(const gold::Stock& film = gold::goldStock()) {
+    static std::mutex lock;
+    static std::map<const gold::Stock*, CrystalStock> stocks;
+    std::lock_guard<std::mutex> hold(lock);
+    const auto at = stocks.find(&film);
+    return at != stocks.end() ? at->second : stocks.emplace(&film, colourStock(film)).first->second;
 }
 
 struct Records { std::vector<float> mean[3], power[3], sigma[3]; };  // per layer of photoStock()
 
 // The photo stock's grain records for one development and pixel size; video asks for the same ones each frame.
-std::shared_ptr<const Records> records(const CrystalSettings& s, double pixel) {
+std::shared_ptr<const Records> records(const CrystalSettings& s, double pixel, const CrystalStock& stock = photoStock()) {
+    struct Last { std::array<double, 4> key; std::shared_ptr<const Records> made; };
     static std::mutex lock;
-    static std::shared_ptr<const Records> last;
-    static std::array<double, 4> lastKey;
+    static std::map<const CrystalStock*, Last> last;  // of each film
     const std::array<double, 4> wanted{s.time, s.temp, s.push, pixel};
     std::lock_guard<std::mutex> hold(lock);
-    if (!last || wanted != lastKey) {
+    Last& l = last[&stock];
+    if (!l.made || wanted != l.key) {
         auto r = std::make_shared<Records>();
-        for (int L = 0; L < 3; ++L) grainRecord(photoStock(), L, s, r->mean[L], r->power[L], r->sigma[L], pixel);
-        last = r, lastKey = wanted;
+        for (int L = 0; L < 3; ++L) grainRecord(stock, L, s, r->mean[L], r->power[L], r->sigma[L], pixel);
+        l = {wanted, r};
     }
-    return last;
+    return l.made;
 }
 }  // namespace
 
@@ -865,7 +878,7 @@ void crystalNoiseTables(const CrystalSettings& s, uint32_t seed, int frame, doub
                         uint64_t keys[3], double& largest) {
     const CrystalStock& stock = photoStock();
     const uint64_t noiseKey = key(seedKey(stock, seed, frame), 0x57a7);
-    const auto grain = records(s, pitch);
+    const auto grain = records(s, pitch, stock);
     std::vector<float> t[3];
     largest = 0;
     for (int L = 0; L < 3; ++L) {
@@ -880,12 +893,12 @@ void crystalNoiseTables(const CrystalSettings& s, uint32_t seed, int frame, doub
 }
 
 void addCrystalNoise(Image& noise, const std::vector<float>& exposure, const CrystalSettings& s,
-                     uint32_t seed, int frame, int x, int y, double pitch, double amount) {
+                     uint32_t seed, int frame, int x, int y, double pitch, double amount, const gold::Stock& film) {
     const int w = noise.width, h = noise.height;
     if (w <= 0 || h <= 0 || exposure.size() != noise.data.size() || !(pitch > 0))
         throw std::invalid_argument("Invalid crystal exposure");
-    const CrystalStock& stock = photoStock();
-    const auto grain = records(s, pitch);
+    const CrystalStock& stock = photoStock(film);
+    const auto grain = records(s, pitch, stock);
     const uint64_t noiseKey = key(seedKey(stock, seed, frame), 0x57a7);
     std::vector<double> prm(C_SIZE(3));
     prm[C_LEFT] = x * pitch, prm[C_TOP] = y * pitch, prm[C_IPITCH] = 1 / pitch;
@@ -914,14 +927,14 @@ void addCrystalNoise(Image& noise, const std::vector<float>& exposure, const Cry
 
 uint64_t addEveryCrystal(Image& noise, const std::vector<float>& exposure, const CrystalSettings& s, uint32_t seed,
                          int frame, int x, int y, double pitch, double amount, const CrystalWatch& watch,
-                         CrystalDevice device) {
+                         CrystalDevice device, const gold::Stock& film) {
     const int w = noise.width, h = noise.height;
     if (w <= 0 || h <= 0 || exposure.size() != noise.data.size() || !(pitch > 0))
         throw std::invalid_argument("Invalid crystal exposure");
-    const CrystalStock& stock = photoStock();
+    const CrystalStock& stock = photoStock(film);
     const Develop d = develop(stock, s);
     const uint64_t key = seedKey(stock, seed, frame);
-    const auto grain = records(s, pitch);
+    const auto grain = records(s, pitch, stock);
 #ifndef WITH_VULKAN
     if (device == CrystalDevice::Vulkan) throw std::runtime_error("Vulkan disabled in this build");
     device = CrystalDevice::Cpu;
@@ -1059,6 +1072,27 @@ double expectedDensity(const CrystalStock& stock, int layer, double h, const Cry
     return density;
 }
 
+double cloudResponse(const CrystalStock& stock, int layer, double h, double frequency) {
+    const Develop d = develop(stock, {});
+    double all = 0, kept = 0;
+    for (const Coating& l : coatings(stock, layer)) {
+        const auto v = sample(l);
+        double sum = 0, volume = 0, rise = 0, soft = 0;  // of the dye that a little more light adds, and what stays in the pattern
+        for (const Shape& c : v) {
+            const double hits = h * l.photons * l.qe * c.area * c.sensitivity, p = latentChance(hits);
+            const double mass = c.weight * c.volume * coupledShare(l, c, d), more = mass * (latentChance(1.01 * hits) - p);
+            const double cloud = 2 * pi * frequency / 1000 * d.sigma * c.diameter;
+            sum += mass * (d.pdev * p + d.fog * (1 - p));
+            volume += c.weight * c.volume;
+            rise += more, soft += more * std::exp(-cloud * cloud / 2);
+        }
+        const double dye = l.yield * d.dev * l.fraction * (l.top - l.bottom) / volume;
+        const double slope = dye * coatingSlope(l, dye * sum, shade(l, v, d, widePixel));
+        all += slope * rise, kept += slope * soft;
+    }
+    return kept / all;
+}
+
 std::vector<float> densityPatch(const CrystalStock& stock, int layer, double h, uint32_t seed, double side,
                                 double pixel, const CrystalSettings& s) {
     int n = int(std::lround(side / pixel));
@@ -1146,4 +1180,157 @@ std::vector<std::pair<double, double>> noisePower(const std::vector<float>& map,
     for (int k = 1; k <= n / 2; ++k)
         if (count[k] > 0) out.push_back({1000. * k / (n * pixel), sum[k] / count[k]});
     return out;
+}
+
+// Looking closer at a photo's crystals (crystal.h CrystalSpot).
+namespace {
+// Dye per point (cyan, magenta, yellow) of w x h points of px um from grid point (gx, gy), under the spot's light.
+// Any cut into tiles gives the same points. Theirs is at most .05 s of work, and buffers that stay in the cache, but
+// wide beside the clouds that reach in from around it.
+std::vector<float> drawDye(const CrystalStock& stock, const CrystalSpot& spot, const std::vector<float>& planes, const Develop& d, uint64_t key, long gx,
+                           long gy, double px, int w, int h, CrystalDevice device, const std::function<void()>& between) {
+    std::vector<float> out(size_t(w) * h * 3);
+    const int step = std::clamp(int(1500 / px), 1, std::clamp(int(60 / px), 512, 1024));
+    for (int ty = 0; ty < h; ty += step)
+        for (int tx = 0; tx < w; tx += step) {
+            if (between) between();
+            const int tw = std::min(step, w - tx), th = std::min(step, h - ty);
+            const size_t cells = size_t(tw) * th;
+            std::vector<double> prm = setup(stock, d, gx + tx, gy + ty, px, tw, th), density(3 * cells);
+            prm[C_LEFT] = spot.x * spot.pitch, prm[C_TOP] = spot.y * spot.pitch, prm[C_IPITCH] = 1 / spot.pitch;
+            prm[C_BW] = spot.width, prm[C_BH] = spot.height, prm[C_STEP] = 1;
+            setPlanes(prm, size_t(spot.width) * spot.height);
+#ifdef WITH_VULKAN
+            if (device != CrystalDevice::Cpu) try {
+                const Developed gpu = developOnGpu(stock, prm, planes, key);
+#pragma omp parallel for
+                for (int dye = 0; dye < 3; ++dye)
+                    for (int L = 0; L < int(prm[C_LAYERS]); ++L)
+                        if (int(prm[C_L(L) + L_OWNER]) == dye) addDye(prm, L, gpu.longs(gpu.push.density) + L * cells, 0x1p-32, cells, density.data());
+            } catch (const std::exception&) {
+                if (device == CrystalDevice::Vulkan) throw;
+                device = CrystalDevice::Cpu;
+                std::fill(density.begin(), density.end(), 0.);
+            }
+#else
+            if (device == CrystalDevice::Vulkan) throw std::runtime_error("Vulkan disabled in this build");
+            device = CrystalDevice::Cpu;
+#endif
+            if (device == CrystalDevice::Cpu) simulate(prm, planes.data(), key, -1, density, nullptr);
+            for (int L = 0; L < 3; ++L)
+                for (int j = 0; j < th; ++j)
+                    for (int i = 0; i < tw; ++i)
+                        out[((size_t(ty) + j) * w + tx + i) * 3 + stock.layers[L].dye] = float(density[(size_t(L) * th + j) * tw + i]);
+        }
+    return out;
+}
+}  // namespace
+
+int crystalBorder(const CrystalSettings& s, double pitch, const gold::Stock& film) {
+    return int(std::ceil((6 * develop(photoStock(film), s).sigma + 2) / pitch)) + 1;
+}
+
+void drawCrystals(Image& view, const CrystalSpot& at, const CrystalSettings& s, uint32_t seed, int frame, CrystalDevice device,
+                  const gold::Stock& film, const std::function<void()>& between) {
+    const int w = view.width, h = view.height, nx = at.x1 - at.x0, ny = at.y1 - at.y0;
+    std::fill(view.data.begin(), view.data.end(), 0.f);
+    if (w <= 0 || h <= 0 || !(at.px > 0) || !(at.pitch > 0) || !at.exposure || !at.curve) throw std::invalid_argument("Invalid crystal view");
+    if (nx <= 0 || ny <= 0) return;
+    const CrystalStock& stock = photoStock(film);
+    const Develop d = develop(stock, s);
+    const uint64_t key = seedKey(stock, seed, frame);
+    const auto grain = records(s, at.pitch, stock);
+    const size_t area = size_t(at.width) * at.height;
+    std::vector<float> planes(3 * area);
+    for (int L = 0; L < 3; ++L)
+        for (size_t i = 0; i < area; ++i) planes[L * area + i] = at.exposure[i * 3 + stock.layers[L].dye];
+    const auto draw = [&](long gx, long gy, double px, int gw, int gh) { return drawDye(stock, at, planes, d, key, gx, gy, px, gw, gh, device, between); };
+
+    // The photo's own density of each pixel, as addEveryCrystal and gold::negative make it.
+    const std::vector<float> whole = draw(at.x0, at.y0, at.pitch, nx, ny);
+    std::vector<float> target = whole;
+    for (int j = 0; j < ny; ++j)
+        for (int i = 0; i < nx; ++i)
+            for (int L = 0; L < 3; ++L) {
+                const int dye = stock.layers[L].dye;
+                const size_t p = ((size_t(at.y0 - at.y) + j) * at.width + at.x0 - at.x + i) * 3 + dye;
+                float& t = target[(size_t(j) * nx + i) * 3 + dye];
+                t = std::max(0.f, at.curve[p] + float(t - lookup(grain->mean[L], at.exposure[p])));
+            }
+    // The dye's scale per pixel, near 1. A few dark pixels want more than half as much again, which would make single
+    // crystals too dense: they get the rest as an even veil. Found on `n` x `n` points in each pixel, whole pixels only,
+    // so it is the same wherever the view stands.
+    const int n = std::max(1, int(std::ceil(at.pitch / std::max(at.px, .5) - 1e-6)));
+    std::vector<float> scale(target.size()), rest(target.size());
+    const std::vector<float> fine = n > 1 ? draw(long(at.x0) * n, long(at.y0) * n, at.pitch / n, nx * n, ny * n) : whole;
+#pragma omp parallel for schedule(dynamic, 4)
+    for (int j = 0; j < ny; ++j)
+        for (int i = 0; i < nx; ++i)
+            for (int c = 0; c < 3; ++c) {
+                const float want = target[(size_t(j) * nx + i) * 3 + c];
+                float k = 1, reads = 0;
+                for (int round = 0; round < 8; ++round) {
+                    float light = 0, slope = 0;
+                    for (int v = 0; v < n; ++v)
+                        for (int u = 0; u < n; ++u) {
+                            const float f = fine[((size_t(j) * n + v) * nx * n + size_t(i) * n + u) * 3 + c], t = std::exp(-float(ln10) * k * f);
+                            light += t, slope += t * f;
+                        }
+                    slope /= light;
+                    reads = -std::log10(light / float(n * n));
+                    if (std::abs(want - reads) < 1e-6f || slope < 1e-6f) break;
+                    const float next = std::clamp(k + (want - reads) / slope, 0.f, 1.5f);
+                    if (next == k) break;
+                    k = next;
+                }
+                scale[(size_t(j) * nx + i) * 3 + c] = k;
+                rest[(size_t(j) * nx + i) * 3 + c] = std::max(0.f, want - reads);
+            }
+
+    // A whole number of points to a pixel: the view is part of what was just drawn.
+    if (std::abs(at.px * n - at.pitch) < 1e-9 * at.pitch) {
+#pragma omp parallel for
+        for (int j = 0; j < h; ++j) {
+            const long row = at.gy + j - long(at.y0) * n;
+            for (int i = 0; i < w; ++i) {
+                const long column = at.gx + i - long(at.x0) * n;
+                if (row >= 0 && row < long(ny) * n && column >= 0 && column < long(nx) * n)
+                    std::copy_n(&fine[(size_t(row) * nx * n + size_t(column)) * 3], 3, &view.data[(size_t(j) * w + i) * 3]);
+            }
+        }
+    } else {
+        view.data = draw(at.gx, at.gy, at.px, w, h);
+    }
+    // A point over several pixels takes each one's share.
+    struct Share { int first = 0, count = 0; std::vector<float> part; };
+    const auto shares = [&](long g, int size, int low, int high) {
+        std::vector<Share> v(size);
+        for (int i = 0; i < size; ++i) {
+            const double a = (g + i) * at.px / at.pitch, b = (g + i + 1) * at.px / at.pitch, middle = (a + b) / 2;
+            if (middle < low || middle >= high) continue;
+            v[i].first = std::max(low, int(std::floor(a + 1e-6)));
+            double sum = 0;
+            for (int p = v[i].first; p < high && p < b - 1e-6; ++p) {
+                const double part = std::min(b, p + 1.) - std::max(a, double(p));
+                v[i].part.push_back(float(part)), sum += part;
+            }
+            for (float& part : v[i].part) part = float(part / sum);
+            v[i].count = int(v[i].part.size());
+        }
+        return v;
+    };
+    const std::vector<Share> across = shares(at.gx, w, at.x0, at.x1), down = shares(at.gy, h, at.y0, at.y1);
+#pragma omp parallel for
+    for (int j = 0; j < h; ++j)
+        for (int i = 0; i < w; ++i) {
+            float k[3] = {}, more[3] = {};
+            for (int v = 0; v < down[j].count; ++v)
+                for (int u = 0; u < across[i].count; ++u) {
+                    const size_t p = (size_t(down[j].first - at.y0 + v) * nx + across[i].first - at.x0 + u) * 3;
+                    const float part = down[j].part[v] * across[i].part[u];
+                    for (int c = 0; c < 3; ++c) k[c] += part * scale[p + c], more[c] += part * rest[p + c];
+                }
+            float* out = &view.data[(size_t(j) * w + i) * 3];
+            for (int c = 0; c < 3; ++c) out[c] = out[c] * k[c] + more[c];
+        }
 }

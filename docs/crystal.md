@@ -57,7 +57,7 @@ The time depends on the film area, not on the number of pixels: a 4032 x 3024 ph
    rate)^exponent. Nothing is stored: cell (stock, seed, frame, layer, x, y, z) is hashed
    (splitmix64; for colour, the coating takes the layer's place) and every crystal attribute is a counter on that key, so any region regenerates the
    same crystals. The cell population is drawn by crystal.inc's own Poisson sampler (no cap; the
-   fitted colour stock averages about 9 crystals per cell).
+   fitted colour stock averages about 8 crystals per cell).
 4. **Latent image.** Expected absorbed photons = `h x photons x qe x projected area x relative sensitivity`;
    the count is Poisson-sampled (inversion below 30, normal above, clamped in double precision before
    the integer conversion so extreme or infinite exposure stays latent); four or more hits make a latent
@@ -93,8 +93,8 @@ photo's pixel. The engine includes them without drawing that scale:
   clouds and nothing is counted twice.
 
 `tests/test_crystal.cpp` checks this against brute force: the same crystals drawn at 1/8 um with the light averaged
-over 6 um pixels, from linear 0.005 to 6. Mean density agrees within 0.013 (plain mean dye is up to 0.043 off) and
-the grain's strength within 8%, but for 14% in the deepest shadow of the red layer, where the shortcut is too strong.
+over 6 um pixels, from linear 0.005 to 6. Mean density agrees within 0.003 (plain mean dye is up to 0.018 off) and
+the grain's strength within 2%.
 The mono stock has no coatings and keeps the plain mean of its density.
 
 ## Calibration (`calibrate`)
@@ -118,8 +118,12 @@ shape class x sensitivity class), so they carry no sampling error. Per layer:
 limits and class ranges of the three coatings by differential evolution, minimising
 (curve RMS / 0.008)^2 + mean((ln(granularity / sheet) / 0.1)^2). The curve error is the RMS difference between the
 expected density and `gold::latent` within 2 log exposures of grey. Granularity is predicted from the grain record
-(Selwyn: variance = power / aperture area) at ten net densities. It takes about 1.5 minutes on 16 threads; paste the
-printed table into `colourStock()`. `crystal_fit 0` only measures the stock as it is.
+(Selwyn: variance = power / aperture area, less the few percent that clouds on the aperture's edge cost) at ten net
+densities. It takes about two minutes on 16 threads; paste the printed table into `goldStock()`
+(`core/film/gold.cpp`). `crystal_fit 0` only measures the stock as it is. The large crystals are the fast ones, as in
+any film: shadows are drawn by few large crystals, highlights by many small ones. (Before December 2026 Gold's fit had
+it the other way round.)
+`crystal_fit 400 silver` does the same for Latent's other film; see [Silver](silver.md).
 
 **The granularity is not Gold 200's.** Its data sheet (E-7022, Physical.md) gives only a Print Grain Index (44),
 which it says cannot be compared with RMS granularity. The targets are read off the diffuse RMS granularity curves
@@ -131,34 +135,81 @@ Sheet / predicted / simulated (mean of seeds 11-14) granularity over net density
 | Red | 0.07 | 0.17 | 0.32 | 0.49 | 0.66 | 0.80 | 1.07 | 1.32 | 1.61 | 1.86 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | sheet | 11.5 | 13.0 | 14.0 | 11.4 | 8.3 | 7.0 | 7.4 | 7.7 | 7.6 | 6.8 |
-| predicted | 10.8 | 13.4 | 13.5 | 11.4 | 8.8 | 7.1 | 6.3 | 7.5 | 8.0 | 7.6 |
-| simulated | 9.0 | 11.5 | 12.7 | 11.2 | 8.7 | 7.3 | 6.2 | 7.4 | 8.2 | 8.1 |
+| predicted | 11.0 | 13.9 | 13.7 | 11.2 | 8.5 | 7.2 | 7.1 | 7.4 | 7.5 | 7.5 |
+| simulated | 10.2 | 13.7 | 13.3 | 11.0 | 8.6 | 7.3 | 7.3 | 7.4 | 7.5 | 7.5 |
 
 | Green | 0.05 | 0.14 | 0.28 | 0.41 | 0.56 | 0.70 | 0.94 | 1.17 | 1.42 | 1.64 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | sheet | 8.5 | 9.9 | 9.2 | 8.3 | 7.6 | 6.9 | 6.6 | 6.5 | 6.6 | 5.8 |
-| predicted | 7.2 | 9.3 | 9.5 | 8.6 | 7.9 | 7.7 | 6.5 | 5.9 | 6.5 | 6.6 |
-| simulated | 6.3 | 8.7 | 9.0 | 8.0 | 7.6 | 7.4 | 6.6 | 5.8 | 6.1 | 6.4 |
+| predicted | 8.5 | 10.1 | 9.2 | 8.2 | 7.4 | 7.1 | 6.6 | 6.5 | 6.4 | 6.0 |
+| simulated | 8.2 | 9.8 | 9.0 | 8.0 | 7.2 | 6.9 | 6.6 | 6.4 | 6.4 | 6.2 |
 
 | Blue | 0.06 | 0.15 | 0.28 | 0.42 | 0.57 | 0.73 | 1.05 | 1.34 | 1.64 | 1.98 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | sheet | 15.3 | 17.1 | 19.4 | 20.1 | 19.3 | 18.3 | 17.8 | 16.2 | 15.2 | 13.3 |
-| predicted | 14.5 | 18.2 | 19.2 | 18.6 | 18.6 | 19.4 | 18.3 | 15.8 | 14.7 | 14.0 |
-| simulated | 12.5 | 16.1 | 18.1 | 17.8 | 18.0 | 17.9 | 17.6 | 15.6 | 14.3 | 14.1 |
+| predicted | 14.7 | 18.1 | 19.2 | 19.8 | 19.3 | 18.8 | 17.5 | 16.0 | 14.7 | 14.0 |
+| simulated | 14.5 | 18.2 | 18.7 | 18.8 | 18.6 | 18.7 | 18.0 | 16.8 | 15.0 | 14.3 |
 
 Photos follow the predicted row; the simulated one draws the clouds at 1 um and is lower in the shadows for the
 reason under "Couplers and light".
 
 | Layer | coating | diameter um | spread | silver fraction | coupler limit | classes | curve RMS |
 |---|---|---|---|---|---|---|---|
-| red/cyan | fast / medium / slow | 0.372 / 0.324 / 0.281 | 0.16 / 0.40 / 0.40 | 0.397 / 0.390 / 0.194 | 1.50 / 0.30 / 0.76 | 9-15 / 8-10 / 0-8 | 0.0070 |
-| green/magenta | fast / medium / slow | 0.355 / 0.299 / 0.260 | 0.15 / 0.37 / 0.37 | 0.399 / 0.400 / 0.149 | 1.25 / 0.83 / 0.61 | 9-15 / 8-9 / 0-9 | 0.0043 |
-| blue/yellow | fast / medium / slow | 0.499 / 0.428 / 0.372 | 0.19 / 0.40 / 0.40 | 0.376 / 0.396 / 0.167 | 1.34 / 1.05 / 0.69 | 9-15 / 8-13 / 0-10 | 0.0064 |
+| red/cyan | fast / medium / slow | 0.725 / 0.443 / 0.289 | 0.25 / 0.18 / 0.18 | 0.071 / 0.157 / 0.393 | 0.24 / 0.68 / 2.06 | 0-6 / 3-11 / 8-15 | 0.0046 |
+| green/magenta | fast / medium / slow | 0.944 / 0.460 / 0.270 | 0.28 / 0.18 / 0.18 | 0.350 / 0.293 / 0.322 | 0.24 / 0.68 / 1.49 | 0-6 / 4-9 / 5-15 | 0.0036 |
+| blue/yellow | fast / medium / slow | 1.182 / 0.772 / 0.328 | 0.50 / 0.18 / 0.18 | 0.231 / 0.139 / 0.246 | 0.23 / 0.73 / 2.08 | 0-5 / 4-10 / 6-15 | 0.0032 |
 
 Curve and grain together do not determine these values uniquely: other mixes of size, silver and couplers fit about
-as well, so they are plausible, not measured. The dye cloud size (`cloud`, `growth`) is unconstrained and stays at
-0.4 + 0.7 x development per um of diameter. The tabular share stays 0.3, aspect 6. The stock holds about 83 crystals
+as well, so they are plausible, not measured. The tabular share stays 0.3, aspect 6. The stock holds about 74 crystals
 per um^2.
+
+## Dye cloud size
+
+A 48 um hole says how strong grain is, not what it looks like. That is in the noise power over spatial frequency:
+the wider the dye clouds, the less fine noise. Stephenson and Saunders matched real film with the mean of two
+Gaussian spectra, one for dye clouds of 6.5 um and one for clusters of 15 um
+([Simulating Film Grain using the Noise-Power Spectrum](https://eprints.bournemouth.ac.uk/10547/1/grain.pdf), 2007;
+as Gaussians, sigma 2.1 and 4.8 um). `cloud` and `growth` are set so that ours falls as theirs where grain is
+strongest:
+
+| cycles/mm | 10 | 20 | 40 | 60 | 80 |
+|---|---|---|---|---|---|
+| published | 0.95 | 0.81 | 0.49 | 0.29 | 0.17 |
+| Gold, green layer, net density 0.1 | 0.95 | 0.81 | 0.45 | 0.21 | 0.11 |
+| Gold, blue layer, 0.3 | 0.96 | 0.86 | 0.58 | 0.35 | 0.19 |
+| Silver, green layer, 0.3 | 0.96 | 0.85 | 0.56 | 0.32 | 0.18 |
+| Gold, green layer, 0.1, `cloud` 0.4 and `growth` 0.7 | 0.99 | 0.95 | 0.82 | 0.65 | 0.48 |
+
+At nominal development a cloud's sigma is 2.3 times its crystal's diameter. A photomicrograph in Kodak's H-1 (fig. 19,
+shown by [Vitale](https://cool.culturalheritage.org/videopreservation/library/film_grain_resolution_and_perception_v24.pdf),
+p. 8) shows the same, clouds several times as wide as the silver they formed around. With the clouds half as wide, as
+they were until December 2026, Super 8 showed coloured noise of single pixels instead of grain. The mono stock keeps the old size:
+silver stays where its crystal was.
+
+## Sharpness
+
+Fine detail is softened twice: light spreads in the emulsion before the crystals catch it, and dye spreads around
+them. `cloudResponse()` is the second part. `crystal_fit` prints what the first has to be for the film to follow the
+modulation transfer curves of its data sheet: a Gaussian and a long tail, `1 / (1 + (2 pi tail f)^2)`
+(`gold::Glow::scatter`, `tail`). The tail is no refinement: the blue layer of both films follows it alone, within three
+points from 20 to 80 cycles/mm, and no Gaussian does.
+
+Lines photographed onto our films, every crystal developed: contrast left in each layer's dye, %, beside the sheet's.
+Gold's sheet is VERITA 200D's again, Silver's its own.
+
+| cycles/mm | 20 | 30 | 40 | 50 | 60 | 70 | 80 |
+|---|---|---|---|---|---|---|---|
+| Gold, red: sheet / ours | 72 / 71 | 51 / 50 | 36 / 34 | 25 / 24 | 16 / 17 | 11 / 12 | 8 / 7 |
+| Gold, green: sheet / ours | 89 / 86 | 75 / 72 | 57 / 56 | 43 / 43 | 32 / 31 | 24 / 22 | 19 / 15 |
+| Gold, blue: sheet / ours | 77 / 79 | 61 / 61 | 47 / 45 | 37 / 35 | 28 / 25 | 22 / 21 | 18 / 16 |
+| Silver, red: sheet / ours | 104 / 92 | 87 / 83 | 71 / 74 | 59 / 61 | 50 / 50 | 43 / 42 | 38 / 34 |
+| Silver, green: sheet / ours | 99 / 91 | 80 / 79 | 64 / 67 | 53 / 53 | 43 / 42 | 35 / 33 | 29 / 26 |
+| Silver, blue: sheet / ours | 78 / 77 | 57 / 58 | 43 / 42 | 33 / 31 | 25 / 23 | 20 / 16 | 16 / 12 |
+
+`latent/tests/test_emulsion.cpp` repeats this at 30 and 60 cycles/mm.
+
+Developers also leave a slight edge around dense areas (over 100% at 10-20 cycles/mm on Silver's sheet). That is
+not modelled.
 
 ## Full-frame statistical model (`renderStatistical`)
 
@@ -182,9 +233,9 @@ Record for the fitted stock (net density above fog / 48 um granularity / sigma u
 
 | log10 h | -3.5 | -3 | -2.5 | -2 | -1.5 | -1 | -0.5 | 0 | 0.5 |
 |---|---|---|---|---|---|---|---|---|---|
-| red | 0.00/2.4/0.66 | 0.01/5.3/0.99 | 0.08/11.4/0.95 | 0.34/13.3/0.82 | 0.64/9.0/0.80 | 0.90/6.2/0.67 | 1.18/6.9/0.51 | 1.40/7.9/0.50 | 1.65/8.1/0.49 |
-| green | 0.00/1.6/0.59 | 0.01/3.9/0.85 | 0.09/8.5/0.77 | 0.37/8.7/0.68 | 0.69/7.6/0.73 | 1.00/6.1/0.64 | 1.28/6.1/0.53 | 1.53/6.6/0.50 | 1.78/6.4/0.51 |
-| blue | 0.00/3.6/0.99 | 0.01/8.9/1.34 | 0.13/17.5/1.19 | 0.43/18.4/1.10 | 0.76/19.3/1.18 | 1.12/17.4/1.06 | 1.44/15.2/0.92 | 1.73/14.5/0.83 | 1.98/14.0/0.80 |
+| red | 0.00/2.5/1.40 | 0.00/4.2/1.83 | 0.08/12.0/2.08 | 0.35/13.9/1.71 | 0.64/9.1/1.40 | 0.90/7.2/1.17 | 1.17/7.4/1.02 | 1.41/7.6/0.97 | 1.65/7.7/0.96 |
+| green | 0.00/2.1/1.37 | 0.00/4.0/2.27 | 0.09/10.4/2.83 | 0.37/8.8/1.68 | 0.69/7.2/1.18 | 1.00/6.7/0.97 | 1.28/6.6/0.89 | 1.53/6.4/0.88 | 1.78/5.7/0.92 |
+| blue | 0.00/4.2/1.95 | 0.01/7.3/2.81 | 0.13/19.2/3.24 | 0.43/20.9/2.25 | 0.76/19.6/1.82 | 1.12/17.8/1.51 | 1.44/16.0/1.33 | 1.73/15.0/1.27 | 1.98/14.5/1.31 |
 
 ## Crystal engine vs statistical model (`tests/test_crystal_consistency.cpp`)
 
@@ -194,12 +245,12 @@ correlation over 64 bins) at 0.5 um pixels. Limits: mean 1/255, RMS 10%, correla
 
 | Field | mean diff R / G / B (/255) | RMS ratio stat/crystal R / G / B | NPS correlation R / G / B |
 |---|---|---|---|
-| 18% grey | +0.01 / -0.21 / +0.24 | 0.951 / 1.019 / 0.982 | 0.973 / 0.973 / 0.985 |
-| -2 stops | -0.14 / -0.12 / +0.13 | 0.970 / 1.019 / 0.989 | 0.991 / 0.992 / 0.987 |
-| +2 stops | +0.05 / -0.42 / +0.22 | 0.996 / 1.016 / 0.990 | 0.983 / 0.990 / 0.961 |
+| 18% grey | +0.08 / -0.14 / +0.36 | 0.993 / 0.993 / 0.993 | 0.987 / 0.972 / 0.992 |
+| -2 stops | +0.01 / -0.01 / +0.25 | 1.024 / 1.002 / 0.999 | 0.986 / 0.983 / 0.998 |
+| +2 stops | -0.22 / -0.28 / +0.15 | 0.995 / 1.008 / 0.984 | 0.981 / 0.980 / 0.980 |
 
 The statistical noise is Gaussian, while crystal density at sub-micron pixels is positively skewed (a few
-clouds per pixel). Through the nonlinear scan the mean then differs by up to 0.9/255 at 0.5 um pixels
+clouds per pixel). Through the nonlinear scan the mean then differs by up to 1.3/255 at 0.5 um pixels
 (+2 stops), which is why the mean is checked at full-frame pixels. Not checked: development other than
 nominal, halation, mono stock.
 
@@ -208,15 +259,15 @@ nominal, halation, mono stock.
 | Field | Unit | Default (colour) |
 |---|---|---|
 | `bottom`, `top` | um above base, whole um | 0-3, 4-7, 8-11 |
-| `fraction` | silver halide volume fraction | fitted per coating, 0.15-0.40 (struct default 0.15, mono) |
-| `diameter`, `spread` | um median ECD, lognormal sigma | fitted per coating, 0.26-0.50 and 0.15-0.40 (struct default 0.7, 0.45, mono) |
-| `limit` | dye density with every coupler used | fitted per coating, 0.30-1.50 |
+| `fraction` | silver halide volume fraction | fitted per coating, 0.07-0.40 (struct default 0.15, mono) |
+| `diameter`, `spread` | um median ECD, lognormal sigma | fitted per coating, 0.27-1.18 and 0.18-0.50 (struct default 0.7, 0.45, mono) |
+| `limit` | dye density with every coupler used | fitted per coating, 0.23-2.08 |
 | `tabular`, `aspect` | share, diameter/thickness | 0.3, 6 |
 | `qe` | absorbed photons per incident photon | 0.2 |
 | `grey`, `gamma`, `dmax` | dye density | from gold |
 | `base` | diffuse density of the clear base | gold Status M start |
 | `fog` | development chance of an unexposed crystal | 0.003 |
-| `cloud`, `growth` | dye cloud sigma per um of diameter | 0.4, 0.7 |
+| `cloud`, `growth` | dye cloud sigma per um of diameter | 0.85, 1.45 (mono 0.4, 0.7) |
 | `CrystalSettings.gate` | long side on film, mm | 36 |
 
 Image pixel pitch is `gate x 1000 / max(full width, full height)` um; output pixels are that divided by
@@ -230,9 +281,9 @@ plus dye cloud reach), regions of any size agree exactly with each other on over
 in one global order). Inspection: crystals centred in a box (position, size, thickness, expected
 photons, hits, latent, developed), per-layer dye density, and a per-pixel developed bit mask.
 
-Cost is proportional to film area: about 83 crystals per um^2 for the colour stock. A 36 x 24 mm frame has
-~7e10 crystals, so the CPU path is for microscope regions and measurement patches, not full frames; the GPU
-path develops about 3.3 billion crystals per second on an RTX 4060 Laptop, under half a minute for one full frame.
+Cost is proportional to film area: about 74 crystals per um^2 for the colour stock. A 36 x 24 mm frame has
+~6e10 crystals, so the CPU path is for microscope regions and measurement patches, not full frames; the GPU
+path develops about 2.9 billion crystals per second on an RTX 4060 Laptop, under half a minute for one full frame.
 
 ## GPU (Vulkan compute)
 
@@ -268,15 +319,15 @@ corner): crystal counts, developed masks and box listings identical; dye density
 sRGB within 1e-6.
 
 Benchmark (`test_crystal_vk bench`): a 256 x 256 region at 35 mm on a 6000 px frame (5.83 um pixels,
-185 million crystals centred in the region with the fitted stock), colour stock, scale 1, mean of 10 runs including upload
+166 million crystals centred in the region with the fitted stock), colour stock, scale 1, mean of 10 runs including upload
 and readback.
 
 | Device | Time |
 |---|---|
-| NVIDIA GeForce RTX 4060 Laptop GPU (driver 580.196.07), Vulkan | 0.056 s (0.13 s with the 532 million crystals of the earlier fit; 0.2.15: 0.28 s) |
-| AMD Ryzen 7 7840HS, CPU path (16 threads) | 3.5 s (earlier fit: 10.2 s) |
+| NVIDIA GeForce RTX 4060 Laptop GPU (driver 580.196.07), Vulkan | 0.058 s |
+| AMD Ryzen 7 7840HS, CPU path (16 threads) | 3.1 s |
 
-About 62x. The CPU path gives each thread a strip of output rows; a crystal whose cloud crosses strips is
+About 54x. The CPU path gives each thread a strip of output rows; a crystal whose cloud crosses strips is
 visited by each, in the same global cell order, so any thread count gives the same bits.
 
 ## Measurements
@@ -289,23 +340,23 @@ visited by each, in the same global cell order, so any thread count gives the sa
   transmittance, standard deviation of their densities.
 - `noisePower`: radially averaged noise power spectrum (density^2 um^2 vs cycles/mm).
 
-Current values (green layer, net density 1.0, seed 11): 17.0 for diameter x2 and 25.2 for x3; the fitted stock is
+Current values (green layer, net density 1.0, seed 11): 17.3 for diameter x2 and 30.6 for x3; the fitted stock is
 tabled under "Fit to the gold stock".
 
 ## Assumptions, and what is not physical
 
 - Exposure comes from the gold model's RGB spectral reconstruction, not from real spectra per pixel.
-- No light scattering in the emulsion, no absorption by upper layers or filter layers, no
-  interlayer (DIR) effects, no reciprocity failure, no development inhibition or developer exhaustion.
+- No absorption by upper layers or filter layers, no interlayer (DIR) effects, no reciprocity failure, no
+  development inhibition or developer exhaustion. Light spreads in the emulsion of films with a `gold::Glow` only.
 - The 4-hit threshold, sensitivity classes and development probability are idealisations. The
   classes are gold's fitted blend; a coating's share of them is fitted, and independent of size within it.
-- The light average is a shortcut below the pixel ("Couplers and light"), good to 0.013 in density. It treats each
+- The light average is a shortcut below the pixel ("Couplers and light"), good to 0.003 in density. It treats each
   coating by itself and assumes even exposure inside a pixel. The mono stock still reads mean dye.
 - The coupler limit is a local supply without diffusion between clouds; no DIR couplers or masking couplers.
 - Dye mass is proportional to crystal volume; dye clouds are isotropic Gaussians clipped by nothing
   (they may leave their layer); density is linear in dye mass even where it is locally very high.
-- Granularity is fitted to the data sheet of another film of the same speed, not to this stock; cloud size is
-  unconstrained. Not calibrated to any measured film.
+- Granularity is fitted to the data sheet of another film of the same speed, not to this stock, and cloud size to a
+  published spectrum of film in general. Not calibrated to any measured film.
 - The mono scan through the colour scanner and luma is a rendering choice, not a silver-image scan.
 
 ## Microscope workspace (`api/microscope.*`, `app/microscopemodel.*`, `app/qml/Microscope.qml`)

@@ -273,12 +273,14 @@ int main() {
             for (int j = 0; (j + 1) * side + oy <= t.loupeHeight; ++j)
                 for (int i = 0; (i + 1) * side + ox <= t.loupeWidth; ++i)
                     for (int c = 0; c < 3; ++c) {
+                        const int tx = x0 - t.x + i, ty = y0 - t.y + j;
+                        if (tx < 0 || ty < 0 || tx >= t.width || ty >= t.height) continue;  // a loupe on the last strip looks past it
                         double light = 0;
                         for (int v = 0; v < side; ++v)
                             for (int u = 0; u < side; ++u)
                                 light += std::pow(10., -t.loupe[(size_t(oy + j * side + v) * t.loupeWidth + ox + i * side + u) * 3 + c]);
                         const double fine = -std::log10(light / (side * side));
-                        const float coarse = t.dye[(size_t(y0 - t.y + j) * t.width + x0 - t.x + i) * 3 + c];
+                        const float coarse = t.dye[(size_t(ty) * t.width + tx) * 3 + c];
                         worst = std::max(worst, std::fabs(fine - coarse));
                     }
         }, CrystalDevice::Cpu);
@@ -287,7 +289,7 @@ int main() {
         CHECK(*std::min_element(dye.data.begin(), dye.data.end()) > 0);
         const double perArea = double(crystals) / (w * h * pitch * pitch);
         std::printf("  %.0f crystals per um^2\n", perArea);
-        CHECK(perArea > 75 && perArea < 92);
+        CHECK(perArea > 66 && perArea < 82);
         addCrystalNoise(statistical, fields(w, h, 0), push, 9, 2, 0, 0, pitch, 1);
         for (int band = 0; band < 3; ++band)
             for (int c = 0; c < 3; ++c) {
@@ -300,8 +302,12 @@ int main() {
                     }
                 const double n = 14. * h, rms = std::sqrt(square / n), mean = sum / n;
                 std::printf("  band %d dye %d: mean %+.4f, rms %.4f, statistical %.4f\n", band, c, mean, rms, std::sqrt(expected / n));
-                CHECK(std::fabs(mean) < 4 * rms / std::sqrt(n));
-                CHECK(std::fabs(rms / std::sqrt(expected / n) - 1) < .12);  // two rms over 1008 pixels: 3 sigma is 10%
+                // Pixels share the clouds between them, so the mean strays as the noise power says, not as single pixels would.
+                std::vector<float> dyes, power, wide;
+                grainRecord(colour, c, push, dyes, power, wide, pitch);
+                const double stray = std::sqrt(power[size_t(std::lround((gold::reference + 2 * (band - 1) * std::log10(2) - grainLogH0) / grainStep))] / (n * pitch * pitch));
+                CHECK(std::fabs(mean) < 4 * stray);
+                CHECK(std::fabs(rms / std::sqrt(expected / n) - 1) < .14);  // two rms over 1008 such pixels: 3 sigma is 12%
             }
         Image crop(30, 41);
         addEveryCrystal(crop, fields(30, 41, 11), push, 9, 2, 11, 17, pitch, .5, {}, CrystalDevice::Cpu);

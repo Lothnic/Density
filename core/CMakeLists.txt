@@ -1,6 +1,6 @@
 add_library(lumencore2 STATIC image.cpp settings.cpp film.cpp graph.cpp lut.cpp tone.cpp colour.cpp optics.cpp resample.cpp grain.cpp
   pil.cpp frames.cpp temporal.cpp tube.cpp damage.cpp
-  film/gold.cpp film/crystal.cpp print.cpp)
+  film/gold.cpp film/silver.cpp film/glow.cpp film/crystal.cpp print.cpp)
 target_include_directories(lumencore2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # shareDir() falls back to the source tree when not installed.
 target_compile_definitions(lumencore2 PRIVATE LUMEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
@@ -17,7 +17,7 @@ if(OpenMP_CXX_FOUND)
   set(LUMEN_OMP OpenMP::OpenMP_CXX)
 endif()
 # Crystal engine C API for the 1.x bridge (core/crystal_c.h).
-add_library(lumencrystal SHARED crystal_c.cpp film/crystal.cpp film/gold.cpp tone.cpp settings.cpp image.cpp)
+add_library(lumencrystal SHARED crystal_c.cpp film/crystal.cpp film/gold.cpp film/silver.cpp film/glow.cpp tone.cpp settings.cpp image.cpp)
 target_include_directories(lumencrystal PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(lumencrystal PRIVATE ${LUMEN_OMP})
 if(LUMEN_VULKAN)

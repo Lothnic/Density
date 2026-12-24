@@ -7,6 +7,7 @@
 #include <cstring>
 #include <stdexcept>
 #include "check.h"
+#include "film.h"
 #include "film/crystal.h"
 
 static Image input(const CrystalRegion& r) {
@@ -114,10 +115,28 @@ int main(int argc, char** argv) {
         CHECK(compare(cpu, gpu, "  noise CPU vs GPU").max <= 1e-4);
         addEveryCrystal(large, field(600, 400, 0, 0), push, 5, 1, 300, 200, pitch, 1, {}, CrystalDevice::Vulkan);
         addEveryCrystal(crop, field(131, 97, 211, 143), push, 5, 1, 511, 343, pitch, 1, {}, CrystalDevice::Vulkan);
-        for (int y = 3; y < 94; ++y)
-            for (int x = 3; x < 128; ++x)
+        const int edge = crystalBorder(push, pitch);  // the crop knows no light beyond its own
+        for (int y = edge; y < 97 - edge; ++y)
+            for (int x = edge; x < 131 - edge; ++x)
                 for (int c = 0; c < 3; ++c)
                     CHECK(crop.data[(size_t(y) * 131 + x) * 3 + c] == large.data[(size_t(y + 143) * 600 + x + 211) * 3 + c]);
     }
+#ifdef WITH_VULKAN
+    // A driver that loses the card: the tile starts again on a new device and is the same. Five times in a row are an error.
+    {
+        const CrystalRegion r{100, 100, 32, 24, crystalMargin(colour, s, 4000, 3000), 1};
+        const Image in = input(r);
+        const auto region = [&] { return renderRegion(colour, s, 7, 3, 4000, 3000, r, in, nullptr, CrystalDevice::Vulkan).data; };
+        const auto calm = region();
+        const auto t = std::chrono::steady_clock::now();
+        loseDevice(2);
+        CHECK(region() == calm);
+        std::printf("card lost twice: the same tile %.1f s later\n", seconds(t));
+        loseDevice(5);
+        bool said = false;
+        try { region(); } catch (const std::runtime_error& e) { said = std::strstr(e.what(), "stopped answering"); }
+        CHECK(said && region() == calm);
+    }
+#endif
     std::puts("PASS crystal_vk");
 }
