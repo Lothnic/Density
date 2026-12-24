@@ -191,6 +191,14 @@ void stills(const fs::path& d) {
     for (size_t i = 0; i < tif.size(); ++i) CHECK(std::fabs(tif[i] - want.data[i]) <= .5 / 65535 + 1e-6);
     CHECK(throws([&] { exportMedia(job(d / "src.png", d / "out.bmp", p), ignore, never); }) == "Unsupported still format .bmp");
 
+    // A photo with every crystal reports progress while it develops and stops when cancelled.
+    const Settings crystals = p.with("Renderer", 1).with("Discrete sites", 3).with("Grain", 100);
+    std::vector<int> done;
+    const ExportResult part = exportMedia(job(d / "src.png", d / "crystals.png", crystals), [&](int v) { done.push_back(v); },
+                                          [&] { return !done.empty(); });
+    CHECK(!part.output && done.size() == 1 && done[0] > 0 && done[0] < 100);
+    CHECK(!fs::exists(d / "crystals.png") && !tempLeft(d));
+
     // Numbered frames for a trimmed clip, published as one folder.
     const fs::path clip = d / "clip.mp4";
     CHECK(std::system(("ffmpeg -v error -f lavfi -i testsrc2=size=64x36:rate=10 -t 1 -c:v libx264 '" + clip.string() + "'").c_str()) == 0);

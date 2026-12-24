@@ -1,119 +1,148 @@
-// Fits the colour stock's crystal population (median diameter, size spread and silver halide
-// fraction per layer) so that the crystal engine's expected characteristic curve
-// matches the gold model's curve and its 48 um RMS granularity at net density 1.0 matches the
-// target. Prints the fitted values for colourStock() in core/film/crystal.cpp and the simulated
-// granularity. Run from the build tree: ./crystal_fit [target], default 5 (see docs/crystal.md).
+// Fits the colour stock's coatings (crystal sizes, silver, coupler limits and sensitivity classes of the fast,
+// medium and slow part of each layer) so that the crystal engine's 48 um RMS granularity follows a data sheet's
+// curves over density while calibrate() keeps the characteristic curve on the gold model's. Prints the table
+// for colourStock() in core/film/crystal.cpp, then the simulated granularity as a check (docs/crystal.md).
+// Run from the build tree: ./crystal_fit [generations], default 200, about a minute on 16 threads;
+// ./crystal_fit 0 only checks the stock as it is.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <random>
 #include "film/crystal.h"
 
 namespace {
-constexpr double pi = 3.14159265358979323846;
-constexpr double aperture = pi * 24 * 24;  // um^2, 48 um circle
+constexpr double aperture = 3.14159265358979323846 * 24 * 24;  // um^2, 48 um circle
+struct Reading { double density, rms; };  // net density, diffuse RMS granularity x 1000
 
-double lookup(const std::vector<float>& t, double h) {
-    double x = std::clamp((std::log10(h) - grainLogH0) / grainStep, 0., grainCount - 1.);
-    int i = std::min(int(x), grainCount - 2);
-    return t[i] + (t[i + 1] - t[i]) * (x - i);
+// Read off the granularity curves of Kodak's technical information sheet for VERITA 200D 5206/7206, an
+// ISO 200 daylight colour negative. A stand-in of the same speed: Gold 200 has no published RMS values.
+const std::vector<Reading> sheet[3] = {
+    {{.07, 11.5}, {.17, 13}, {.32, 14}, {.49, 11.4}, {.66, 8.3}, {.80, 7}, {1.07, 7.4}, {1.32, 7.7}, {1.61, 7.6}, {1.86, 6.8}},
+    {{.05, 8.5}, {.14, 9.9}, {.28, 9.2}, {.41, 8.3}, {.56, 7.6}, {.70, 6.9}, {.94, 6.6}, {1.17, 6.5}, {1.42, 6.6}, {1.64, 5.8}},
+    {{.06, 15.3}, {.15, 17.1}, {.28, 19.4}, {.42, 20.1}, {.57, 19.3}, {.73, 18.3}, {1.05, 17.8}, {1.34, 16.2}, {1.64, 15.2}, {1.98, 13.3}}};
+
+// Granularity at a net density from the grain record (Selwyn: variance = power / aperture area).
+double predicted(const CrystalLayer& l, double net) {
+    int i = 1;
+    while (i < grainCount - 1 && l.mean[i] - l.mean[0] < net) ++i;
+    const double low = l.mean[i - 1] - l.mean[0], step = l.mean[i] - l.mean[i - 1];
+    const double f = std::clamp(step > 0 ? (net - low) / step : 0., 0., 1.);
+    return 1000 * std::sqrt((l.power[i - 1] * (1 - f) + l.power[i] * f) / aperture);
 }
 
-// Exposure giving net density 1.0 above fog, from the expected curve.
-double unitDensity(const CrystalStock& st) {
-    double fog = expectedDensity(st, 0, 0), lo = -6, hi = 3;
-    for (int i = 0; i < 50; ++i) {
-        double mid = (lo + hi) / 2;
-        (expectedDensity(st, 0, std::pow(10., mid)) - fog < 1 ? lo : hi) = mid;
-    }
-    return std::pow(10., (lo + hi) / 2);
-}
-
-// Granularity predicted from the grain record (Selwyn: variance = power / aperture area).
-double predicted(const CrystalStock& st) {
-    return 1000 * std::sqrt(lookup(st.layers[0].power, unitDensity(st)) / aperture);
-}
-
-// RMS difference between the crystal and gold expected curves over +-2 log exposure around grey.
-double curveError(const CrystalStock& st, int dye) {
+// RMS difference between the expected and gold's curve over +-2 log exposure around grey.
+double curveError(const CrystalLayer& l) {
     double sum = 0;
     int n = 0;
-    for (double lh = gold::reference - 2; lh <= gold::reference + 2 + 1e-9; lh += .25, ++n) {
-        float h = float(std::pow(10., lh));
+    for (int i = 0; i < grainCount; ++i) {
+        const double lh = grainLogH0 + i * grainStep;
+        if (std::fabs(lh - gold::reference) > 2) continue;
+        const float h = float(std::pow(10., lh));
         gold::Vec3 g;
         gold::latent({h, h, h}, g);
-        double d = expectedDensity(st, 0, h) - g[dye];
-        sum += d * d;
+        sum += (l.mean[i] - g[l.dye]) * (l.mean[i] - g[l.dye]), ++n;
     }
     return std::sqrt(sum / n);
 }
 
-struct Fit { double curve, grain, cost; };
+// Genes: log fast diameter, log diameter ratios, log silver fractions, log coupler limits, first class of the
+// fast and the medium coating, size spread of the fast and of the other two, classes shared with the next coating.
+constexpr int genes = 15;
+using Genome = std::array<double, genes>;
+const double low[genes] = {.35, 1.15, 1.15, .03, .03, .05, .1, .1, .3, 8.6, 3.6, .15, .18, .6, .6};
+const double high[genes] = {1.3, 2.6, 2.6, .4, .4, .4, 1.5, 2, 20, 13.4, 8.4, .5, .5, 5.4, 5.4};
+bool logarithmic(int g) { return g < 9; }
+double bound(const double* b, int g) { return logarithmic(g) ? std::log(b[g]) : b[g]; }
 
-// p: log diameter, log spread, log fraction.
-Fit evaluate(const CrystalLayer& base, const double* p, double target, double ratio, CrystalStock* out = nullptr) {
-    const double d0 = std::log(base.diameter), f0 = std::log(base.fraction);
-    CrystalStock st;
-    st.layers = {base};
-    CrystalLayer& l = st.layers[0];
-    l.diameter = float(std::exp(p[0]));
-    l.spread = float(std::exp(p[1]));
-    l.fraction = float(std::exp(p[2]));
-    if (l.diameter < .25 || l.diameter > 1.5 || l.spread < .08 || l.spread > .7 || l.fraction < .03 || l.fraction > .4)
-        return {1, 1, 1e9};
-    calibrate(st);
-    Fit f{curveError(st, base.dye), predicted(st) * ratio, 0};
-    // Curve within 0.01 density weighs as much as granularity within 5%. The weak pull towards
-    // the starting population breaks the size/fraction trade-off that granularity alone leaves open.
-    double g = std::log(f.grain / target) / .05, c = f.curve / .01;
-    f.cost = c * c + g * g + .01 * ((p[0] - d0) * (p[0] - d0) + (p[2] - f0) * (p[2] - f0));
-    if (out) *out = st;
-    return f;
+CrystalStock build(const CrystalLayer& base, const Genome& x) {
+    CrystalStock s;
+    s.layers = {base};
+    double diameter = 0;
+    const int fast = int(std::lround(x[9])), medium = int(std::lround(x[10]));
+    for (int k = 0; k < 3; ++k) {
+        CrystalPart& p = s.layers[0].parts[k];
+        diameter = k ? diameter / std::exp(x[k]) : std::exp(x[0]);
+        p.diameter = float(diameter);
+        p.fraction = float(std::exp(x[3 + k]));
+        p.limit = float(std::exp(x[6 + k]));
+        p.spread = float(x[k ? 12 : 11]);
+        p.slowest = k == 0 ? fast : k == 1 ? medium : 0;
+        p.fastest = k == 0 ? 15 : k == 1 ? std::min(15, fast + int(std::lround(x[13])) - 1) : std::min(15, medium + int(std::lround(x[14])) - 1);
+    }
+    if (diameter >= .25) calibrate(s);  // too near the engine's 0.2 um clamp otherwise
+    return s;
+}
+
+// Curve within .008 density weighs as much as granularity within 10% at every reading.
+double cost(const CrystalLayer& base, const Genome& x) {
+    const CrystalStock s = build(base, x);
+    const CrystalLayer& l = s.layers[0];
+    if (l.parts[2].diameter < .25) return 1e9;
+    double c = std::pow(curveError(l) / .008, 2);
+    for (const Reading& r : sheet[l.dye])
+        c += std::pow(std::log(predicted(l, r.density) / r.rms) / .1, 2) / double(sheet[l.dye].size());
+    for (const CrystalPart& p : l.parts) c += std::pow(std::max(p.yield - 12, 0.), 2);  // dye per silver stays plausible
+    return std::isfinite(c) ? c : 1e9;
+}
+
+// Differential evolution.
+Genome search(const CrystalLayer& base, int generations) {
+    constexpr int people = 48;
+    std::vector<Genome> all(people), next;
+    std::vector<double> value(people), trial(people);
+    std::mt19937 rng(5u + unsigned(base.dye));
+    std::uniform_real_distribution<double> u;
+    const auto any = [&](int g) { return bound(low, g) + (bound(high, g) - bound(low, g)) * u(rng); };
+    for (Genome& x : all)
+        for (int g = 0; g < genes; ++g) x[g] = any(g);
+    for (int step = 0; step <= generations; ++step) {
+        next = all;
+        const Genome& best = all[size_t(std::min_element(value.begin(), value.end()) - value.begin())];
+        if (step)
+            for (int i = 0; i < people; ++i) {
+                const Genome &a = all[rng() % people], &b = all[rng() % people];
+                const int always = int(rng() % genes);
+                const double f = .4 + .5 * u(rng);
+                for (int g = 0; g < genes; ++g) {
+                    if (g != always && u(rng) >= .8) continue;
+                    const double v = all[i][g] + .6 * f * (best[g] - all[i][g]) + f * (a[g] - b[g]);
+                    next[i][g] = v < bound(low, g) || v > bound(high, g) ? any(g) : v;
+                }
+            }
+#pragma omp parallel for schedule(dynamic)
+        for (int i = 0; i < people; ++i) trial[i] = cost(base, next[i]);
+        for (int i = 0; i < people; ++i)
+            if (!step || trial[i] < value[i]) value[i] = trial[i], all[i] = next[i];
+    }
+    return all[size_t(std::min_element(value.begin(), value.end()) - value.begin())];
 }
 }  // namespace
 
 int main(int argc, char** argv) {
-    const double target = argc > 1 ? std::atof(argv[1]) : 5;
+    const int generations = argc > 1 ? std::atoi(argv[1]) : 200;
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
-    const CrystalStock start = colourStock();
+    CrystalStock stock = colourStock();
     const char* names[3] = {"red/cyan", "green/magenta", "blue/yellow"};
-    std::printf("target 48 um RMS granularity %.1f at net density 1.0\n", target);
     for (int L = 0; L < 3; ++L) {
-        const CrystalLayer& base = start.layers[L];
-        double p[3] = {std::log(base.diameter), std::log(base.spread), std::log(base.fraction)};
-        double ratio = 1;  // simulated / predicted granularity (aperture transmittance averaging)
-        CrystalStock st;
-        for (int round = 0; round < 2; ++round) {
-            // Coordinate search with shrinking steps.
-            double step[3] = {.3, .3, .3};
-            Fit best = evaluate(base, p, target, ratio);
-            for (int iter = 0; iter < 60 && step[0] > .005; ++iter) {
-                bool moved = false;
-                for (int k = 0; k < 3; ++k)
-                    for (double sign : {1., -1.}) {
-                        double q[3] = {p[0], p[1], p[2]};
-                        q[k] += sign * step[k];
-                        Fit f = evaluate(base, q, target, ratio);
-                        if (f.cost < best.cost) {
-                            best = f;
-                            std::copy(q, q + 3, p);
-                            moved = true;
-                        }
-                    }
-                if (!moved)
-                    for (double& s : step) s /= 2;
-            }
-            evaluate(base, p, target, ratio, &st);
-            // Simulated granularity: 256 apertures per seed, so average four seeds (about 2% noise).
-            double rms = 0;
-            for (uint32_t seed : {11, 12, 13, 14}) rms += granularity(st, 0, seed).rms / 4;
-            ratio = rms / predicted(st);
-            std::printf("  %s round %d: diameter %.3f spread %.3f fraction %.3f | curve rms %.4f"
-                        " | granularity simulated %.2f predicted %.2f\n",
-                        names[L], round, st.layers[0].diameter, st.layers[0].spread, st.layers[0].fraction,
-                        best.curve, rms, predicted(st));
+        if (generations > 0) stock.layers[L] = build(stock.layers[L], search(stock.layers[L], generations)).layers[0];
+        const CrystalLayer& l = stock.layers[L];
+        std::printf("%s: curve rms %.4f\n        {", names[L], curveError(l));
+        for (const CrystalPart& p : l.parts)
+            std::printf("{%g, %g, %.3ff, %.3ff, %.2ff, %.2ff, %d, %d}%s", p.bottom - l.bottom, p.top - l.bottom, p.fraction, p.diameter,
+                        p.spread, p.limit, p.slowest, p.fastest, &p == &l.parts.back() ? "},\n" : ", ");
+        std::printf("    yields %.2f %.2f %.2f\n", l.parts[0].yield, l.parts[1].yield, l.parts[2].yield);
+        // Simulated: 256 apertures per seed, so average four seeds (about 2% noise).
+        std::vector<double> rms(sheet[L].size());
+#pragma omp parallel for schedule(dynamic)
+        for (int i = 0; i < int(rms.size()) * 4; ++i) {
+            const double v = granularity(stock, L, uint32_t(11 + i % 4), {}, sheet[L][size_t(i / 4)].density).rms / 4;
+#pragma omp atomic
+            rms[size_t(i / 4)] += v;
         }
-        const CrystalLayer& l = st.layers[0];
-        std::printf("layer %d: diameter %.3f, spread %.3f, fraction %.3f\n", L, l.diameter, l.spread, l.fraction);
+        std::printf("    net density: sheet / predicted / simulated granularity\n");
+        for (size_t i = 0; i < rms.size(); ++i)
+            std::printf("    %.2f: %.1f / %.1f / %.1f\n", sheet[L][i].density, sheet[L][i].rms, predicted(l, sheet[L][i].density), rms[i]);
     }
 }

@@ -340,7 +340,8 @@ Image render(const Image& x, const RenderOptions& o) {
         cs.time = o.time;
         cs.temp = o.temp;
         cs.push = o.push;
-        addCrystalNoise(out, e, cs, o.seed - uint32_t(o.frame), o.frame, o.x, o.y, pitch, o.grain);
+        if (o.everyCrystal) addEveryCrystal(out, e, cs, o.seed - uint32_t(o.frame), o.frame, o.x, o.y, pitch, o.grain, *o.everyCrystal);
+        else addCrystalNoise(out, e, cs, o.seed - uint32_t(o.frame), o.frame, o.x, o.y, pitch, o.grain);
     }
     std::vector<float> noise(grain ? n * 3 : 0);
     const uint64_t seedKey = mix64(o.seed);
@@ -417,7 +418,8 @@ gold::RenderOptions options(const Settings& s, const FrameInfo& f) {
     o.temp = s.number("Dev temp");
     o.size = s.number("Size");
     o.discrete = s.integer("Discrete sites") == 1;
-    o.crystalGrain = s.integer("Discrete sites") == 2;
+    o.crystalGrain = s.integer("Discrete sites") >= 2;
+    if (s.integer("Discrete sites") == 3) o.everyCrystal = f.crystals;
     o.frame = f.frame;
     o.seed = f.seed + uint32_t(s.integer("Seed")) + uint32_t(f.frame);
     o.fullWidth = f.fullWidth;
@@ -447,6 +449,7 @@ bool GoldStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const {
     if (s.integer("Renderer") != 1) return true;
     const gold::RenderOptions o = options(s, f);
     const bool crystals = o.grain && o.crystalGrain;
+    if (crystals && o.everyCrystal && o.mix > 0) return false;  // apply() runs crystal.comp in tiles
     uint64_t crystalKeys[3];
     GoldPush q{};
     q.w = g.width(), q.h = g.height(), q.x0 = o.x, q.y0 = o.y;
@@ -488,7 +491,7 @@ bool GoldStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const {
             double largest;
             q.flags = (q.flags & ~(4 | 8 | 16)) | 32;
             q.sites = float(pl.pitch), q.grain = float(o.grain), q.tables = int(t.size());
-            crystalNoiseTables(cs, o.seed - uint32_t(o.frame), o.frame, t, crystalKeys, largest);
+            crystalNoiseTables(cs, o.seed - uint32_t(o.frame), o.frame, pl.pitch, t, crystalKeys, largest);
             q.noiseTaps = int(std::ceil(3 * largest / pl.pitch));
         }
         for (int c = 0; c < 3; ++c) {

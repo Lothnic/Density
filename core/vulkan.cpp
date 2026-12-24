@@ -39,7 +39,7 @@ struct GPU {
     VkDescriptorSetLayout setLayout{};
     VkPipelineLayout layout{};
     VkShaderModule crystalModule{};
-    VkPipeline crystalPasses[2]{};  // crystal.comp cell and scan passes; null without 64-bit support
+    VkPipeline crystalPasses[3]{};  // crystal.comp cell, exact and scan passes; null without 64-bit support
     VkDescriptorPool pool{};
     VkDescriptorSet set{};
     VkCommandPool commands{};
@@ -153,7 +153,7 @@ struct GPU {
             sh.codeSize=sizeof(crystalCode);sh.pCode=crystalCode;
             check(vkCreateShaderModule(d,&sh,nullptr,&crystalModule));
             pi.stage.module=crystalModule;
-            for(int pass=0;pass<2;++pass){
+            for(int pass=0;pass<3;++pass){
                 VkSpecializationMapEntry entry{0,0,sizeof(int)};
                 VkSpecializationInfo spec{1,&entry,sizeof(int),&pass};
                 pi.stage.pSpecializationInfo=&spec;
@@ -284,7 +284,7 @@ struct GPU {
         mb.srcAccessMask=a;mb.dstAccessMask=b;
         vkCmdPipelineBarrier(cb,src,dst,0,1,&mb,0,nullptr,0,nullptr);
     }
-    void crystal(void* host,VkDeviceSize bytes,const CrystalPush& push,const uint32_t groups[2][3]){
+    void crystal(void* host,VkDeviceSize bytes,const CrystalPush& push,const uint32_t groups[3][3]){
         if(!crystalPasses[0])throw runtime_error("Vulkan device lacks 64-bit integers, doubles or int64 atomics");
         reserve(bytes);
         memcpy(mapped,host,bytes);
@@ -298,10 +298,10 @@ struct GPU {
         barrier(transfer,compute,VK_ACCESS_TRANSFER_WRITE_BIT,rw);
         vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,1,&set,0,nullptr);
         vkCmdPushConstants(cb,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(push),&push);
-        for(int pass=0;pass<2;++pass){
+        for(int pass=0;pass<3;++pass){
             vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_COMPUTE,crystalPasses[pass]);
             vkCmdDispatch(cb,groups[pass][0],groups[pass][1],groups[pass][2]);
-            barrier(compute,pass?transfer:compute,rw,pass?VK_ACCESS_TRANSFER_READ_BIT:rw);
+            barrier(compute,pass==2?transfer:compute,rw,pass==2?VK_ACCESS_TRANSFER_READ_BIT:rw);
         }
         vkCmdCopyBuffer(cb,data.b,stage.b,1,&all);
         barrier(transfer,VK_PIPELINE_STAGE_HOST_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_HOST_READ_BIT);
@@ -351,7 +351,7 @@ std::string deviceName(bool hardware){
 void crystalDispatch(void* host,size_t bytes,const CrystalPush& push,uint32_t cellsX,uint32_t cellsY,uint32_t cellsZ,uint32_t width,
                      uint32_t height){
     // crystal.comp pass 0: 8 x 8 invocations of one cell each, a slice per um of depth over all layers.
-    const uint32_t groups[2][3]={{(cellsX+7)/8,(cellsY+7)/8,cellsZ},{(width+7)/8,(height+7)/8,1}};
+    const uint32_t groups[3][3]={{(cellsX+7)/8,(cellsY+7)/8,cellsZ},{uint32_t(push.room+63)/64,1,1},{(width+7)/8,(height+7)/8,1}};
     std::lock_guard lock(renderLock);
     gpu().crystal(host,bytes,push,groups);
 }

@@ -94,5 +94,30 @@ int main(int argc, char** argv) {
     push.push = 2, push.ev = -1, push.time = 80;
     same("colour, pushed 2 stops", colour, push, 6000, 4000, {3000, 2000, 32, 24, 0, 2}, false);
     same("mono, at the frame corner", mono, {}, 4000, 3000, {0, 0, 40, 30, 0, 1}, true);
+    // The photo path: both devices agree, and the tiles leave no seams (a crop is cut differently).
+    {
+        const int w = 90, h = 60;
+        const double pitch = 6;
+        const auto field = [](int width, int height, int x0, int y0) {
+            std::vector<float> e(size_t(width) * height * 3);
+            for (int y = 0; y < height; ++y)
+                for (int x = 0; x < width; ++x)
+                    for (int c = 0; c < 3; ++c)
+                        e[(size_t(y) * width + x) * 3 + c] = float(.0724 * std::exp2(3 * std::sin((x + x0) * .4 + c) * std::cos((y + y0) * .3)));
+            return e;
+        };
+        Image cpu(w, h), gpu(w, h), large(600, 400), crop(131, 97);
+        const uint64_t a = addEveryCrystal(cpu, field(w, h, 0, 0), push, 5, 1, 300, 200, pitch, 1, {}, CrystalDevice::Cpu);
+        const uint64_t b = addEveryCrystal(gpu, field(w, h, 0, 0), push, 5, 1, 300, 200, pitch, 1, {}, CrystalDevice::Vulkan);
+        std::printf("photo: %llu crystals\n", (unsigned long long)a);
+        CHECK(a == b);
+        CHECK(compare(cpu, gpu, "  noise CPU vs GPU").max <= 1e-4);
+        addEveryCrystal(large, field(600, 400, 0, 0), push, 5, 1, 300, 200, pitch, 1, {}, CrystalDevice::Vulkan);
+        addEveryCrystal(crop, field(131, 97, 211, 143), push, 5, 1, 511, 343, pitch, 1, {}, CrystalDevice::Vulkan);
+        for (int y = 3; y < 94; ++y)
+            for (int x = 3; x < 128; ++x)
+                for (int c = 0; c < 3; ++c)
+                    CHECK(crop.data[(size_t(y) * 131 + x) * 3 + c] == large.data[(size_t(y + 143) * 600 + x + 211) * 3 + c]);
+    }
     std::puts("PASS crystal_vk");
 }

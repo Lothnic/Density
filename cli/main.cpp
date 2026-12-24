@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -37,6 +38,11 @@ static int render(int argc, char** argv) {
     const Image in = decodeStill(argv[2]);  // 1.0 still rules: EXIF orientation, RGB, RAW
     FrameInfo f;
     f.span = std::max(in.width, in.height);
+    int shown = 0;
+    const std::function<void(double)> crystals = [&](double done) {  // "Discrete sites=3"
+        if (const int v = int(100 * done); v >= shown + 5) shown = v, std::fprintf(stderr, "crystals %d%%\n", v);
+    };
+    f.crystals = &crystals;
     Image out = Graph().run(in, withStock(Settings(grade), stocks), f);
     for (float& v : out.data) v = std::clamp(v, 0.f, 1.f);  // engine.render(precise=True) clip
     saveStill(argv[3], out, Settings(grade));

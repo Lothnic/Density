@@ -90,7 +90,7 @@ int main() {
     uint16_t most = 0;
     for (const Crystal& c : id.crystals) most = std::max(most, c.hits);
     std::printf("  most hits at linear 50: %d\n", most);
-    CHECK(most > 1000);
+    CHECK(most > 100);
 
     std::puts("mean density rises with exposure");
     for (const CrystalStock* st : {&colour, &mono})
@@ -106,21 +106,67 @@ int main() {
             CHECK(std::fabs(grey[0] - st->layers[L].base - st->layers[L].grey) < .05);
         }
 
-    std::puts("granularity (48 um aperture, D = 1.0 above base + fog): fitted 5, rises with crystal size");
-    // One seed reads 256 apertures (about 4% noise): the fitted stock is checked on two.
-    double fitted = (granularity(colour, 1, 11).rms + granularity(colour, 1, 12).rms) / 2;
-    std::printf("  fitted stock: rms %.2f (target 5)\n", fitted);
-    CHECK(std::fabs(fitted / 5 - 1) < .1);
-    double last = fitted;
+    // The data sheet the stock is fitted to (tools/crystal_fit.cpp): grain is strongest in the lower half of the
+    // curve and falls towards the highlights, and yellow is the coarsest dye. The simulated 48 um readings of
+    // one seed have about 4% noise; the fit itself is within 15% but for the ends of the curves.
+    std::puts("granularity (48 um aperture) follows the data sheet over density");
+    {
+        const double nets[3] = {.32, .8, 1.6}, sheet[3][3] = {{14, 7, 7.6}, {9, 6.8, 5.9}, {19.5, 18.2, 15.3}};
+        double rms[3][3];
+        for (int L = 0; L < 3; ++L)
+            for (int i = 0; i < 3; ++i) {
+                const Granularity g = granularity(colour, L, 11, {}, nets[i]);
+                rms[L][i] = g.rms;
+                std::printf("  layer %d net density %.2f: rms %.1f, sheet %.1f\n", L, g.density - colour.layers[L].base - expectedDensity(colour, L, 0), g.rms, sheet[L][i]);
+                CHECK(std::fabs(g.density - colour.layers[L].base - expectedDensity(colour, L, 0) - nets[i]) < .05);
+                CHECK(std::fabs(g.rms / sheet[L][i] - 1) < .25);
+            }
+        for (int L = 0; L < 3; ++L) CHECK(rms[L][0] > rms[L][2] * 1.1 && rms[2][L] > rms[1][L] * 1.5);
+    }
+    std::puts("grain rises with crystal size");
+    double last = granularity(colour, 1, 11).rms;
     for (double scale : {2., 3.}) {
         CrystalStock st = colour;
-        for (auto& l : st.layers) l.diameter = float(l.diameter * scale);
-        calibrate(st);
+        scaleCrystals(st, scale);
         Granularity g = granularity(st, 1, 11);
         std::printf("  diameter x%.1f: rms %.1f at density %.3f\n", scale, g.rms, g.density);
         CHECK(std::fabs(g.density - st.layers[1].base - expectedDensity(st, 1, 0) - 1) < .1);
         CHECK(g.rms > last * 1.1);
         last = g.rms;
+    }
+
+    // A photo pixel reads the light that gets through it. The engine gets there from the dye in the pixel and what
+    // it knows of the clouds; here the same crystals are drawn 1/8 um at a time and their light is averaged.
+    std::puts("a pixel's density is that of its light");
+    for (double linear : {.005, .03, .18, 1., 6.}) {
+        CrystalRegion r{1000, 800, 12, 8, crystalMargin(colour, {}, 6000, 4000), 1};  // 6 um pixels
+        constexpr int zoom = 48;
+        Image even(r.width + 2 * r.margin, r.height + 2 * r.margin);
+        std::fill(even.data.begin(), even.data.end(), float(linear));
+        CrystalInspect whole, fine;
+        renderRegion(colour, {}, 3, 0, 6000, 4000, r, even, &whole);
+        r.scale = zoom;
+        renderRegion(colour, {}, 3, 0, 6000, 4000, r, even, &fine);
+        const int n = r.width * r.height;
+        for (int L = 0; L < 3; ++L) {
+            double ma = 0, mb = 0, dye = 0, aa = 0, bb = 0, ab = 0;
+            for (int p = 0; p < n; ++p) {
+                double light = 0;
+                for (int j = 0; j < zoom; ++j)
+                    for (int i = 0; i < zoom; ++i) {
+                        const float d = fine.density[((size_t(L) * r.height + p / r.width) * zoom + j) * r.width * zoom + (p % r.width) * zoom + i];
+                        light += std::pow(10., -d) / (zoom * zoom), dye += d / double(zoom * zoom) / n;
+                    }
+                const double a = whole.density[size_t(L) * n + p], b = -std::log10(light);
+                ma += a / n, mb += b / n, aa += a * a / n, bb += b * b / n, ab += a * b / n;
+            }
+            aa -= ma * ma, bb -= mb * mb, ab -= ma * mb;
+            std::printf("  linear %.3f layer %d: %.4f, drawn %.4f (mean dye %.4f), rms ratio %.3f, correlation %.3f\n", linear, L, ma, mb,
+                        dye, std::sqrt(aa / bb), ab / std::sqrt(aa * bb));
+            CHECK(std::fabs(ma - mb) < .02);
+            CHECK(std::fabs(ma - mb) < .5 * (dye - mb));  // most of what plain mean dye gets wrong
+            CHECK(std::fabs(std::sqrt(aa / bb) - 1) < .15 && ab > .93 * std::sqrt(aa * bb));
+        }
     }
 
     std::puts("mono stock: neutral, brighter with exposure");
@@ -189,6 +235,59 @@ int main() {
         for (float v : hot) m += v / double(hot.size());
         std::printf("  h %g density %.3f expected %.3f\n", h, m, expectedDensity(colour, 1, 1e8));
         CHECK(std::fabs(m / expectedDensity(colour, 1, 1e8) - 1) < .03);
+    }
+
+    // A photo from every crystal: the statistical grain's strength at three exposures, no shift in density,
+    // the same pixels for any crop, and a progress report that can stop it.
+    std::puts("every crystal");
+    {
+        constexpr int w = 48, h = 72;
+        const double pitch = 6;
+        CrystalSettings push;
+        push.push = 1;
+        const auto fields = [](int width, int height, int x0) {  // bands of 16 columns: -2 stops, grey, +2 stops
+            std::vector<float> e(size_t(width) * height * 3);
+            for (size_t i = 0; i < e.size(); ++i)
+                e[i] = float(std::pow(10., gold::reference) * std::exp2(2 * (((int(i / 3) % width) + x0) / 16 - 1)));
+            return e;
+        };
+        Image all(w, h), statistical(w, h), again(w, h);
+        double last = 0;
+        const uint64_t crystals = addEveryCrystal(all, fields(w, h, 0), push, 9, 2, 0, 0, pitch, 1, [&](double v) {
+            CHECK(v >= last && v <= 1);
+            last = v;
+        }, CrystalDevice::Cpu);
+        CHECK(last == 1);
+        const double perArea = double(crystals) / (w * h * pitch * pitch);
+        std::printf("  %.0f crystals per um^2\n", perArea);
+        CHECK(perArea > 75 && perArea < 92);
+        addCrystalNoise(statistical, fields(w, h, 0), push, 9, 2, 0, 0, pitch, 1);
+        for (int band = 0; band < 3; ++band)
+            for (int c = 0; c < 3; ++c) {
+                double sum = 0, square = 0, expected = 0;
+                for (int y = 0; y < h; ++y)
+                    for (int x = band * 16 + 1; x < band * 16 + 15; ++x) {
+                        const size_t p = (size_t(y) * w + x) * 3 + c;
+                        sum += all.data[p], square += double(all.data[p]) * all.data[p];
+                        expected += double(statistical.data[p]) * statistical.data[p];
+                    }
+                const double n = 14. * h, rms = std::sqrt(square / n), mean = sum / n;
+                std::printf("  band %d dye %d: mean %+.4f, rms %.4f, statistical %.4f\n", band, c, mean, rms, std::sqrt(expected / n));
+                CHECK(std::fabs(mean) < 4 * rms / std::sqrt(n));
+                CHECK(std::fabs(rms / std::sqrt(expected / n) - 1) < .12);  // two rms over 1008 pixels: 3 sigma is 10%
+            }
+        Image crop(30, 41);
+        addEveryCrystal(crop, fields(30, 41, 11), push, 9, 2, 11, 17, pitch, .5, {}, CrystalDevice::Cpu);
+        for (int y = 3; y < 38; ++y)
+            for (int x = 3; x < 27; ++x)
+                for (int c = 0; c < 3; ++c)
+                    CHECK(std::fabs(crop.data[(y * 30 + x) * 3 + c] - .5f * all.data[((y + 17) * w + x + 11) * 3 + c]) < 1e-6);
+        struct Stop {};
+        bool stopped = false;
+        try {
+            addEveryCrystal(again, fields(w, h, 0), push, 9, 2, 0, 0, pitch, 1, [](double) { throw Stop{}; }, CrystalDevice::Cpu);
+        } catch (const Stop&) { stopped = true; }
+        CHECK(stopped);
     }
     std::puts("PASS crystal");
 }

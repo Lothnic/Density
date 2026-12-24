@@ -26,12 +26,15 @@ const CrystalStock& stock(const lumen_crystal_settings* s) {
     if (s->size != 1) {
         // The engine clamps every diameter to 0.2-2 um, so a median outside it would pile the
         // population onto the clamp and stop responding to size.
-        for (auto& l : c.layers) {
-            l.diameter = float(l.diameter * s->size);
-            if (l.diameter < .2f || l.diameter > 2.f)
+        const auto check = [&](float diameter) {
+            if (diameter * s->size < .2 || diameter * s->size > 2)
                 throw std::invalid_argument("size puts a layer's median diameter outside the simulated 0.2-2 um");
+        };
+        for (const auto& l : c.layers) {
+            if (l.parts.empty()) check(l.diameter);
+            for (const auto& p : l.parts) check(p.diameter);
         }
-        calibrate(c);
+        scaleCrystals(c, s->size);
     }
     return cache.emplace(key, std::move(c)).first->second;
 }

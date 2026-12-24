@@ -50,6 +50,7 @@ std::string deviceName(bool hardware);
 struct CrystalPush {
     uint64_t seedKey;
     int planes, density, mask, counts, rgb, tables;
+    int list, room;  // crystals left for the exact pass: a count, then two words for each of `room`
 };
 // Runs crystal.comp on host[bytes] in place: the cell pass over cellsX x cellsY columns of cellsZ cells (all layers), then
 // the scan over width x height. Throws when the device lacks 64-bit integers, doubles or int64 atomics.

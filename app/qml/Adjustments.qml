@@ -151,6 +151,8 @@ Rectangle {
                         Info {
                             text: {
                                 grade.revision
+                                if (grade.value("Discrete sites") === 3)
+                                    return "Exporting a photo develops every crystal of the negative, over 70 billion for 35 mm. That takes about half a minute on a recent graphics card and far longer without one. The preview and video use the crystal statistics. Set Grain above zero in Texture."
                                 return grade.value("Discrete sites") === 2
                                     ? "Experimental crystal statistics · CPU. Set Grain above zero in Texture. Gauge and development set the cloud size."
                                     : "Simulated lighting and development. Start at 6500 K, 100% and 38 °C. Use Direct output to inspect the scan."

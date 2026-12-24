@@ -96,6 +96,10 @@ endif()
 # Crystal engine calibration tool (docs/crystal.md); not a test.
 add_executable(crystal_fit tools/crystal_fit.cpp)
 target_link_libraries(crystal_fit PRIVATE lumencore2)
+find_package(OpenMP QUIET)
+if(OpenMP_CXX_FOUND)
+  target_link_libraries(crystal_fit PRIVATE OpenMP::OpenMP_CXX)
+endif()
 # Performance bench (docs/performance.md); not a test.
 add_executable(bench tools/bench.cpp)
 target_link_libraries(bench PRIVATE lumenapi)

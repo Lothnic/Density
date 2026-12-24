@@ -115,9 +115,15 @@ int main() {
     s.mode = MicroscopeMode::Statistical;
     const MicroscopeResult stat = inspect(s);
     CHECK(stat.image.width == 16 && stat.image.height == 16);
+    // Two draws of the grain agree in the mean over an area large enough to average it out.
+    s.region.width = s.region.height = 48, s.region.scale = 1;
+    const MicroscopeResult area = inspect(s);
+    s.mode = MicroscopeMode::Render;
+    const MicroscopeResult drawn = inspect(s);
     double ms = 0, me = 0;
-    for (size_t i = 0; i < stat.image.data.size(); ++i) ms += stat.image.data[i], me += engine.data[i];
-    CHECK(std::fabs(ms - me) / double(stat.image.data.size()) < .03);
+    for (size_t i = 0; i < area.image.data.size(); ++i) ms += area.image.data[i], me += drawn.image.data[i];
+    std::printf("  mean of two draws: %.4f %.4f\n", ms / double(area.image.data.size()), me / double(area.image.data.size()));
+    CHECK(std::fabs(ms - me) / double(area.image.data.size()) < .01);
     MicroscopeRequest corner = r;
     corner.region = {0, 0, 2, 2, 0, 4};
     CHECK(inspect(corner).image.width == 8);

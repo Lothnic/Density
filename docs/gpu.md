@@ -338,7 +338,8 @@ Discrete sites run on the device with the CPU's own hashed draws: mode 3 or 4 co
 CPU's `emitClouds` gathered per pixel into scratch, from the stock's power and sigma records
 (`crystalNoiseTables`). Parity: discrete sites mean 0.00003, p99.9 0.0001 levels, with single pixels up to
 about five levels where a draw sits on its threshold (under 0.02% of samples differ by more than 0.1);
-crystal statistics max 0.1. Discrete sites with a wide blur on a large frame (Super 8, Size 10, 24 MP)
+crystal statistics max 0.1. Every crystal (`Discrete sites=3`) queues the same passes unless a photo export asks for the crystals; then
+the stage declines and `apply()` runs crystal.comp in tiles (docs/crystal.md). Discrete sites with a wide blur on a large frame (Super 8, Size 10, 24 MP)
 decline to the CPU: each blur tap redraws its sites, and a dispatch that long trips the GPU watchdog.
 
 Parity (`tests/test_gpu_renderers.cpp`, 8-bit levels, RTX 4060; llvmpipe is within 0.002 of these):

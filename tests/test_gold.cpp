@@ -109,7 +109,7 @@ int main() {
     // Full-frame mode 2 shares the microscope's stochastic cloud field. Compare the
     // difference of two seeds to cancel the two models' distinct mean curves.
     {
-        CHECK(findControl("Discrete sites")->max == 2);
+        CHECK(findControl("Discrete sites")->max == 3);
         constexpr int w = 45, h = 89;
         const int full = 6000;
         Image grey(w, h);
@@ -144,6 +144,9 @@ int main() {
         CHECK(stage.apply(grey, grade.with("Mix", 0), frame).data == grey.data);
         ++frame.frame;
         CHECK(developed.data != stage.apply(grey, grade, frame).data);
+        // "Every crystal" is the statistical grain until a photo export asks for the crystals.
+        const Settings every = grade.with("Discrete sites", 3);
+        CHECK(stage.apply(grey, every, frame).data == stage.apply(grey, grade, frame).data);
         // A padded crop has the same noise in its interior, including across strip edges.
         Image crop(25, 43);
         std::fill(crop.data.begin(), crop.data.end(), .18f);

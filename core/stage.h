@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include "image.h"
 #include "settings.h"
@@ -12,6 +13,10 @@ struct FrameInfo {
     int fullHeight = 0;
     int x = 0, y = 0;       // region offset inside the full image (tiled/region rendering)
     int span = 0;           // full-resolution long side when the input is a proxy; 0 = not a proxy
+    // Photo exports set this: "Grain · every crystal" then develops each crystal of the negative (seconds to
+    // minutes) and reports 0..1 here. It may throw to stop; not a std::exception, which means a failed device.
+    // Unset (previews, video): the same grain from the crystal statistics.
+    const std::function<void(double)>* crystals = nullptr;
 };
 
 class GpuFrame;  // gpu.h

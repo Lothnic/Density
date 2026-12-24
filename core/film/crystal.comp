@@ -1,9 +1,10 @@
 #version 450
 // Crystal engine on the GPU (crystal.cpp renderRegion). Pass 0: one invocation per 1 um cell
-// (x, y, and z through every layer) develops its crystals: in float by fast() when every decision is
-// clear of rounding, else by crystal.inc in double. Dye density is added in 2^-32 units with int64
-// atomics (order independent).
-// Pass 1: one invocation per output pixel runs the gold scanner.
+// (x, y, and z through every coating) develops its crystals in float by fast() when every decision is
+// clear of rounding, and lists the others. Pass 1: one invocation per listed crystal runs crystal.inc in
+// double. Doubles are far slower than floats, and one of them in pass 0 would hold up its whole
+// subgroup. Dye density is added in 2^-32 units with int64 atomics (order independent).
+// Pass 2: one invocation per output pixel runs the gold scanner.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 #extension GL_EXT_shader_atomic_int64 : require
@@ -15,13 +16,14 @@ layout(binding = 0, std430) buffer Doubles { double dbuf[]; };
 layout(binding = 0, std430) buffer Floats { float fbuf[]; };
 layout(binding = 0, std430) buffer Words { uint ubuf[]; };
 layout(binding = 0, std430) buffer Longs { int64_t lbuf[]; };
-layout(push_constant) uniform Push { uint64_t seedKey; int planes, density, mask, counts, rgb, tables; } pc;
+layout(push_constant) uniform Push { uint64_t seedKey; int planes, density, mask, counts, rgb, tables, list, room; } pc;
 
 #define D(x) x
 #define FREXP(x, e) frexp(x, e)
 #define BITS(u) packDouble2x32(unpack32(uint64_t(u)))
 #define HIT_CAP 4  // only latent (four hits) matters here; hit counts are listed on the CPU
 #define seedKey pc.seedKey
+#define CLASS_BUCKETS 1024  // as crystal.cpp
 double param(int i);
 float plane(int i);
 void deposit(int L, int i, int j, double v);
@@ -39,6 +41,7 @@ void tally(int L, int i, int j, float x, float y, float z, float diameter, float
            bool tabular, bool latent, bool developed) {
     int ow = int(dbuf[C_OW]), oh = int(dbuf[C_OH]);
     if (i < 0 || j < 0 || i >= ow || j >= oh) return;
+    L = int(dbuf[C_L(L) + L_OWNER]);
     atomicAdd(lbuf[pc.counts + L * 3], int64_t(1));  // 64-bit: large regions pass 2^32 crystals
     if (latent) atomicAdd(lbuf[pc.counts + L * 3 + 1], int64_t(1));
     if (developed) {
@@ -75,32 +78,45 @@ vec3 positive(vec3 d) {
 // Float-first crystal(): the same decisions as crystal.inc, taken in float where the result clears a
 // bound on the float error; returns false with nothing written when any decision is too close, and the
 // caller runs the exact double path. Counts are summed per invocation, not on one shared address.
-struct Fast { float ipx, fx, fy, ex, ey, ipitch, epsPx, epsE, tab, diameter, spread, aspect, photons, yield, sigma, pdev, fog, constant;
-              float cls[16], cdf[16]; int ow, oh, bw, bh, plane, ix, iy, jx, jy; } F;
+struct Fast { float ipx, fx, fy, ex, ey, ipitch, epsPx, epsE, tab, diameter, spread, aspect, photons, yield, sigma, pdev, fog, constant, limit;
+              int owner, ow, oh, bw, bh, plane, ix, iy, jx, jy, classes; bool step; } F;
 uint tallies[3];
+// Dye of the cell being developed, for the 2 x 2 output pixels from `home` on. At photo scale nearly every
+// cloud of a cell falls in them, and one atomic per cell and pixel is cheaper than one per crystal.
+ivec2 home;
+int64_t dye[4];
+void add(int L, int i, int j, int64_t v) {
+    if (i < 0 || j < 0 || i >= F.ow || j >= F.oh) return;
+    uvec2 at = uvec2(ivec2(i, j) - home);
+    if (at.x < 2u && at.y < 2u) dye[at.y * 2u + at.x] += v;
+    else atomicAdd(lbuf[pc.density + (L * F.oh + j) * F.ow + i], v);
+}
 void layerFast(int L) {
-    int o = pc.tables + 202 + 64 * int(dbuf[C_LAYERS]) + 48 * L;
+    int layers = int(dbuf[C_LAYERS]), o = pc.tables + 202 + 64 * layers + 48 * L;
     F.ipx = fbuf[o], F.ipitch = fbuf[o + 1], F.tab = fbuf[o + 2], F.diameter = fbuf[o + 3], F.spread = fbuf[o + 4], F.aspect = fbuf[o + 5];
     F.photons = fbuf[o + 6], F.yield = fbuf[o + 7], F.sigma = fbuf[o + 8], F.pdev = fbuf[o + 9], F.fog = fbuf[o + 10], F.constant = fbuf[o + 11];
     F.ow = int(fbuf[o + 12]), F.oh = int(fbuf[o + 13]), F.bw = int(fbuf[o + 14]), F.bh = int(fbuf[o + 15]);
-    F.plane = int(dbuf[C_L(L) + L_PLANE]);
+    F.plane = int(dbuf[C_L(L) + L_PLANE]), F.owner = int(dbuf[C_L(L) + L_OWNER]), F.limit = float(dbuf[C_L(L) + L_LIMIT]);
     F.epsPx = 5e-7 * (F.ipx + 1.), F.epsE = 5e-7 * (F.ipitch + 1.);
-    for (int r = 0; r < 16; ++r) F.cls[r] = fbuf[o + 16 + r], F.cdf[r] = fbuf[o + 32 + r];
+    F.step = dbuf[C_STEP] != 0.LF, F.classes = o + 16;
 }
 // Output and exposure pixel of the cell's corner, whole and fraction. Taken from the global grid, so the
 // float maths in fast() is the same whichever region is rendered and tiles stay bit-identical.
 void cellFast(int cx, int cy) {
     double a = double(cx) * dbuf[C_IPX], b = double(cy) * dbuf[C_IPX], fa = floor(a), fb = floor(b);
     F.ix = int(fa) - int(dbuf[C_GX]), F.iy = int(fb) - int(dbuf[C_GY]), F.fx = float(a - fa), F.fy = float(b - fb);
-    a = double(cx) * dbuf[C_IPITCH] - .5LF, b = double(cy) * dbuf[C_IPITCH] - .5LF, fa = floor(a), fb = floor(b);
+    double centre = F.step ? 0.LF : .5LF;
+    a = double(cx) * dbuf[C_IPITCH] - centre, b = double(cy) * dbuf[C_IPITCH] - centre, fa = floor(a), fb = floor(b);
     F.jx = int(fa) - int(floor(dbuf[C_LEFT] * dbuf[C_IPITCH] + .5LF)), F.jy = int(fb) - int(floor(dbuf[C_TOP] * dbuf[C_IPITCH] + .5LF));
     F.ex = float(a - fa), F.ey = float(b - fb);
 }
 void flush(int L) {
     for (int i = 0; i < 3; ++i) {
-        if (tallies[i] != 0u) atomicAdd(lbuf[pc.counts + L * 3 + i], int64_t(tallies[i]));
+        if (tallies[i] != 0u) atomicAdd(lbuf[pc.counts + F.owner * 3 + i], int64_t(tallies[i]));
         tallies[i] = 0u;
     }
+    for (int i = 0; i < 4; ++i)
+        if (dye[i] != int64_t(0)) atomicAdd(lbuf[pc.density + (L * F.oh + home.y + i / 2) * F.ow + home.x + i % 2], dye[i]);
 }
 float uf(uint64_t h) { return float(uint(h >> 32)) * 2.3283064365386963e-10; }  // within 7e-8 of uni()
 float flog(float x) {  // dlog in float: small relative error next to 1, unlike the device log
@@ -117,16 +133,16 @@ float fcos2pi(float v) {
     int k = int(q) & 3;
     return k == 0 ? c : k == 1 ? -n : k == 2 ? -c : n;
 }
-int populationFast(int L, uint64_t ck0) {
+int populationFast(int L, uint64_t ck0) {  // -1: too close to call
     float u = uf(mix64(ck0 ^ K64(0xf75f04cbu,0xb5a1a1ddu)));
     int at = pc.tables + 202 + 64 * L, lo = 0, hi = 63;
-    if (fbuf[at] < 0. || u > fbuf[at + 63] - 1e-6) return population(L, ck0);
+    if (fbuf[at] < 0. || u > fbuf[at + 63] - 1e-6) return -1;
     while (lo < hi) {
         int mid = (lo + hi) >> 1;
         if (u > fbuf[at + mid]) lo = mid + 1;
         else hi = mid;
     }
-    if (abs(u - fbuf[at + lo]) < 1e-6 || (lo > 0 && abs(u - fbuf[at + lo - 1]) < 1e-6)) return population(L, ck0);
+    if (abs(u - fbuf[at + lo]) < 1e-6 || (lo > 0 && abs(u - fbuf[at + lo - 1]) < 1e-6)) return -1;
     return lo;
 }
 bool fast(int L, int cx, int cy, uint64_t ck0, int k) {
@@ -141,11 +157,21 @@ bool fast(int L, int cx, int cy, uint64_t ck0, int k) {
     ok = ok && u4 > 1e-6 && abs(u6 - F.tab) > 1e-6;
     float z = sqrt(max(0., -2. * flog(u4))) * fcos2pi(u5);
     float d = clamp(F.diameter * exp(F.spread * z), .2, 2.), area = .78539816 * d * d;
-    int c = 0;
-    while (c < 15 && u8 >= F.cdf[c]) ++c;
-    ok = ok && abs(u8 - F.cdf[c]) > 1e-6 && (c == 0 || abs(u8 - F.cdf[c - 1]) > 1e-6);
-    float scale = F.photons * area * F.cls[c], h = F.constant, eh = 0.;
-    if (F.bw != 0) {
+    // Sensitivity class: a bucket of the class table holds its sensitivity, or -1 across a class boundary.
+    float cls = fbuf[pc.tables + 202 + 112 * int(dbuf[C_LAYERS]) + CLASS_BUCKETS * L + int(u8 * float(CLASS_BUCKETS))];
+    if (cls < 0.) {
+        int c = 0;
+        while (c < 15 && u8 >= fbuf[F.classes + 16 + c]) ++c;
+        ok = ok && abs(u8 - fbuf[F.classes + 16 + c]) > 1e-6 && (c == 0 || abs(u8 - fbuf[F.classes + 15 + c]) > 1e-6);
+        cls = fbuf[F.classes + c];
+    }
+    float scale = F.photons * area * cls, h = F.constant, eh = 0.;
+    if (F.step) {
+        float fx = x * F.ipitch + F.ex, fy = y * F.ipitch + F.ey, wx = floor(fx), wy = floor(fy);
+        fx -= wx, fy -= wy;
+        ok = ok && min(min(fx, 1. - fx), min(fy, 1. - fy)) > F.epsE;
+        h = fbuf[pc.planes + F.plane + clamp(F.jy + int(wy), 0, F.bh - 1) * F.bw + clamp(F.jx + int(wx), 0, F.bw - 1)];
+    } else if (F.bw != 0) {
         float fx = x * F.ipitch + F.ex, fy = y * F.ipitch + F.ey, wx = floor(fx), wy = floor(fy);
         int x0 = F.jx + int(wx), y0 = F.jy + int(wy);
         fx -= wx, fy -= wy;
@@ -181,17 +207,37 @@ bool fast(int L, int cx, int cy, uint64_t ck0, int k) {
     int i = F.ix + int(px), j = F.iy + int(py);
     if (i >= 0 && j >= 0 && i < F.ow && j < F.oh) {
         tallies[0] += 1u, tallies[1] += uint(latent), tallies[2] += uint(developed);
-        if (developed && (ubuf[pc.mask + j * F.ow + i] & (1u << L)) == 0u) atomicOr(ubuf[pc.mask + j * F.ow + i], 1u << L);
+        if (developed && (ubuf[pc.mask + j * F.ow + i] & (1u << F.owner)) == 0u) atomicOr(ubuf[pc.mask + j * F.ow + i], 1u << F.owner);
     }
     if (!developed) return true;
     float t = u6 < F.tab ? d / F.aspect : d * .88622693;
     float m = F.yield * (u6 < F.tab ? area * t : t * t * t);
     // Dye cloud in pixels from the centre pixel's corner; most clouds fit one pixel at low zoom.
     float s = F.sigma * d, inv = .70710678 / s;
+    if (F.limit > 0.) m *= counted(m / (F.limit * 6.28318531 * s * s) * (1. - resolved(.5 / s)));
     int ax = int(floor(rx - 3. * s)), bx = int(floor(rx + 3. * s)), ay = int(floor(ry - 3. * s)), by = int(floor(ry + 3. * s));
     if (ax == bx && ay == by) {
-        if (i >= 0 && j >= 0 && i < F.ow && j < F.oh)
-            atomicAdd(lbuf[pc.density + (L * F.oh + j) * F.ow + i], int64_t(floor(m * 4294967296. + .5)));
+        add(L, i, j, int64_t(floor(m * 4294967296. + .5)));
+        return true;
+    }
+    if (bx - ax < 2 && by - ay < 2) {  // the shares of the left and the upper pixel
+        m *= 4294967296.;
+        float left = 1., up = 1.;
+        if (ax != bx) {
+            float e0 = erf1((float(ax) - rx) * inv), e1 = erf1((float(bx) - rx) * inv), e2 = erf1((float(bx + 1) - rx) * inv);
+            left = (e1 - e0) / (e2 - e0);
+        }
+        if (ay != by) {
+            float e0 = erf1((float(ay) - ry) * inv), e1 = erf1((float(by) - ry) * inv), e2 = erf1((float(by + 1) - ry) * inv);
+            up = (e1 - e0) / (e2 - e0);
+        }
+        float a = m * up, b = m - a;
+        add(L, i + ax, j + ay, int64_t(floor(a * left + .5)));
+        if (ax != bx) add(L, i + bx, j + ay, int64_t(floor(a - a * left + .5)));
+        if (ay != by) {
+            add(L, i + ax, j + by, int64_t(floor(b * left + .5)));
+            if (ax != bx) add(L, i + bx, j + by, int64_t(floor(b - b * left + .5)));
+        }
         return true;
     }
     float kept = .25 * (erf1((float(bx + 1) - rx) * inv) - erf1((float(ax) - rx) * inv)) *
@@ -219,6 +265,16 @@ bool fast(int L, int cx, int cy, uint64_t ck0, int k) {
     return true;
 }
 
+// Leaves crystal k of a cell, or all of the cell, to the exact pass. When the list is full only the count
+// goes on, and the host runs the region again with more room.
+const uint WHOLE_CELL = 0xfffffu;
+void later(int x, int y, int cz, int L, uint k) {
+    uint at = atomicAdd(ubuf[pc.list], 1u);
+    if (at >= uint(pc.room)) return;
+    ubuf[pc.list + 1 + 2 * at] = uint(x) | uint(y) << 16;
+    ubuf[pc.list + 2 + 2 * at] = uint(cz - int(dbuf[C_L(L) + L_BOTTOM])) | uint(L) << 8 | k << 12;
+}
+
 void cells(int x, int y, int z) {
     if (x >= int(dbuf[C_NX]) || y >= int(dbuf[C_NY])) return;
     int L = 0, cx = int(dbuf[C_CX]) + x, cy = int(dbuf[C_CY]) + y, cz;
@@ -231,10 +287,24 @@ void cells(int x, int y, int z) {
     tallies[0] = tallies[1] = tallies[2] = 0u;
     layerFast(L);
     cellFast(cx, cy);
+    home = ivec2(F.ix, F.iy) + ivec2(floor(vec2(F.fx, F.fy) - 3. * F.sigma * F.diameter));  // the first pixel its clouds reach
+    dye[0] = dye[1] = dye[2] = dye[3] = int64_t(0);
     uint64_t key0 = cellKey(L, cx, cy, cz);
-    for (int k = 0, n = populationFast(L, key0); k < n; ++k)
-        if (!fast(L, cx, cy, key0, k)) crystal(L, cx, cy, cz, key0, k);
+    int n = populationFast(L, key0);
+    if (n < 0) later(x, y, cz, L, WHOLE_CELL);
+    for (int k = 0; k < n; ++k)
+        if (!fast(L, cx, cy, key0, k)) later(x, y, cz, L, uint(k));
     flush(L);
+}
+void exact(uint at) {
+    if (at >= min(ubuf[pc.list], uint(pc.room))) return;
+    uint a = ubuf[pc.list + 1 + 2 * at], b = ubuf[pc.list + 2 + 2 * at];
+    int L = int(b >> 8 & 15u), cx = int(dbuf[C_CX]) + int(a & 0xffffu), cy = int(dbuf[C_CY]) + int(a >> 16);
+    int cz = int(dbuf[C_L(L) + L_BOTTOM]) + int(b & 0xffu);
+    uint64_t key0 = cellKey(L, cx, cy, cz);
+    uint k = b >> 12;
+    if (k != WHOLE_CELL) crystal(L, cx, cy, cz, key0, int(k));
+    else for (int i = 0, n = population(L, key0); i < n; ++i) crystal(L, cx, cy, cz, key0, i);
 }
 
 void scan(int x, int y) {
@@ -244,7 +314,8 @@ void scan(int x, int y) {
     bool mono = fbuf[pc.tables] != 0.;
     for (int L = 0; L < int(dbuf[C_LAYERS]); ++L) {
         float v = float(double(lbuf[pc.density + L * n + p]) * 2.3283064365386962890625e-10LF);
-        if (mono) dye = v * vec3(fbuf[pc.tables + 1], fbuf[pc.tables + 2], fbuf[pc.tables + 3]);
+        v = coating(v, float(dbuf[C_L(L) + L_LIMIT]), float(dbuf[C_L(L) + L_SHADE]));
+        if (mono) dye += v * vec3(fbuf[pc.tables + 1], fbuf[pc.tables + 2], fbuf[pc.tables + 3]);
         else dye[int(dbuf[C_L(L) + L_DYE])] += v;
     }
     vec3 v = positive(dye);
@@ -254,5 +325,6 @@ void scan(int x, int y) {
 
 void main() {
     if (PASS == 0) cells(int(gl_GlobalInvocationID.x), int(gl_GlobalInvocationID.y), int(gl_GlobalInvocationID.z));
+    else if (PASS == 1) exact(gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex);
     else scan(int(gl_GlobalInvocationID.x), int(gl_GlobalInvocationID.y));
 }

@@ -11,7 +11,8 @@
 //   void tally(int layer, int i, int j, float x, float y, float z, float diameter, float thickness,
 //              double photons, int hits, bool tabular, bool latent, bool developed)  ((i, j): centre pixel).
 
-// param() layout: header, then 64 per layer from C_L(layer).
+// param() layout: header, then 64 per coating (CrystalPart) from C_L(coating); `L` below is a coating.
+// deposit() and tally() get the coating too; L_OWNER is the public layer it belongs to.
 #define C_IPX 0       // output pixels per um
 #define C_PX 1        // um per output pixel
 #define C_GX 2        // output grid origin, output pixels
@@ -33,6 +34,7 @@
 #define C_NX 18
 #define C_NY 19
 #define C_LAYERS 20
+#define C_STEP 21     // 1: exposure constant over each exposure pixel (photos), 0: bilinear between centres
 #define C_LAYER 32
 #define L_DIAMETER 0
 #define L_SPREAD 1
@@ -46,6 +48,9 @@
 #define L_TOP 10
 #define L_PLANE 11    // offset of the layer's exposure plane
 #define L_DYE 12
+#define L_OWNER 13
+#define L_LIMIT 14    // dye density when every coupler is used, 0: no limit
+#define L_SHADE 15    // ln 10 x density at the centre of a cloud, as far as it varies inside a pixel
 #define L_CLASS 32    // 16 entries: relative sensitivity of gold latent class r (gold rate ratio ^ exponent)
 #define L_CLASS_CDF 48  // 16 entries: cumulative class probability, proportional to the class's gold dye mass
 #define C_L(L) (C_LAYER + 64 * (L))
@@ -107,6 +112,32 @@ float erf1(float x) {
     return x >= 0.f ? 1.f - c : c - 1.f;
 }
 
+// Dye that lies unevenly counts for less, twice over: where clouds meet they run short of couplers, and a pixel
+// reads the light that gets through, most of it between the clouds. Both are averages of an exponential:
+// a cloud reaching exponent q at its centre counts for integral(1 - exp(-q g)) / integral(q g) of its dye,
+// g the unit Gaussian; that is Ein(q) / q. Clouds land independently, so the factors of all of them multiply. Fit in q / (q + 6), relative error 1.1e-5 to q = 40.
+float counted(float q) {
+    float u = min(q, 40.f) / (min(q, 40.f) + 6.f);
+    return 1.f + u * (-1.50002764f + u * (.501049596f + u * (.234534212f + u * (.0257966752f + u * (-.65796167f +
+           u * (1.22150784f + u * (-2.04824723f + u * (1.93880144f - u * .709040403f))))))));
+}
+// How much of a cloud's unevenness is between pixels, where the pixel's own density shows it, and not inside
+// one: 1 when pixels are far smaller than the cloud (sigma um), 0 when far larger. Mean of the cloud's
+// autocorrelation over a pixel, b = pixel / (2 sigma).
+float resolved(float b) {
+    float q = min(b * b, 1e12f);
+    if (q < .25f) q = 1.f + q * (-.16666667f + q * (.033333333f - q * .0059523810f));
+    else q = (1.77245385f * sqrt(q) * erf1(sqrt(q)) + exp(-q) - 1.f) / q;
+    return q * q;
+}
+// The density a pixel reads from a coating with mean cloud density x. The clouds' unevenness is lost to the eye
+// as the couplers run out, so the light's share follows what is left of the slope there.
+float coating(float x, float limit, float shade) {
+    if (limit <= 0.f) return x;
+    float left = exp(-x / limit), made = limit * (1.f - left);
+    return made * counted(shade * left * left * (x > .001f * limit ? x / made : 1.f));
+}
+
 // Inversion below 30, normal approximation above. Stops at `cap` (HIT_CAP is the host's cap for hits:
 // the GPU only needs to know whether there are four).
 int poisson(double lambda, uint64_t k, uint64_t counter, int cap) {
@@ -164,10 +195,15 @@ Shape shape(int b, uint64_t ck, int cx, int cy, int cz) {
     return s;
 }
 
-// Relative exposure of a layer at (x, y) um: bilinear between exposure pixel centres.
+// Relative exposure of a layer at (x, y) um: bilinear between exposure pixel centres, or its pixel's own.
 double exposure(int L, double x, double y) {
     int bw = int(param(C_BW)), bh = int(param(C_BH));
     if (bw == 0) return param(C_CONSTANT);
+    if (param(C_STEP) != D(0.)) {
+        int i = int(floor(x * param(C_IPITCH)) - floor(param(C_LEFT) * param(C_IPITCH) + D(.5)));
+        int j = int(floor(y * param(C_IPITCH)) - floor(param(C_TOP) * param(C_IPITCH) + D(.5)));
+        return double(plane(int(param(C_L(L) + L_PLANE)) + clamp(j, 0, bh - 1) * bw + clamp(i, 0, bw - 1)));
+    }
     double fx = clamp((x - param(C_LEFT)) * param(C_IPITCH) - D(.5), D(0.), double(bw - 1));
     double fy = clamp((y - param(C_TOP)) * param(C_IPITCH) - D(.5), D(0.), double(bh - 1));
     int x0 = min(int(fx), max(bw - 2, 0)), y0 = min(int(fy), max(bh - 2, 0));
@@ -190,7 +226,7 @@ int population(int L, uint64_t ck0) {
     return poisson(param(C_L(L) + L_COUNT), ck0, K64(0xffffffffu, 0xfffffffdu), 1 << 20);
 }
 
-// Crystal k of cell (cx, cy, cz) um of layer L: latent image, development, dye splat.
+// Crystal k of cell (cx, cy, cz) um of coating L: latent image, development, dye splat.
 void crystal(int L, int cx, int cy, int cz, uint64_t ck0, int k) {
     int b = C_L(L);
     double ipx = param(C_IPX), px = param(C_PX);
@@ -215,6 +251,10 @@ void crystal(int L, int cx, int cy, int cz, uint64_t ck0, int k) {
     double kept = double(.5f * (erf1(float((double(ux1 + 1) * px - double(c.x)) * inv)) - erf1(float((double(ux0) * px - double(c.x)) * inv)))) *
                   double(.5f * (erf1(float((double(uy1 + 1) * px - double(c.y)) * inv)) - erf1(float((double(uy0) * px - double(c.y)) * inv))));
     double m = param(b + L_YIELD) * double(c.volume) * param(C_DEV) * ipx * ipx / kept;
+    if (param(b + L_LIMIT) > D(0.)) {
+        float s = float(sigma * ipx);
+        m *= double(counted(float(m * kept / param(b + L_LIMIT)) / (6.28318531f * s * s) * (1.f - resolved(.5f / s))));
+    }
     int ax = max(ux0, gx), bx = min(ux1, gx + ow - 1), ay = max(uy0, gy), by = min(uy1, gy + oh - 1);
     // Pixel weights are differences of erf at pixel edges. ponytail: x weights in chunks of 16,
     // y weights recomputed per chunk; spans are a few pixels.

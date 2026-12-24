@@ -1,6 +1,6 @@
 # Lumen Desk 0.2.15
 
-Lumen Desk is a desktop photo and single-clip video editor with a C++20 rendering engine and a Qt 6 interface. This integration build combines the redesigned controls, Vulkan rendering, camera simulation and two zoomable workspaces. It was ported from a Python app, Lumen Desk 1.0, whose saved results still check the engine ([details](docs/2.0.md)). The Python source is at tag `v1.0.0`. The [crystal model](docs/crystal.md) remains experimental. Its granularity target is an estimate pending independent film measurements.
+Lumen Desk is a desktop photo and single-clip video editor with a C++20 rendering engine and a Qt 6 interface. This integration build combines the redesigned controls, Vulkan rendering, camera simulation and two zoomable workspaces. It was ported from a Python app, Lumen Desk 1.0, whose saved results still check the engine ([details](docs/2.0.md)). The Python source is at tag `v1.0.0`. The [crystal model](docs/crystal.md) remains experimental. Its granularity follows the published curves of another ISO 200 colour negative, pending measurements of the film itself.
 
 ## Run
 
@@ -30,6 +30,8 @@ For diagnostics, `--check-startup` loads the welcome screen without opening a pr
 Select Harvest 200 and Physical film · Gold 200. Open Stock → More → Negative and scan and choose **Grain · crystal statistics**. Set Grain above zero under Texture. The CPU computes layer noise from the crystal population at each exposure, before the spectral scan. Development and film gauge determine the scale, so the manual grain scale control is disabled. The same option applies to previews and exports. Existing grades retain their original grain mode.
 
     build/rel/cli/lumen-cli render Test_chart.png result.png Stock=GOLD_200 Renderer=1 "Discrete sites=2" Grain=70 Seed=47
+
+**Grain · every crystal** goes further when you export a photo: it develops each crystal of the negative, over 70 billion for 35 mm. That takes about half a minute on a laptop RTX 4060 and far longer without a capable graphics card. Previews and video use the crystal statistics. See [the crystal engine](docs/crystal.md#every-crystal).
 
 Use 2.1 or later to reopen grades with this new mode. The two older menu values remain 0 and 1. The [Gold 200 measurement guide](docs/gold-lab.md) covers controlled capture, independent roll evaluation, grain and edge measurements. The included test fixtures establish software behaviour only.
 

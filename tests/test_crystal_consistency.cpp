@@ -30,17 +30,18 @@ static double rms(const std::vector<float>& v, size_t from, size_t n) {
 int main() {
     const CrystalStock colour = colourStock();
     const CrystalSettings s;
-    // Four 64 x 64 um regions per exposure, at 0.5 um output pixels (128 x 128) and at the full-frame
-    // 8 um pixels; statistics pooled. The Gaussian statistical model has no skew, so at sub-micron
+    // Four 64 x 64 um regions per exposure at 0.5 um output pixels (128 x 128), and four of 64 x 64
+    // full-frame 8 um pixels, enough to tell the means apart from the grain; statistics pooled. The Gaussian statistical model has no skew, so at sub-micron
     // pixels its mean through the nonlinear scan drifts by about 1/255 (printed, not checked).
-    const int margin = crystalMargin(colour, s, fullW, fullH), scale = 16, side = 8, regions = 4;
+    const int margin = crystalMargin(colour, s, fullW, fullH), scale = 16, side = 8, wide = 64, regions = 4;
     const int n = side * scale;
     const size_t px = size_t(n) * n;
-    Image field(side + 2 * margin, side + 2 * margin);
+    Image field(side + 2 * margin, side + 2 * margin), wideField(wide + 2 * margin, wide + 2 * margin);
 
     for (double grey : {.18, .045, .72}) {
         std::printf("uniform linear %.3f (%+.0f stops from 18%% grey)\n", grey, std::log2(grey / .18));
         std::fill(field.data.begin(), field.data.end(), float(grey));
+        std::fill(wideField.data.begin(), wideField.data.end(), float(grey));
         double mean[2][3] = {}, var[2][3] = {}, full[2][3] = {};
         std::vector<std::pair<double, double>> nps[2][3];
         for (int k = 0; k < regions; ++k) {
@@ -50,12 +51,12 @@ int main() {
             Image out[2] = {renderRegion(colour, s, 21, 0, fullW, fullH, r, field, &inspect),
                             renderStatistical(colour, s, 21, 0, fullW, fullH, r, field, &stat)};
             const std::vector<float>* density[2] = {&inspect.density, &stat};
-            const CrystalRegion f{r.x, r.y, side, side, margin, 1};
-            Image coarse[2] = {renderRegion(colour, s, 21, 0, fullW, fullH, f, field),
-                               renderStatistical(colour, s, 21, 0, fullW, fullH, f, field)};
+            const CrystalRegion f{r.x, r.y, wide, wide, margin, 1};
+            Image coarse[2] = {renderRegion(colour, s, 21, 0, fullW, fullH, f, wideField),
+                               renderStatistical(colour, s, 21, 0, fullW, fullH, f, wideField)};
             for (int m = 0; m < 2; ++m)
-                for (size_t p = 0; p < size_t(side) * side; ++p)
-                    for (int c = 0; c < 3; ++c) full[m][c] += coarse[m].data[p * 3 + c] / double(side * side * regions);
+                for (size_t p = 0; p < size_t(wide) * wide; ++p)
+                    for (int c = 0; c < 3; ++c) full[m][c] += coarse[m].data[p * 3 + c] / double(wide * wide * regions);
             for (int m = 0; m < 2; ++m)
                 for (int c = 0; c < 3; ++c) {
                     for (size_t p = 0; p < px; ++p) mean[m][c] += out[m].data[p * 3 + c] / double(px * regions);
