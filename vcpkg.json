@@ -10,6 +10,7 @@
     "lcms",
     "openssl",
     "zlib",
+    "zstd",
     "nlohmann-json",
     "sqlite3",
     "vulkan-headers",

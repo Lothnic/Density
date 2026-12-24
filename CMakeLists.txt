@@ -116,3 +116,6 @@ target_link_libraries(lumenapi INTERFACE lumenmedia)
 add_executable(test_media tests/test_media.cpp)
 target_link_libraries(test_media PRIVATE lumenmedia nlohmann_json::nlohmann_json)
 add_test(NAME media COMMAND test_media WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
+# Density: the darkroom (latent/README.md).
+add_subdirectory(latent)

@@ -1,0 +1,26 @@
+# Density's backend, one library per part. Parts: `cmake --build <dir> --target latent_parts`, tests: `ctest -R latent_`.
+find_package(OpenMP)
+add_custom_target(latent_parts)
+# latent_part(name SOURCES a.cpp ... LIBS x y): library latent_<name>, test tests/test_<name>.cpp when it exists.
+function(latent_part name)
+  cmake_parse_arguments(P "" "" "SOURCES;LIBS" ${ARGN})
+  add_library(latent_${name} STATIC ${P_SOURCES})
+  target_include_directories(latent_${name} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_options(latent_${name} PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
+  target_link_libraries(latent_${name} PUBLIC lumencore2 ${P_LIBS} PRIVATE $<TARGET_NAME_IF_EXISTS:OpenMP::OpenMP_CXX>)
+  add_dependencies(latent_parts latent_${name})
+  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${name}.cpp)
+    add_executable(latent_test_${name} tests/test_${name}.cpp)
+    target_include_directories(latent_test_${name} PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+    target_link_libraries(latent_test_${name} PRIVATE latent_${name})
+    add_test(NAME latent_${name} COMMAND latent_test_${name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    add_dependencies(latent_parts latent_test_${name})
+  endif()
+endfunction()
+
+include(paper.cmake)
+latent_part(emulsion SOURCES emulsion.cpp LIBS latent_paper)
+# Each part's own cmake file, next to its sources.
+foreach(part photo negativefile room printing closer darkroom)
+  include(${part}.cmake)
+endforeach()
