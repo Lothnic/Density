@@ -1,4 +1,17 @@
-# Lumen Desk 0.2.15
+# Density
+
+Density is a desktop darkroom. Hang a photo on today's line, choose a film and exposure,
+then develop the negative, print it and save the result.
+
+Start with the [Godot build instructions](godot/bridge/README.md) and
+[desktop interface guide](godot/README.md). The [darkroom backend](latent/README.md)
+handles photos, negatives and prints. The [optional Linux renderer](engine/README.md)
+is a separate build target for private use.
+
+## Earlier releases of Lumen Desk
+
+The instructions below cover Lumen Desk 0.2.15. Its last development branch is
+[`archive/lumen-desk`](https://github.com/Lothnic/Density/tree/archive/lumen-desk).
 
 Lumen Desk is a desktop photo and single-clip video editor with a C++20 rendering engine and a Qt 6 interface. This integration build combines the redesigned controls, Vulkan rendering, camera simulation and two zoomable workspaces. It was ported from a Python app, Lumen Desk 1.0, whose saved results still check the engine ([details](docs/2.0.md)). The Python source is at tag `v1.0.0`. The [crystal model](docs/crystal.md) remains experimental. Its granularity follows the published curves of another ISO 200 colour negative, pending measurements of the film itself.
 
