@@ -1,6 +1,6 @@
 # Density releases
 
-## 0.2.0 · not released yet
+## [0.2.0](https://github.com/Lothnic/Density/releases/tag/v0.2.0) · 26 December 2026
 
 - A new renderer, written in C++ and GLSL, develops Neon 640T, Helium 640T and Silver BW. The pictures are the same as in 0.1.1.
 - Full-size RAW files develop 1.4 to 1.7 times as fast: a 24 MP photo takes 4 to 7 seconds instead of 7 to 11 on an RTX 4060 Laptop.

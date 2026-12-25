@@ -2,7 +2,7 @@
 
 A desktop darkroom for Linux. Hang a photograph on today's line, choose a film and watch the negative develop. Make as many prints as you like from the same negative.
 
-[**Download Density v0.1.1**](https://github.com/Lothnic/Density/releases/tag/v0.1.1) · [First print](#your-first-print) · [Build from source](#build-from-source)
+[**Download Density v0.2.0**](https://github.com/Lothnic/Density/releases/tag/v0.2.0) · [First print](#your-first-print) · [Build from source](#build-from-source)
 
 ![Density showing a red maple leaf on 35 mm film, with a strip of exposure previews and film choices](docs/density/choose.png)
 
@@ -10,14 +10,14 @@ A desktop darkroom for Linux. Hang a photograph on today's line, choose a film a
 
 The bundled renderer needs an x86-64-v3 CPU. Developing photos requires a Vulkan 1.2 driver with 64-bit integer, floating-point and buffer atomic support. Density checks the graphics card when you first add a photograph.
 
-Download the [Debian package](https://github.com/Lothnic/Density/releases/download/v0.1.1/density-darkroom_0.1.1_amd64.deb). In the folder where you saved it, run
+Download the [Debian package](https://github.com/Lothnic/Density/releases/download/v0.2.0/density-darkroom_0.2.0_amd64.deb). In the folder where you saved it, run
 
 ```sh
-sudo apt install ./density-darkroom_0.1.1_amd64.deb
+sudo apt install ./density-darkroom_0.2.0_amd64.deb
 density
 ```
 
-You can also open **Density** from the desktop applications menu. To run without installing, extract the [Linux archive](https://github.com/Lothnic/Density/releases/download/v0.1.1/Density-0.1.1-linux-x86_64.tar.gz) and run `./density` inside it. Keep `density-engine` and `libdensity.so` beside the executable. The archive needs the same system libraries, listed in its `README.txt`.
+You can also open **Density** from the desktop applications menu. To run without installing, extract the [Linux archive](https://github.com/Lothnic/Density/releases/download/v0.2.0/Density-0.2.0-linux-x86_64.tar.gz) and run `./density` inside it. Keep `density-engine` and `libdensity.so` beside the executable. The archive needs the same system libraries, listed in its `README.txt`.
 
 ## Your first print
 
