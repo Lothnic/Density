@@ -7,6 +7,11 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 option(LUMEN_VULKAN "Build Vulkan compute" ON)
+# Density's interface is a Godot project; its library (godot/bridge/README.md) takes in everything below.
+option(DENSITY_APP "Build Density's bridge to Godot" OFF)
+if(DENSITY_APP)
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 
 # nlohmann-json and SQLite: the system package when present, else fetched (pinned).
 include(FetchContent)
@@ -119,3 +124,6 @@ add_test(NAME media COMMAND test_media WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
 # Density: the darkroom (latent/README.md).
 add_subdirectory(latent)
+if(DENSITY_APP)
+  add_subdirectory(godot/bridge)
+endif()

@@ -1,0 +1,9 @@
+[configuration]
+
+entry_symbol = "density_init"
+compatibility_minimum = "4.8"
+
+[libraries]
+
+linux.x86_64 = "res://bin/libdensity.so"
+windows.x86_64 = "res://bin/density.dll"
