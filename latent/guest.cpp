@@ -5,6 +5,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#ifdef __linux__
+#include <dlfcn.h>
+#endif
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -32,6 +35,19 @@ fs::path program() {
     return {};
 #else
     if (const char* p = std::getenv("DENSITY_GUEST")) return p;  // empty: none
+#ifdef __linux__
+    // The bridge and renderer travel together, even when the executable is the Godot editor.
+    static const char anchor = 0;
+    Dl_info module{};
+    if (dladdr(&anchor, &module) && module.dli_fname) {
+        std::error_code ec;
+        const auto path = fs::canonical(module.dli_fname, ec);
+        if (!ec) {
+            const auto bundled = path.parent_path() / "density-engine";
+            if (access(bundled.c_str(), X_OK) == 0) return bundled;
+        }
+    }
+#endif
     const char *config = std::getenv("XDG_CONFIG_HOME"), *home = std::getenv("HOME");
     const fs::path link = (config && *config ? fs::path(config) : fs::path(home ? home : "/") / ".config") / "density" / "guest";
     std::error_code e;

@@ -7,3 +7,7 @@ compatibility_minimum = "4.8"
 
 linux.x86_64 = "res://bin/libdensity.so"
 windows.x86_64 = "res://bin/density.dll"
+
+[dependencies]
+
+linux.x86_64 = { "res://bin/density-engine": "" }

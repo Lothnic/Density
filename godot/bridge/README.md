@@ -5,12 +5,12 @@ what every call does and costs is in `latent/darkroom.h`.
 
 ```
 cmake -S . -B build/density -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUMEN_APP=OFF -DDENSITY_APP=ON
-ninja -C build/density density_bridge          # godot/bin/libdensity.so
+ninja -C build/density density_bridge          # godot/bin/libdensity.so and density-engine on Linux x86-64
 godot --headless --path godot --import         # once per checkout: Godot takes note of the library
 ```
 
 The first line downloads godot-cpp once (10.0.1-stable, for Godot 4.8). The library is made for the computer it is built on:
-it uses the system's OpenImageIO, LibRaw and so on. A Windows build is prepared and untried.
+it uses the system's OpenImageIO, LibRaw and so on. See the [renderer requirements](../../engine/README.md) for Linux. A Windows build is prepared and untried.
 
 Tests: `ninja -C build/density density_lanes && build/density/godot/bridge/density_lanes` is the queue by itself (its first
 lines say how to run it under the sanitizers); `godot --headless --path godot --script res://tests/bridge.gd` is everything,
@@ -32,7 +32,7 @@ A `Darkroom` that isn't open answers with empty things and with "No room is open
 
 | | |
 |---|---|
-| recipe | `film`: 0 Helium, 1 Neon, 2 to 4 another program's (`latent/guest.h`: 35 mm, not pushed); `exposure`: -2 to 2 stops; `format`: 0 Super 8, 1 35 mm, 2 medium; `push`: 0 to 2 |
+| recipe | `film`: 0 Helium, 1 Neon, 2 Neon 640T, 3 Helium 640T, 4 Silver BW (`latent/guest.h`: 35 mm, not pushed); `exposure`: -2 to 2 stops; `format`: 0 Super 8, 1 35 mm, 2 medium; `push`: 0 to 2 |
 | adjust | `brightness`, `contrast`, `warmth`: -1 to 1; `crop`: Rect2, 0 to 1 of the picture |
 | clip | `id day place photo negative print ready look width height binned` |
 | photo | `id name file width height captured meter kelvin` |

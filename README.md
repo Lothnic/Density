@@ -2,27 +2,27 @@
 
 A desktop darkroom for Linux. Hang a photograph on today's line, choose a film and watch the negative develop. Make as many prints as you like from the same negative.
 
-[**Download Density v0.1.0**](https://github.com/Lothnic/Density/releases/tag/v0.1.0) · [First print](#your-first-print) · [Build from source](#build-from-source)
+[**Download Density v0.1.1**](https://github.com/Lothnic/Density/releases/tag/v0.1.1) · [First print](#your-first-print) · [Build from source](#build-from-source)
 
 ![Density showing a red maple leaf on 35 mm film, with a strip of exposure previews and film choices](docs/density/choose.png)
 
 ## Install on Ubuntu 26.04
 
-The x86-64 build needs a Vulkan 1.2 driver with 64-bit integer, floating-point and buffer atomic support. Density checks the graphics card when you first add a photograph.
+The bundled renderer needs an x86-64-v3 CPU. Developing photos requires a Vulkan 1.2 driver with 64-bit integer, floating-point and buffer atomic support. Density checks the graphics card when you first add a photograph.
 
-Download the [Debian package](https://github.com/Lothnic/Density/releases/download/v0.1.0/density-darkroom_0.1.0_amd64.deb). In the folder where you saved it, run
+Download the [Debian package](https://github.com/Lothnic/Density/releases/download/v0.1.1/density-darkroom_0.1.1_amd64.deb). In the folder where you saved it, run
 
 ```sh
-sudo apt install ./density-darkroom_0.1.0_amd64.deb
+sudo apt install ./density-darkroom_0.1.1_amd64.deb
 density
 ```
 
-You can also open **Density** from the desktop applications menu. To run without installing, extract the [Linux archive](https://github.com/Lothnic/Density/releases/download/v0.1.0/Density-0.1.0-linux-x86_64.tar.gz) and run `./density` inside it. Keep `libdensity.so` beside the executable. The archive needs the same system libraries, listed in its `README.txt`.
+You can also open **Density** from the desktop applications menu. To run without installing, extract the [Linux archive](https://github.com/Lothnic/Density/releases/download/v0.1.1/Density-0.1.1-linux-x86_64.tar.gz) and run `./density` inside it. Keep `density-engine` and `libdensity.so` beside the executable. The archive needs the same system libraries, listed in its `README.txt`.
 
 ## Your first print
 
 1. **Hang a photo.** Drop a RAW or JPEG into the room, or press **Ctrl+O**. Density copies it into the room and leaves the original file untouched.
-2. **Choose a film.** Try Helium for daylight or Neon for the red glow around lights at night. Start with 35 mm and automatic exposure. Super 8 gives more visible grain, while medium format gives finer grain.
+2. **Choose a film.** Choose **Neon 640T** for a red glow around lights, **Helium 640T** for a blue glow or **Silver BW** for high-contrast black and white. All three use 35 mm. Start with automatic exposure and compare the previews.
 3. **Develop.** Watch the image emerge. To compare two looks, use **Try another film** to put a second version beside the first.
 4. **Print.** Adjust brightness, contrast, warmth and crop. Press **Hang it** to keep the print, then **Save** to export a JPEG or 16-bit TIFF.
 
@@ -30,19 +30,23 @@ Scroll to travel between days in the room or zoom into the photograph in front o
 
 Density keeps the room in **Pictures/Density** by default. Close Density and back up that entire folder, including `library.db`, originals, negatives and prints. To open a separate room, run `density -- --folder=/path/to/room`.
 
+### Using the original films
+
+Both downloads include the [three-film renderer](engine/README.md). Density uses it automatically. Existing negatives and prints remain available. For the original Helium and Neon films, start Density with `DENSITY_GUEST="" density` (or `DENSITY_GUEST="" ./density` in the archive). Those films support Super 8, 35 mm, medium format, push development and the crystal loupe.
+
 ## Build from source
 
 Use Godot 4.8, a C++20 compiler, CMake 3.24 or newer and Ninja. On Ubuntu, install the native build dependencies with
 
 ```sh
-sudo apt install build-essential cmake ninja-build pkg-config python3 glslang-tools \
+sudo apt install build-essential cmake ninja-build pkg-config python3 clang llvm-18 glslang-tools \
   libvulkan-dev libopenimageio-dev libopencolorio-dev liblcms2-dev libraw-dev \
   libjpeg-dev libsqlite3-dev libssl-dev libzstd-dev zlib1g-dev nlohmann-json3-dev \
   libavcodec-dev libavformat-dev libavfilter-dev libavutil-dev libswscale-dev \
   libswresample-dev libwebp-dev
 ```
 
-With `godot` on your PATH, run these commands from the repository root. CMake fetches the pinned Godot C++ bindings on the first build.
+With `godot` on your PATH, run these commands from the repository root. CMake fetches the pinned Godot C++ bindings on the first build. Building the Linux x86-64 bridge also builds the renderer with GNU Make 4.3 or newer.
 
 ```sh
 cmake -S . -B build/density -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -59,7 +63,7 @@ To make the Linux packages, install the matching Godot export templates, `dpkg-d
 
 - [Interface](godot/README.md) and [Godot bridge](godot/bridge/README.md)
 - [Darkroom and storage](latent/README.md), [film simulation](docs/crystal.md) and [printing](docs/paper.md)
-- [Optional local renderer](engine/README.md) · The downloads include the built-in Helium and Neon films. An existing local renderer configuration still takes precedence.
+- [Renderer build, film IDs and overrides](engine/README.md)
 - [Release history](CHANGELOG.md) · [Earlier Lumen Desk documentation](https://github.com/Lothnic/Density/blob/archive/lumen-desk/README.md)
 
 ---

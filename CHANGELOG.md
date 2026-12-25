@@ -1,5 +1,11 @@
 # Density releases
 
+## [0.1.1](https://github.com/Lothnic/Density/releases/tag/v0.1.1) · 25 December 2026
+
+- Both Linux downloads now include the renderer for Neon 640T, Helium 640T and Silver BW. The film picker offers these three by default on x86-64-v3 systems.
+- Choose exposure on 35 mm film. Launch with `DENSITY_GUEST="" density` to use the original films with format selection, push development and crystal inspection.
+- The desktop build compiles and exports the renderer alongside the bridge. Source archives include the renderer build input.
+
 ## [0.1.0](https://github.com/Lothnic/Density/releases/tag/v0.1.0) · 25 December 2026
 
 First desktop release of Density for Linux x86-64.

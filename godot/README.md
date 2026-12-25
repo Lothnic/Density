@@ -68,5 +68,5 @@ pictures still agree with what the darkroom knows. `tests/bridge.gd` checks the 
 ## An app to pass on
 
 With Godot's export templates installed: `godot --headless --path godot --export-release Linux /some/folder/density`. It
-writes the app and `libdensity.so`, which belong together. The library uses this computer's own OpenImageIO, LibRaw,
-libjpeg and SQLite, so a package for other computers still has to bring them.
+writes `density`, `libdensity.so` and `density-engine`. Keep them together and ensure both executables have execute permission.
+Use [the packaging script](../scripts/package_density.sh) to create the Debian package and archive with system dependencies listed.

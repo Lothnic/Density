@@ -17,6 +17,14 @@ add_library(density_bridge SHARED bridge.cpp thumbnail.cpp)
 target_link_libraries(density_bridge PRIVATE godot-cpp latent_darkroom JPEG::JPEG $<TARGET_NAME_IF_EXISTS:OpenMP::OpenMP_CXX>)
 target_compile_options(density_bridge PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 set(app ${PROJECT_SOURCE_DIR}/godot)
+if(TARGET density-engine)
+  add_custom_target(density_renderer
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${app}/bin"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${PROJECT_SOURCE_DIR}/engine/build/density-engine" "${app}/bin/density-engine"
+    DEPENDS density-engine VERBATIM)
+  add_dependencies(density_bridge density_renderer)
+endif()
 set_target_properties(density_bridge PROPERTIES OUTPUT_NAME density CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
   LIBRARY_OUTPUT_DIRECTORY $<1:${app}/bin> RUNTIME_OUTPUT_DIRECTORY $<1:${app}/bin>)
 if(CMAKE_SYSTEM_NAME STREQUAL Linux)
@@ -33,6 +41,13 @@ add_test(NAME density_lanes COMMAND density_lanes)
 set(GODOT "" CACHE FILEPATH "Godot 4.8, for the test of the bridge")
 if(GODOT)
   add_test(NAME density_bridge COMMAND ${GODOT} --headless --path ${app} --script res://tests/bridge.gd)
+  if(TARGET density_renderer)
+    add_test(NAME density_renderer COMMAND ${CMAKE_COMMAND} -E env --unset=DENSITY_GUEST
+      "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/clean" "XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/clean"
+      "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/clean"
+      ${GODOT} --headless --path ${app} --script res://tests/bridge.gd -- --check-renderer)
+    set_tests_properties(density_renderer PROPERTIES TIMEOUT 30)
+  endif()
   # Godot keeps its logs and settings in the home folder.
   set_tests_properties(density_bridge PROPERTIES TIMEOUT 300 ENVIRONMENT
     "XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/home;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/home;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/home")

@@ -30,6 +30,14 @@ func _initialize() -> void:
 	OS.add_logger(errors)
 	OS.low_processor_usage_mode_sleep_usec = 500   # frames without a window, short enough to time an answer
 	if not ClassDB.class_exists(&"Darkroom"): GDExtensionManager.load_extension("res://density.gdextension")
+	if "--check-renderer" in OS.get_cmdline_user_args():
+		room = ClassDB.instantiate(&"Darkroom")
+		var offered: Array = room.films().filter(func(f: Dictionary) -> bool: return f.offered)
+		check(offered.map(func(f: Dictionary) -> String: return f.name) == ["Neon 640T", "Helium 640T", "Silver BW"], "bundled film names")
+		check(offered.map(func(f: Dictionary) -> int: return f.film) == [2, 3, 4], "saved film IDs")
+		room.free()
+		quit(1 if wrong else 0)
+		return
 	await without_a_room()
 	var clips := await hanging()
 	await proofs(clips)

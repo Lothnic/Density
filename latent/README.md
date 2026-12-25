@@ -11,7 +11,7 @@ change, or old rooms stop opening.
 |---|---|---|
 | Choices | `recipe.h` | The four choices, and the `Shot` that decides a negative crystal for crystal |
 | Emulsion | `emulsion.h` | Light to dye density (every crystal), the proof, density back to light |
-| Guests | `guest.h` | Films from another program on this computer, when `~/.config/density/guest` links to one: they are then the films offered |
+| Guests | `guest.h` | The [bundled Linux renderer](../engine/README.md) offers Neon 640T, Helium 640T and Silver BW. Set `DENSITY_GUEST` to override it. |
 | Photo | `photo.h` | Pictures and camera RAW to the light of the scene; automatic exposure |
 | Negative | `negativefile.h` | The density of every pixel, on disk for good |
 | Printing | `printing.h` | Negative and adjustments to a picture; JPEG and TIFF |
@@ -19,7 +19,7 @@ change, or old rooms stop opening.
 | Room | `room.h` | Lines, clips, negatives, prints and the bin, in SQLite |
 | Darkroom | `darkroom.h` | Ties them together: the queue on the graphics card, and what a frontend talks to |
 
-The film engine itself is `core/film/`: `docs/crystal.md` for the crystals, `docs/gold.md` and `docs/silver.md` for the
+The original crystal engine is `core/film/`: `docs/crystal.md` for the crystals, `docs/gold.md` and `docs/silver.md` for the
 two films, `docs/paper.md` for the print. Pictures are linear sRGB with grey at .18 until they are printed; negatives are
 dye density above base.
 

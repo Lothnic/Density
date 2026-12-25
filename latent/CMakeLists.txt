@@ -20,7 +20,7 @@ endfunction()
 
 include(paper.cmake)
 latent_part(emulsion SOURCES emulsion.cpp LIBS latent_paper)
-latent_part(guest SOURCES guest.cpp)
+latent_part(guest SOURCES guest.cpp LIBS ${CMAKE_DL_LIBS})
 # Each part's own cmake file, next to its sources.
 foreach(part photo negativefile room printing closer darkroom)
   include(${part}.cmake)

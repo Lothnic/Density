@@ -1,2 +1,0 @@
-# The private renderer input is available in a checkout, outside source release archives.
-engine/vendor/libfilm.so export-ignore

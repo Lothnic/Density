@@ -12,11 +12,11 @@ namespace. It contains the renderer, film data and GPU shaders. Its seven Androi
 exports have desktop labels and its log tag is Density. The instruction bytes and
 shader data are unchanged. Use it only with the PC translator. The upstream binary
 has SHA-256 `acd04e1fb2096dcb080982e8cb974d97969f7c8392561e575765540b9ebb8679`.
-The Makefile verifies the digest of the desktop copy. Keep the renderer out of release packages.
+The Makefile verifies the digest of the desktop copy.
 
 ## Build and test
 
-Use a Git clone for this optional target. Source release archives omit the private binary input.
+The Linux desktop build includes the renderer by default. Both the Git checkout and source archives contain the required build input.
 
 Use Linux x86-64-v3, Clang, GNU Make 4.3 or newer, Python 3, LLVM 18 tools, pkg-config,
 LibRaw (libraw_r), Vulkan and zlib development packages. From the repository root, run
@@ -25,8 +25,9 @@ LibRaw (libraw_r), Vulkan and zlib development packages. From the repository roo
 make -C engine -j2 check
 ```
 
-An existing CMake build also exposes the explicit target `density-engine` on Linux x86-64.
-It invokes the same Makefile. The default build and install targets leave this component out.
+On Linux x86-64, the CMake target `density-engine` invokes the same Makefile.
+Building `density_bridge` copies the executable to `godot/bin`. Godot exports it beside
+`libdensity.so` for both the Debian package and Linux archive.
 Set `OBJDUMP` to the path of LLVM's llvm-objdump if needed.
 
 The build checks the library digest, translates the ARM64 functions into C++ and links them
@@ -41,11 +42,13 @@ It does not establish equivalence for every input or GPU.
 
 ## Use in Density
 
-Set `DENSITY_GUEST="$PWD/engine/build/density-engine"` when launching Density for one session.
-For a persistent selection, link `~/.config/density/guest` to the absolute path of that executable.
-Set `DENSITY_GUEST=""` to use Density's built-in crystal films for one session.
+Density first checks `DENSITY_GUEST`. Set it to a renderer path to override the default,
+or set `DENSITY_GUEST=""` to use the original crystal films for one session. When the variable
+is unset, Density looks for `density-engine` beside the bridge. If the executable is missing,
+it checks `$XDG_CONFIG_HOME/density/guest` (normally `~/.config/density/guest`).
+If no films are available, Density offers its original Helium and Neon films.
 
-The [film protocol](../latent/guest.h) uses numeric positions. Keep these stable for saved rooms.
+The [film protocol](../latent/guest.h) uses the IDs below. Saved rooms add 2 to each ID because 0 and 1 belong to the original films.
 
 | ID | Density label | Source film |
 |---|---|---|

@@ -2,7 +2,8 @@
 // Films from another program on this computer: their look is that program's, Density only asks. Without it they are not
 // offered, and what was developed with them stays, prints and can be saved.
 //
-// The program is $DENSITY_GUEST, else ~/.config/density/guest, a link to it (neither on Windows). It answers
+// $DENSITY_GUEST overrides the bundled Linux density-engine (empty disables it). Without either,
+// try ~/.config/density/guest, a link to a renderer. No external renderer on Windows. It answers
 //   films                                        a line for each film, three at most: name, tab, what it is for. If that
 //                                                begins with "Black and white", its negatives have a grey base
 //   small <photo> <out>                          a small copy of a RAW photo, for proofs. Exit code 3: not this photo
