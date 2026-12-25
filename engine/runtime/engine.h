@@ -1,4 +1,4 @@
-// Third-party renderer on the PC: loads libfilm.so's data and runs its translated code.
+// The desktop runtime loads the embedded film data and runs the translated renderer.
 #pragma once
 #include <cstdint>
 #include <functional>

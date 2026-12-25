@@ -1,15 +1,18 @@
 # Density Engine on Linux
 
-Density's private desktop build uses a third-party renderer from the supplied Android
-package in the `co.aanalog` namespace. The renderer, film data and GPU shaders belong
-to their original authors. The PC translator, host runtime and Density integration
-are separate components. Keep the renderer out of release packages.
+Density develops photos on Linux using a native executable. The [translator](recompiler/)
+generates C++ from ARM64 instructions. The [runtime](runtime/) handles Android calls
+and Vulkan, and the [desktop interface](app/density_films.cpp) sends previews and
+finished rows back to Density.
 
-`vendor/libfilm.so` is the desktop translator's ARM64 input. Its seven Android JNI
+## Build input
+
+`vendor/libfilm.so` comes from the supplied Android package in the `co.aanalog`
+namespace. It contains the renderer, film data and GPU shaders. Its seven Android JNI
 exports have desktop labels and its log tag is Density. The instruction bytes and
 shader data are unchanged. Use it only with the PC translator. The upstream binary
 has SHA-256 `acd04e1fb2096dcb080982e8cb974d97969f7c8392561e575765540b9ebb8679`.
-The Makefile verifies the digest of the desktop copy.
+The Makefile verifies the digest of the desktop copy. Keep the renderer out of release packages.
 
 ## Build and test
 
