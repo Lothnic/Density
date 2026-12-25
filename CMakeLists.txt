@@ -79,7 +79,7 @@ target_link_libraries(lumenapi INTERFACE lumenmicroscope)
 add_subdirectory(cli)
 
 # Install layout (Linux AppImage, Windows zip): bin/, and share/lumendesk/ with what shareDir() reads.
-# Version: project() above is the only place; scripts read it from here.
+# Legacy Lumen Desk packages use project() above. Density uses godot/project.godot.
 include(GNUInstallDirs)
 install(TARGETS lumen-cli)
 install(FILES Gold200_Physical_Preview.cube Portrait160.cube Night500T.cube Slide100.cube MonoFine100.cube

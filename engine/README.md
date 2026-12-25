@@ -16,6 +16,8 @@ The Makefile verifies the digest of the desktop copy. Keep the renderer out of r
 
 ## Build and test
 
+Use a Git clone for this optional target. Source release archives omit the private binary input.
+
 Use Linux x86-64-v3, Clang, GNU Make 4.3 or newer, Python 3, LLVM 18 tools, pkg-config,
 LibRaw (libraw_r), Vulkan and zlib development packages. From the repository root, run
 
