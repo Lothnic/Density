@@ -124,6 +124,15 @@ add_test(NAME media COMMAND test_media WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
 # Density: the darkroom (latent/README.md).
 add_subdirectory(latent)
+# Explicit local target only. The ARM translation needs Clang even in a GCC build.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+  find_program(DENSITY_MAKE NAMES gmake make)
+  if(DENSITY_MAKE)
+    add_custom_target(density-engine
+      COMMAND "${DENSITY_MAKE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/engine" -j2
+      USES_TERMINAL VERBATIM)
+  endif()
+endif()
 if(DENSITY_APP)
   add_subdirectory(godot/bridge)
 endif()
