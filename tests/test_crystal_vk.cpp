@@ -134,7 +134,7 @@ int main(int argc, char** argv) {
         std::printf("card lost twice: the same tile %.1f s later\n", seconds(t));
         loseDevice(5);
         bool said = false;
-        try { region(); } catch (const std::runtime_error& e) { said = std::strstr(e.what(), "stopped answering"); }
+        try { region(); } catch (const CardLost& e) { said = std::strstr(e.what(), "stopped answering"); }
         CHECK(said && region() == calm);
     }
 #endif

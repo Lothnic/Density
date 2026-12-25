@@ -1,5 +1,6 @@
 // Crystal engine (core/film/crystal.*): reproducibility, tiling, density curve, fog, granularity,
 // mono path and measurement normalisation. No 1.0 reference exists: these are model properties.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -238,7 +239,7 @@ int main() {
     }
 
     // A photo from every crystal: the statistical grain's strength at three exposures, no shift in density,
-    // the same pixels for any crop, and a progress report that can stop it.
+    // the same pixels for any crop, and a progress report from the middle outwards that can stop it.
     std::puts("every crystal");
     {
         constexpr int w = 48, h = 72;
@@ -253,13 +254,21 @@ int main() {
         };
         Image all(w, h), statistical(w, h), again(w, h);
         Image dye(w, h);
-        double last = 0, worst = 0;
-        int loupes = 0;
+        double last = 0, worst = 0, farthest = 0, edges[4] = {2, 2, 2, 2};
+        int loupes = 0, tiles = 0, pixels = 0, late = 0;
         uint64_t reported = 0;
         const uint64_t crystals = addEveryCrystal(all, fields(w, h, 0), push, 9, 2, 0, 0, pitch, 1, [&](const CrystalProgress& t) {
             CHECK(t.done > last && t.done <= 1);
             last = t.done, reported = t.crystals;
             CHECK(t.developed > 0 && t.developed < t.crystals);
+            pixels += t.width * t.height;
+            CHECK(std::fabs(t.done - double(pixels) / (w * h)) < 1e-12);
+            const double out = std::hypot((2. * t.x + t.width) / w - 1, (2. * t.y + t.height) / h - 1);  // 1 at the edges
+            CHECK((tiles++ || out < .4) && out > farthest - .5);
+            late += out < farthest, farthest = std::max(farthest, out);
+            const bool at[] = {!t.x, !t.y, t.x + t.width == w, t.y + t.height == h};
+            for (int e = 0; e < 4; ++e)
+                if (at[e]) edges[e] = std::min(edges[e], t.done);
             for (int j = 0; j < t.height; ++j)
                 for (int i = 0; i < t.width; ++i)
                     for (int c = 0; c < 3; ++c) dye.data[(size_t(t.y + j) * w + t.x + i) * 3 + c] = t.dye[(size_t(j) * t.width + i) * 3 + c];
@@ -286,6 +295,9 @@ int main() {
         }, CrystalDevice::Cpu);
         std::printf("  loupe against its pixels: %.3f D at most\n", worst);
         CHECK(last == 1 && reported == crystals && loupes > 0 && worst < .1);
+        const auto [soon, latest] = std::minmax_element(edges, edges + 4);
+        std::printf("  %d tiles, %d after one farther out; the edges are reached between %.2f and %.2f of the film\n", tiles, late, *soon, *latest);
+        CHECK(late > tiles / 10 && *latest - *soon < .3);
         CHECK(*std::min_element(dye.data.begin(), dye.data.end()) > 0);
         const double perArea = double(crystals) / (w * h * pitch * pitch);
         std::printf("  %.0f crystals per um^2\n", perArea);

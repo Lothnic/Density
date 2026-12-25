@@ -359,6 +359,13 @@ void setPlanes(std::vector<double>& p, size_t area) {
     for (int L = 0; L < int(p[C_LAYERS]); ++L) p[C_L(L) + L_PLANE] = p[C_L(L) + L_OWNER] * double(area);
 }
 
+// A photo's light: planes of width x height pixels of `pitch` um from pixel (x, y), even over each pixel.
+void setLight(std::vector<double>& p, double x, double y, int width, int height, double pitch) {
+    p[C_LEFT] = x * pitch, p[C_TOP] = y * pitch, p[C_IPITCH] = 1 / pitch;
+    p[C_BW] = width, p[C_BH] = height, p[C_STEP] = 1;
+    setPlanes(p, size_t(width) * height);
+}
+
 // Adds what a pixel reads of coating L's cloud density to its layer's dye density.
 template <class T>
 void addDye(const std::vector<double>& p, int L, const T* cloud, double unit, size_t n, double* density) {
@@ -928,6 +935,7 @@ void addCrystalNoise(Image& noise, const std::vector<float>& exposure, const Cry
 uint64_t addEveryCrystal(Image& noise, const std::vector<float>& exposure, const CrystalSettings& s, uint32_t seed,
                          int frame, int x, int y, double pitch, double amount, const CrystalWatch& watch,
                          CrystalDevice device, const gold::Stock& film) {
+    using Clock = std::chrono::steady_clock;
     const int w = noise.width, h = noise.height;
     if (w <= 0 || h <= 0 || exposure.size() != noise.data.size() || !(pitch > 0))
         throw std::invalid_argument("Invalid crystal exposure");
@@ -939,90 +947,111 @@ uint64_t addEveryCrystal(Image& noise, const std::vector<float>& exposure, const
     if (device == CrystalDevice::Vulkan) throw std::runtime_error("Vulkan disabled in this build");
     device = CrystalDevice::Cpu;
 #endif
-    // Pixels around a tile whose crystals reach into it.
-    const int border = int(std::ceil((6 * d.sigma + 2) / pitch)) + 1;
-    CrystalProgress seen;
-    std::vector<float> dye, loupe;
-    auto looked = std::chrono::steady_clock::time_point{};
-    // Tiles agree for any size. Their size follows the time they take: long enough to hide the cost of a
-    // submission and the border, short enough that the desktop stays usable and no driver watchdog fires.
-    double side = 256;  // um
-    for (int ty = 0; ty < h;) {
-        const int step = std::clamp(int(side / pitch), 1, 1024), th = std::min(step, h - ty);
-        const auto start = std::chrono::steady_clock::now();
-        int tiles = 0;
-        for (int tx = 0; tx < w; tx += step, ++tiles) {
-            const int tw = std::min(step, w - tx);
-            const int bx = std::max(tx - border, 0), by = std::max(ty - border, 0);
-            const int bw = std::min(tx + tw + border, w) - bx, bh = std::min(ty + th + border, h) - by;
-            const size_t area = size_t(bw) * bh, n = size_t(tw) * th;
-            std::vector<float> planes(3 * area);
-            for (int L = 0; L < 3; ++L)
-                for (int j = 0; j < bh; ++j)
-                    for (int i = 0; i < bw; ++i)
-                        planes[(size_t(L) * bh + j) * bw + i] = exposure[((size_t(by) + j) * w + bx + i) * 3 + stock.layers[L].dye];
-            std::vector<uint64_t> counts(9, 0);
-            // The dye of the crystals in `gw` x `gh` pixels of `px` um from grid point (gx, gy), under this tile's light.
-            const auto developed = [&](long gx, long gy, double px, int gw, int gh) {
-                std::vector<double> prm = setup(stock, d, gx, gy, px, gw, gh);
-                prm[C_LEFT] = (double(x) + bx) * pitch, prm[C_TOP] = (double(y) + by) * pitch, prm[C_IPITCH] = 1 / pitch;
-                prm[C_BW] = bw, prm[C_BH] = bh, prm[C_STEP] = 1;
-                setPlanes(prm, area);
-                const size_t cells = size_t(gw) * gh;
-                std::vector<double> density(3 * cells);
+    struct Tile { int x, y, width, height; };
+    const double reach = 6 * d.sigma + 2;  // um around a tile whose crystals reach into it
+    const int border = int(std::ceil(reach / pitch)) + 1;
+    Tile lit{};  // the pixels `planes` holds the light of: a tile and its border
+    std::vector<float> planes, dye, loupe;
+    std::vector<uint64_t> counts(9);
+    // The dye of the crystals in `gw` x `gh` pixels of `px` um from grid point (gx, gy), under that light.
+    const auto developed = [&](long gx, long gy, double px, int gw, int gh) {
+        std::vector<double> prm = setup(stock, d, gx, gy, px, gw, gh);
+        setLight(prm, double(x) + lit.x, double(y) + lit.y, lit.width, lit.height, pitch);
+        const size_t cells = size_t(gw) * gh;
+        std::vector<double> density(3 * cells);
 #ifdef WITH_VULKAN
-                if (device != CrystalDevice::Cpu) try {
-                    const Developed gpu = developOnGpu(stock, prm, planes, key);
-                    for (int L = 0; L < int(prm[C_LAYERS]); ++L)
-                        addDye(prm, L, gpu.longs(gpu.push.density) + L * cells, 0x1p-32, cells, density.data());
-                    std::copy_n(gpu.longs(gpu.push.counts), 9, counts.begin());
-                    return density;
-                } catch (const std::exception&) {
-                    if (device == CrystalDevice::Vulkan) throw;
-                    device = CrystalDevice::Cpu;
-                }
-#endif
-                CrystalInspect tally;
-                tally.counts.assign(9, 0), tally.developed.assign(cells, 0);
-                simulate(prm, planes.data(), key, -1, density, &tally);
-                counts = tally.counts;
-                return density;
-            };
-            const std::vector<double> density = developed(long(x) + tx, long(y) + ty, pitch, tw, th);
-            for (int L = 0; L < 3; ++L) {
-                seen.crystals += counts[size_t(L) * 3], seen.developed += counts[size_t(L) * 3 + 2];
-                const int dye = stock.layers[L].dye;
-                for (int j = 0; j < th; ++j)
-                    for (int i = 0; i < tw; ++i) {
-                        const size_t p = ((size_t(ty) + j) * w + tx + i) * 3 + dye;
-                        noise.data[p] = float(amount * (density[(size_t(L) * th + j) * tw + i] - lookup(grain->mean[L], exposure[p])));
-                    }
-            }
-            if (!watch) continue;
-            const auto perPixel = [&](const std::vector<double>& layers, std::vector<float>& out) {
-                const size_t cells = layers.size() / 3;
-                out.resize(layers.size());
-                for (int L = 0; L < 3; ++L)
-                    for (size_t i = 0; i < cells; ++i) out[i * 3 + stock.layers[L].dye] = float(layers[L * cells + i]);
-            };
-            perPixel(density, dye);
-            seen.done = (ty + double(th) * (tx + tw) / w) / h;
-            seen.x = tx, seen.y = ty, seen.width = tw, seen.height = th, seen.dye = dye.data();
-            seen.fullWidth = w, seen.fullHeight = h;
-            seen.loupe = nullptr;
-            if (const auto now = std::chrono::steady_clock::now(); now - looked > std::chrono::milliseconds(500)) {
-                looked = now;
-                constexpr double fine = .2;  // um
-                constexpr int lw = 200, lh = 150;
-                perPixel(developed(std::lround((x + tx + tw / 2.) * pitch / fine) - lw / 2,
-                                   std::lround((y + ty + th / 2.) * pitch / fine) - lh / 2, fine, lw, lh), loupe);
-                seen.loupe = loupe.data(), seen.loupeWidth = lw, seen.loupeHeight = lh, seen.loupePitch = fine;
-            }
-            watch(seen);
+        if (device != CrystalDevice::Cpu) try {
+            const Developed gpu = developOnGpu(stock, prm, planes, key);
+            for (int L = 0; L < int(prm[C_LAYERS]); ++L)
+                addDye(prm, L, gpu.longs(gpu.push.density) + L * cells, 0x1p-32, cells, density.data());
+            std::copy_n(gpu.longs(gpu.push.counts), 9, counts.begin());
+            return density;
+        } catch (const std::exception&) {
+            if (device == CrystalDevice::Vulkan) throw;
+            device = CrystalDevice::Cpu;
         }
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() / tiles;
-        side = std::clamp(side * std::clamp(std::sqrt(.1 / std::max(seconds, 1e-6)), .25, 4.), 64., 4000.);
-        ty += th;
+#endif
+        CrystalInspect tally;
+        tally.counts.assign(9, 0), tally.developed.assign(cells, 0);
+        simulate(prm, planes.data(), key, -1, density, &tally);
+        counts = tally.counts;
+        return density;
+    };
+    // Tiles agree for any size and order. These grow from the middle of the frame, so that all four edges are reached at
+    // about the same time, each up to two thirds of its size late, which leaves the growing edge uneven. They begin as a
+    // fixed grid, 8 along the long side. One that would take longer than `most` at the last one's pace is halved, and its
+    // halves again: short enough that the desktop stays usable and no driver watchdog fires, long enough to hide what a
+    // submission and the crystals around a tile cost. The first is small, for a card that is slow or has to wake up.
+    std::multimap<double, Tile> left;
+    const auto add = [&](const Tile& t) {
+        const double across = double(t.width) / w, down = double(t.height) / h;
+        const double dx = std::abs((2. * t.x + t.width) / w - 1) - across, dy = std::abs((2. * t.y + t.height) / h - 1) - down;
+        left.emplace(std::hypot(std::max(dx, 0.), std::max(dy, 0.)) + 2. / 3 * uniform(key, uint64_t(t.y) * w + t.x) * (across + down), t);
+    };
+    const int step = std::min((std::max(w, h) + 7) / 8, 1024), nx = (w + step - 1) / step, ny = (h + step - 1) / step;
+    const auto cut = [](int size, int i, int n) { return int(int64_t(size) * i / n); };
+    for (int j = 0; j < ny; ++j)
+        for (int i = 0; i < nx; ++i)
+            add({cut(w, i, nx), cut(h, j, ny), cut(w, i + 1, nx) - cut(w, i, nx), cut(h, j + 1, ny) - cut(h, j, ny)});
+
+    CrystalProgress seen;
+    size_t finished = 0;  // pixels
+    double pace = 1e-6;   // seconds per um^2 of film, crystals around the tile included
+    auto looked = Clock::time_point{};
+    while (!left.empty()) {
+        Tile t = left.extract(left.begin()).mapped();
+        const double area = (t.width * pitch + 2 * reach) * (t.height * pitch + 2 * reach);
+        double most = .14;
+#ifdef WITH_VULKAN
+        if (device != CrystalDevice::Cpu) most = longestDispatch();
+#endif
+        if (pace * area > most && std::max(t.width, t.height) > 1) {
+            Tile half = t;
+            if (t.width > t.height) t.x += half.width /= 2, t.width -= half.width;
+            else t.y += half.height /= 2, t.height -= half.height;
+            add(half), add(t);
+            continue;
+        }
+        const auto start = Clock::now();
+        lit.x = std::max(t.x - border, 0), lit.y = std::max(t.y - border, 0);
+        lit.width = std::min(t.x + t.width + border, w) - lit.x, lit.height = std::min(t.y + t.height + border, h) - lit.y;
+        planes.clear();
+        for (int L = 0; L < 3; ++L)
+            for (int j = lit.y; j < lit.y + lit.height; ++j)
+                for (int i = lit.x; i < lit.x + lit.width; ++i) planes.push_back(exposure[(size_t(j) * w + i) * 3 + stock.layers[L].dye]);
+        const std::vector<double> density = developed(long(x) + t.x, long(y) + t.y, pitch, t.width, t.height);
+        pace = std::chrono::duration<double>(Clock::now() - start).count() / area;
+        for (int L = 0; L < 3; ++L) {
+            seen.crystals += counts[size_t(L) * 3], seen.developed += counts[size_t(L) * 3 + 2];
+            const int c = stock.layers[L].dye;
+            for (int j = 0; j < t.height; ++j)
+                for (int i = 0; i < t.width; ++i) {
+                    const size_t p = ((size_t(t.y) + j) * w + t.x + i) * 3 + c;
+                    noise.data[p] = float(amount * (density[(size_t(L) * t.height + j) * t.width + i] - lookup(grain->mean[L], exposure[p])));
+                }
+        }
+        finished += size_t(t.width) * t.height;
+        if (!watch) continue;
+        const auto perPixel = [&](const std::vector<double>& layers, std::vector<float>& out) {
+            const size_t cells = layers.size() / 3;
+            out.resize(layers.size());
+            for (int L = 0; L < 3; ++L)
+                for (size_t i = 0; i < cells; ++i) out[i * 3 + stock.layers[L].dye] = float(layers[L * cells + i]);
+        };
+        perPixel(density, dye);
+        seen.done = double(finished) / double(size_t(w) * h);
+        seen.x = t.x, seen.y = t.y, seen.width = t.width, seen.height = t.height, seen.dye = dye.data();
+        seen.fullWidth = w, seen.fullHeight = h;
+        seen.loupe = nullptr;
+        if (const auto now = Clock::now(); now - looked > std::chrono::milliseconds(500)) {
+            looked = now;
+            constexpr double fine = .2;  // um
+            constexpr int lw = 200, lh = 150;
+            perPixel(developed(std::lround((x + t.x + t.width / 2.) * pitch / fine) - lw / 2,
+                               std::lround((y + t.y + t.height / 2.) * pitch / fine) - lh / 2, fine, lw, lh), loupe);
+            seen.loupe = loupe.data(), seen.loupeWidth = lw, seen.loupeHeight = lh, seen.loupePitch = fine;
+        }
+        watch(seen);
     }
     return seen.crystals;
 }
@@ -1184,6 +1213,14 @@ std::vector<std::pair<double, double>> noisePower(const std::vector<float>& map,
 
 // Looking closer at a photo's crystals (crystal.h CrystalSpot).
 namespace {
+std::vector<float> layered(const CrystalStock& stock, const CrystalSpot& at) {  // its exposure, one plane per layer
+    const size_t area = size_t(at.width) * at.height;
+    std::vector<float> planes(3 * area);
+    for (int L = 0; L < 3; ++L)
+        for (size_t i = 0; i < area; ++i) planes[L * area + i] = at.exposure[i * 3 + stock.layers[L].dye];
+    return planes;
+}
+
 // Dye per point (cyan, magenta, yellow) of w x h points of px um from grid point (gx, gy), under the spot's light.
 // Any cut into tiles gives the same points. Theirs is at most .05 s of work, and buffers that stay in the cache, but
 // wide beside the clouds that reach in from around it.
@@ -1197,9 +1234,7 @@ std::vector<float> drawDye(const CrystalStock& stock, const CrystalSpot& spot, c
             const int tw = std::min(step, w - tx), th = std::min(step, h - ty);
             const size_t cells = size_t(tw) * th;
             std::vector<double> prm = setup(stock, d, gx + tx, gy + ty, px, tw, th), density(3 * cells);
-            prm[C_LEFT] = spot.x * spot.pitch, prm[C_TOP] = spot.y * spot.pitch, prm[C_IPITCH] = 1 / spot.pitch;
-            prm[C_BW] = spot.width, prm[C_BH] = spot.height, prm[C_STEP] = 1;
-            setPlanes(prm, size_t(spot.width) * spot.height);
+            setLight(prm, spot.x, spot.y, spot.width, spot.height, spot.pitch);
 #ifdef WITH_VULKAN
             if (device != CrystalDevice::Cpu) try {
                 const Developed gpu = developOnGpu(stock, prm, planes, key);
@@ -1230,6 +1265,22 @@ int crystalBorder(const CrystalSettings& s, double pitch, const gold::Stock& fil
     return int(std::ceil((6 * develop(photoStock(film), s).sigma + 2) / pitch)) + 1;
 }
 
+std::vector<Crystal> listCrystals(const CrystalSpot& at, double x0, double y0, double x1, double y1, double slice, const CrystalSettings& s,
+                                  uint32_t seed, int frame, const gold::Stock& film) {
+    const CrystalStock& stock = photoStock(film);
+    std::vector<double> prm = setup(stock, develop(stock, s), at.x, at.y, at.pitch, at.width, at.height);
+    setLight(prm, at.x, at.y, at.width, at.height, at.pitch);
+    const std::vector<float> planes = layered(stock, at);
+    CrystalInspect in;
+    in.limit = SIZE_MAX;
+    for (const CrystalLayer& l : stock.layers) {
+        const double box[] = {x0, y0, l.top - slice, x1, y1, l.top};
+        std::copy(box, box + 6, in.box);
+        list(prm, planes.data(), seedKey(stock, seed, frame), &in);
+    }
+    return std::move(in.crystals);
+}
+
 void drawCrystals(Image& view, const CrystalSpot& at, const CrystalSettings& s, uint32_t seed, int frame, CrystalDevice device,
                   const gold::Stock& film, const std::function<void()>& between) {
     const int w = view.width, h = view.height, nx = at.x1 - at.x0, ny = at.y1 - at.y0;
@@ -1240,10 +1291,7 @@ void drawCrystals(Image& view, const CrystalSpot& at, const CrystalSettings& s, 
     const Develop d = develop(stock, s);
     const uint64_t key = seedKey(stock, seed, frame);
     const auto grain = records(s, at.pitch, stock);
-    const size_t area = size_t(at.width) * at.height;
-    std::vector<float> planes(3 * area);
-    for (int L = 0; L < 3; ++L)
-        for (size_t i = 0; i < area; ++i) planes[L * area + i] = at.exposure[i * 3 + stock.layers[L].dye];
+    const std::vector<float> planes = layered(stock, at);
     const auto draw = [&](long gx, long gy, double px, int gw, int gh) { return drawDye(stock, at, planes, d, key, gx, gy, px, gw, gh, device, between); };
 
     // The photo's own density of each pixel, as addEveryCrystal and gold::negative make it.

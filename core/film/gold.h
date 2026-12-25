@@ -11,6 +11,7 @@
 // Where crystals are simulated. Auto: Vulkan compute (crystal.comp) when a device with 64-bit integer, float and
 // atomic support is present, else the CPU.
 enum class CrystalDevice { Auto, Cpu, Vulkan };
+struct Crystal;  // crystal.h
 
 namespace gold {
 
@@ -130,6 +131,9 @@ double glowKernel(const Glow& g, double r, int layer = 0);
 double returned(const Glow& g, int layer = 0);
 // Reach of one round as veil() draws it, um. 1% of the light goes farther; it is given to the rest.
 constexpr double glowReach = 1500;
+// So few pixels one thread lights alone, in 10 ms at most: sixteen often wait 40 ms for one of them that another program
+// has pushed off its core.
+constexpr size_t few = 1 << 16;
 
 // Counter-based random numbers shared with the crystal engine.
 inline uint64_t mix64(uint64_t z) {
@@ -168,6 +172,10 @@ Image render(const Image& srgb, const RenderOptions& o);  // 1.0 gold_physics.re
 Image closer(const Image& linear, const RenderOptions& o, double x, double y, double px, int width, int height, const Veil* back = nullptr,
              const std::function<void()>& between = {});  // between: as drawCrystals()
 Veil closerVeil(const Image& linear, const RenderOptions& o);  // empty for the other films
+// The crystals of that negative themselves (crystal.h), those centred in width x height um around (x, y) um from the
+// picture's corner: of each layer the uppermost `slice` um. Its pixels are gate * 1000 / long side um wide.
+std::vector<Crystal> crystals(const Image& linear, const RenderOptions& o, double x, double y, double width, double height, double slice,
+                              const Veil* back = nullptr);
 
 }  // namespace gold
 

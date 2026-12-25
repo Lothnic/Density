@@ -6,6 +6,7 @@
 #include "bytes_comp.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <memory>
@@ -21,7 +22,7 @@ bool lost=false;  // VK_ERROR_DEVICE_LOST seen: gpu() builds a new device next t
 int pretend=0;    // dispatches still to be lost on purpose (loseDevice)
 void check(VkResult r){
     lost|=r==VK_ERROR_DEVICE_LOST;
-    if(r==VK_ERROR_DEVICE_LOST)throw runtime_error("The graphics card stopped answering. Try again; if it keeps happening, restart the computer.");
+    if(r==VK_ERROR_DEVICE_LOST)throw CardLost();
     if(r==VK_ERROR_OUT_OF_DEVICE_MEMORY)throw runtime_error("The graphics card has no memory left. Close other programs that use it and try again.");
     if(r!=VK_SUCCESS)throw runtime_error("Vulkan status "+to_string(r));
 }
@@ -57,6 +58,7 @@ struct GPU {
     VkDeviceSize align{};
     string name;
     bool software=true;
+    bool interrupts=false;  // a dispatch, to draw the screen
     // Device-resident frames (GpuFrame): one set layout of four storage buffers, 128 bytes of push
     // constants, pipelines cached by SPIR-V pointer, descriptor sets from a pool reset every frame.
     VkDescriptorSetLayout frameSetLayout{};
@@ -107,10 +109,13 @@ struct GPU {
             vkGetPhysicalDeviceQueueFamilyProperties(pd,&q,queues.data());
             for(uint j=0;j<q;++j)if(queues[j].queueFlags&VK_QUEUE_COMPUTE_BIT){
                 bool cpu=pr.deviceType==VK_PHYSICAL_DEVICE_TYPE_CPU;
-                int score=cpu?0:(pr.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU?20:10);
+                // Rather a queue without graphics: NVIDIA's cards are as quick on both, and on AMD's the program's own
+                // frames get past a dispatch there (5 ms instead of 110), as long as no other program draws.
+                int score=(cpu?0:(pr.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU?20:10))+!(queues[j].queueFlags&VK_QUEUE_GRAPHICS_BIT);
                 if(score>best){
                     physical=pd;family=j;best=score;name=pr.deviceName;
                     limit=pr.limits.maxStorageBufferRange;shared=pr.limits.maxComputeSharedMemorySize;software=cpu;
+                    interrupts=cpu||pr.vendorID==0x10de;
                     align=pr.limits.minStorageBufferOffsetAlignment;
                 }
             }
@@ -345,7 +350,13 @@ GPU& gpu(){
             result->init();
             g=move(result);
             worked=true;
-        }catch(const exception& e){if(!worked)error=e.what();throw;}
+            // Let go of it before the driver cleans up after itself: what ends first at exit is what was announced last.
+            static const int tidy=atexit([]{lock_guard lock(renderLock);holder().reset();});
+            (void)tidy;
+        }catch(const exception& e){
+            if(worked){lost=true;throw CardLost();}  // refused after a loss, whatever reason the driver gives
+            error=e.what();throw;
+        }
     }
     return *g;
 }
@@ -368,10 +379,15 @@ void crystalDispatch(void* host,size_t bytes,const CrystalPush& push,uint32_t ce
         try{return gpu().crystal(host,bytes,push,groups);}
         catch(const std::runtime_error&){
             down|=lost;
-            if(!down || again==4)throw;
+            if(!down)throw;
+            if(again==4)throw CardLost();
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(200<<again));
     }
+}
+double longestDispatch(){
+    std::lock_guard lock(renderLock);
+    return holder() && holder()->interrupts?.14:.04;
 }
 void loseDevice(int times){
     std::lock_guard lock(renderLock);

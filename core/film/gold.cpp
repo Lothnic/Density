@@ -326,6 +326,12 @@ std::vector<double> gaussian(double sigma) {
 // Share of each layer's light that comes back through the base of a film without a Glow, times RenderOptions::halo.
 constexpr float backing[3] = {.145f, .031f, .006f};
 
+CrystalSettings bath(const RenderOptions& o) {  // what develops the crystals
+    CrystalSettings s;
+    s.time = o.time, s.temp = o.temp, s.push = o.push;
+    return s;
+}
+
 // render()'s per-grade quantities after the mix test (shared with GoldStage::gpu).
 struct Plan {
     double ev, grain;
@@ -426,10 +432,7 @@ Image negative(Image linear, const RenderOptions& o) {
     if (crystals) {
         // Reuse the projected, halated exposure. Only the fluctuations come from the
         // crystal population, retaining the Gold curve and scanner for every mode.
-        CrystalSettings cs;
-        cs.time = o.time;
-        cs.temp = o.temp;
-        cs.push = o.push;
+        const CrystalSettings cs = bath(o);
         if (o.everyCrystal) addEveryCrystal(out, e, cs, o.seed - uint32_t(o.frame), o.frame, o.x, o.y, pitch, o.grain, *o.everyCrystal, o.device, t);
         else addCrystalNoise(out, e, cs, o.seed - uint32_t(o.frame), o.frame, o.x, o.y, pitch, o.grain, t);
     }
@@ -589,12 +592,10 @@ bool GoldStage::gpu(GpuFrame& g, const Settings& s, const FrameInfo& f) const {
             t.insert(t.end(), w.begin(), w.end());
         }
         if (crystals) {
-            CrystalSettings cs;
-            cs.time = o.time, cs.temp = o.temp, cs.push = o.push;
             double largest;
             q.flags = (q.flags & ~(4 | 8 | 16)) | 32;
             q.sites = float(pl.pitch), q.grain = float(o.grain), q.tables = int(t.size());
-            crystalNoiseTables(cs, o.seed - uint32_t(o.frame), o.frame, pl.pitch, t, crystalKeys, largest);
+            crystalNoiseTables(gold::bath(o), o.seed - uint32_t(o.frame), o.frame, pl.pitch, t, crystalKeys, largest);
             q.noiseTaps = int(std::ceil(3 * largest / pl.pitch));
         }
         for (int c = 0; c < 3; ++c) {
@@ -628,36 +629,17 @@ Veil closerVeil(const Image& linear, const RenderOptions& o) {
     return veil(linear.data.data(), linear.width, linear.height, *o.film, o.kelvin, plan(o, linear.width, linear.height).pitch, 0, 0, o.white);
 }
 
-Image closer(const Image& linear, const RenderOptions& o, double x, double y, double px, int width, int height, const Veil* known,
-             const std::function<void()>& between) {
+// The light on width x height pixels of the picture from (x, y), as negative() works it out for all of them.
+static std::vector<float> lightOn(const Image& linear, const RenderOptions& o, const Plan& pl, int x, int y, int width, int height, const Veil* known) {
     const int w = linear.width, h = linear.height;
-    if (w <= 0 || h <= 0 || linear.data.size() != size_t(w) * h * 3) throw std::invalid_argument("Invalid picture");
-    const Plan pl = plan(o, w, h);
-    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1) || width <= 0 || height <= 0 || !(px >= .01) || px > pl.pitch * (1 + 1e-6))
-        throw std::invalid_argument("Invalid view of the crystals");
-    CrystalSettings cs;
-    cs.time = o.time, cs.temp = o.temp, cs.push = o.push;
-    CrystalSpot spot;
-    spot.pitch = pl.pitch, spot.px = std::min(px, pl.pitch);
-    spot.gx = std::lround(x * w * pl.pitch / spot.px - width / 2.), spot.gy = std::lround(y * h * pl.pitch / spot.px - height / 2.);
-    // From the outside in: `read` is the picture that lights the spot, by way of the backing too; `lit` the pixels
-    // whose crystals count; the spot's own pixels last.
-    const auto pixel = [&](long g, bool last) { return int(last ? std::ceil(g * spot.px / pl.pitch - 1e-6) : std::floor(g * spot.px / pl.pitch + 1e-6)); };
-    spot.x0 = std::clamp(pixel(spot.gx, false), 0, w), spot.x1 = std::clamp(pixel(spot.gx + width, true), spot.x0, w);
-    spot.y0 = std::clamp(pixel(spot.gy, false), 0, h), spot.y1 = std::clamp(pixel(spot.gy + height, true), spot.y0, h);
-    Image view(width, height);
-    if (spot.x0 == spot.x1 || spot.y0 == spot.y1) return view;
     const Stock& film = *o.film;
     const bool glowing = film.glow.thickness > 0, halo = o.halo && !glowing;
-    const int border = crystalBorder(cs, pl.pitch, film);
-    spot.x = std::max(spot.x0 - border, 0), spot.y = std::max(spot.y0 - border, 0);
-    spot.width = std::min(spot.x1 + border, w) - spot.x, spot.height = std::min(spot.y1 + border, h) - spot.y;
     const std::vector<double> taps = halo ? gaussian(80 / pl.pitch) : std::vector<double>(1, 1.);
-    const int r = glowing ? scatterReach(film, pl.pitch) : int(taps.size()) / 2;
-    const int rx = std::max(spot.x - r, 0), ry = std::max(spot.y - r, 0);
-    const int rw = std::min(spot.x + spot.width + r, w) - rx, rh = std::min(spot.y + spot.height + r, h) - ry;
+    const int r = glowing ? scatterReach(film, pl.pitch) : int(taps.size()) / 2;  // pixels around them whose light comes in too
+    const int rx = std::max(x - r, 0), ry = std::max(y - r, 0);
+    const int rw = std::min(x + width + r, w) - rx, rh = std::min(y + height + r, h) - ry;
     std::vector<float> e(size_t(rw) * rh * 3);
-#pragma omp parallel for
+#pragma omp parallel for if (size_t(rw) * rh > few)
     for (int j = 0; j < rh; ++j)
         for (int i = 0; i < rw; ++i) {
             const float* l = &linear.data[((size_t(ry) + j) * w + rx + i) * 3];
@@ -668,41 +650,82 @@ Image closer(const Image& linear, const RenderOptions& o, double x, double y, do
         exposeGlowing(e, rw, rh, film, o.kelvin, pl.scale, o.halo, pl.pitch, known ? *known : made, rx, ry);
     }
     // blur() of the part that is needed, with its sums in its order: the same floats.
-    const size_t line = size_t(rw) * 3, own = size_t(spot.width) * 3;
-    std::vector<float> lit(own * spot.height), curve(lit.size());
+    const size_t line = size_t(rw) * 3, own = size_t(width) * 3;
+    std::vector<float> lit(own * height);
     const auto reflect = [](int i, int n) {
         const int m = ((i % (2 * n)) + 2 * n) % (2 * n);
         return m < n ? m : 2 * n - 1 - m;
     };
-#pragma omp parallel for schedule(guided)
-    for (int j = 0; j < spot.height; ++j) {
-        const int row = spot.y + j;
+#pragma omp parallel for schedule(guided) if (size_t(rw) * rh > few)
+    for (int j = 0; j < height; ++j) {
+        const int row = y + j;
         float* out = &lit[size_t(j) * own];
-        std::copy_n(&e[size_t(row - ry) * line + size_t(spot.x - rx) * 3], own, out);
-        if (halo) {
-            // Rows and columns past the picture's edge are its mirror image; past the part read they are never asked for.
-            std::vector<double> sum(line);
-            for (int t = -r; t <= r; ++t) {
-                const float* from = &e[size_t(reflect(row + t, h) - ry) * line];
-                const double part = taps[size_t(t + r)];
-                for (size_t i = 0; i < line; ++i) sum[i] += part * from[i];
-            }
-            std::vector<float> wide(own + size_t(2 * r) * 3);  // one row, r pixels more on either side
-            for (int i = -r; i < spot.width + r; ++i)
-                for (int k = 0; k < 3; ++k) wide[size_t(i + r) * 3 + k] = float(sum[size_t(reflect(spot.x + i, w) - rx) * 3 + k]);
-            std::vector<double> spread(own);
-            for (int t = 0; t <= 2 * r; ++t)
-                for (size_t i = 0; i < own; ++i) spread[i] += taps[size_t(t)] * wide[i + size_t(t) * 3];
-            for (size_t i = 0; i < own; ++i) out[i] += float(o.halo) * backing[i % 3] * float(spread[i]);
+        std::copy_n(&e[size_t(row - ry) * line + size_t(x - rx) * 3], own, out);
+        if (!halo) continue;
+        // Rows and columns past the picture's edge are its mirror image; past the part read they are never asked for.
+        std::vector<double> sum(line);
+        for (int t = -r; t <= r; ++t) {
+            const float* from = &e[size_t(reflect(row + t, h) - ry) * line];
+            const double part = taps[size_t(t + r)];
+            for (size_t i = 0; i < line; ++i) sum[i] += part * from[i];
         }
-        for (int i = 0; i < spot.width; ++i) {
-            Vec3 d;
-            latent({out[i * 3], out[i * 3 + 1], out[i * 3 + 2]}, d, nullptr, film);
-            for (int c = 0; c < 3; ++c) curve[size_t(j) * own + i * 3 + c] = d[c] * pl.gain;
-        }
+        std::vector<float> wide(own + size_t(2 * r) * 3);  // one row, r pixels more on either side
+        for (int i = -r; i < width + r; ++i)
+            for (int k = 0; k < 3; ++k) wide[size_t(i + r) * 3 + k] = float(sum[size_t(reflect(x + i, w) - rx) * 3 + k]);
+        std::vector<double> spread(own);
+        for (int t = 0; t <= 2 * r; ++t)
+            for (size_t i = 0; i < own; ++i) spread[i] += taps[size_t(t)] * wide[i + size_t(t) * 3];
+        for (size_t i = 0; i < own; ++i) out[i] += float(o.halo) * backing[i % 3] * float(spread[i]);
+    }
+    return lit;
+}
+
+Image closer(const Image& linear, const RenderOptions& o, double x, double y, double px, int width, int height, const Veil* known,
+             const std::function<void()>& between) {
+    const int w = linear.width, h = linear.height;
+    if (w <= 0 || h <= 0 || linear.data.size() != size_t(w) * h * 3) throw std::invalid_argument("Invalid picture");
+    const Plan pl = plan(o, w, h);
+    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1) || width <= 0 || height <= 0 || !(px >= .01) || px > pl.pitch * (1 + 1e-6))
+        throw std::invalid_argument("Invalid view of the crystals");
+    const CrystalSettings cs = bath(o);
+    CrystalSpot spot;
+    spot.pitch = pl.pitch, spot.px = std::min(px, pl.pitch);
+    spot.gx = std::lround(x * w * pl.pitch / spot.px - width / 2.), spot.gy = std::lround(y * h * pl.pitch / spot.px - height / 2.);
+    // The pixels the view touches, and around them those whose crystals count too.
+    const auto pixel = [&](long g, bool last) { return int(last ? std::ceil(g * spot.px / pl.pitch - 1e-6) : std::floor(g * spot.px / pl.pitch + 1e-6)); };
+    spot.x0 = std::clamp(pixel(spot.gx, false), 0, w), spot.x1 = std::clamp(pixel(spot.gx + width, true), spot.x0, w);
+    spot.y0 = std::clamp(pixel(spot.gy, false), 0, h), spot.y1 = std::clamp(pixel(spot.gy + height, true), spot.y0, h);
+    Image view(width, height);
+    if (spot.x0 == spot.x1 || spot.y0 == spot.y1) return view;
+    const int border = crystalBorder(cs, pl.pitch, *o.film);
+    spot.x = std::max(spot.x0 - border, 0), spot.y = std::max(spot.y0 - border, 0);
+    spot.width = std::min(spot.x1 + border, w) - spot.x, spot.height = std::min(spot.y1 + border, h) - spot.y;
+    const std::vector<float> lit = lightOn(linear, o, pl, spot.x, spot.y, spot.width, spot.height, known);
+    std::vector<float> curve(lit.size());
+#pragma omp parallel for schedule(guided)
+    for (size_t p = 0; p < lit.size() / 3; ++p) {
+        Vec3 d;
+        latent({lit[p * 3], lit[p * 3 + 1], lit[p * 3 + 2]}, d, nullptr, *o.film);
+        for (int c = 0; c < 3; ++c) curve[p * 3 + c] = d[c] * pl.gain;
     }
     spot.exposure = lit.data(), spot.curve = curve.data();
-    drawCrystals(view, spot, cs, o.seed - uint32_t(o.frame), o.frame, o.device, film, between);
+    drawCrystals(view, spot, cs, o.seed - uint32_t(o.frame), o.frame, o.device, *o.film, between);
     return view;
+}
+
+std::vector<Crystal> crystals(const Image& linear, const RenderOptions& o, double x, double y, double width, double height, double slice, const Veil* known) {
+    const int w = linear.width, h = linear.height;
+    if (w <= 0 || h <= 0 || linear.data.size() != size_t(w) * h * 3) throw std::invalid_argument("Invalid picture");
+    const Plan pl = plan(o, w, h);
+    const double x0 = std::max(0., x - width / 2), x1 = std::min(x + width / 2, w * pl.pitch);
+    const double y0 = std::max(0., y - height / 2), y1 = std::min(y + height / 2, h * pl.pitch);
+    if (!(x0 < x1 && y0 < y1 && slice > 0)) return {};
+    CrystalSpot spot;
+    spot.pitch = pl.pitch;
+    spot.x = std::min(int(x0 / pl.pitch), w - 1), spot.y = std::min(int(y0 / pl.pitch), h - 1);
+    spot.width = std::min(int(x1 / pl.pitch) + 1, w) - spot.x, spot.height = std::min(int(y1 / pl.pitch) + 1, h) - spot.y;
+    const std::vector<float> lit = lightOn(linear, o, pl, spot.x, spot.y, spot.width, spot.height, known);
+    spot.exposure = lit.data();
+    return listCrystals(spot, x0, y0, x1, y1, slice, bath(o), o.seed - uint32_t(o.frame), o.frame, *o.film);
 }
 }  // namespace gold

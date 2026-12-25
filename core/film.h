@@ -2,6 +2,7 @@
 // Native film stage: halation, physical grain and stock cube, ported from 1.0 native/.
 // The kernel (pixel.inc) is shared verbatim by the CPU path and film.comp.
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include "stage.h"
@@ -44,6 +45,11 @@ private:
     int tile;
 };
 
+// The graphics card is gone, and five tries in 3 seconds did not bring it back.
+struct CardLost : std::runtime_error {
+    CardLost() : std::runtime_error("The graphics card stopped answering. Try again; if it keeps happening, restart the computer.") {}
+};
+
 #ifdef WITH_VULKAN
 std::string deviceName(bool hardware);
 // crystal.comp push constants: seed key and offsets into the buffer in elements of their type.
@@ -54,8 +60,9 @@ struct CrystalPush {
 };
 // Runs crystal.comp on host[bytes] in place: the cell pass over cellsX x cellsY columns of cellsZ cells (all layers), then
 // the scan over width x height. Throws when the device lacks 64-bit integers, doubles or int64 atomics.
-// Survives a driver that loses the card.
+// Survives a driver that loses the card, or throws CardLost.
 void crystalDispatch(void* host, size_t bytes, const CrystalPush& push, uint32_t cellsX, uint32_t cellsY, uint32_t cellsZ,
                      uint32_t width, uint32_t height);
+double longestDispatch();    // seconds: NVIDIA's cards interrupt one to draw the screen, on others the screen waits for its end
 void loseDevice(int times);  // for tests: the next so many dispatches find the card lost
 #endif

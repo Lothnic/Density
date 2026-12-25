@@ -65,6 +65,7 @@ struct CrystalStock {
 };
 
 CrystalStock colourStock(const gold::Stock& film = gold::goldStock());  // the film's three layers, calibrated to its curves
+constexpr float colourDepth = 11;  // um from its base to its surface: layers of 3 um, 1 um apart
 CrystalStock monoStock();    // one 5 um panchromatic layer
 // Fits sensitivity, photons and yield of every layer to its grey, gamma and dmax targets. Call after editing a layer.
 void calibrate(CrystalStock& stock);
@@ -134,8 +135,8 @@ void addCrystalNoise(Image& noise, const std::vector<float>& exposure, const Cry
                      const gold::Stock& film = gold::goldStock());
 // The same fluctuations from the crystals themselves: every crystal of the area is developed, as
 // renderRegion does, and the density expected at the pixel's exposure is taken off. Light falls evenly over
-// each pixel. Runs in tiles on `device`; any x, y and size agree on shared pixels (but for a border of a few
-// um at the image's own edge). `watch` gets every finished tile, and may throw to stop. Returns the
+// each pixel. Runs in tiles on `device`, from the middle outwards; any x, y and size agree on shared pixels (but for a
+// border of a few um at the image's own edge). `watch` gets every finished tile, and may throw to stop. Returns the
 // number of crystals.
 uint64_t addEveryCrystal(Image& noise, const std::vector<float>& exposure, const CrystalSettings& settings,
                          uint32_t seed, int frame, int x, int y, double pitch, double amount,
@@ -183,3 +184,7 @@ int crystalBorder(const CrystalSettings& s, double pitch, const gold::Stock& fil
 void drawCrystals(Image& view, const CrystalSpot& spot, const CrystalSettings& s, uint32_t seed, int frame,
                   CrystalDevice device = CrystalDevice::Auto, const gold::Stock& film = gold::goldStock(),
                   const std::function<void()>& between = {});
+// Those same crystals one by one, on the CPU: the ones centred within x0..x1, y0..y1 um of the photo's corner, of each
+// layer the uppermost `slice` um. The spot's pixels are the ones that touch them; of the rest it needs only `pitch`.
+std::vector<Crystal> listCrystals(const CrystalSpot& spot, double x0, double y0, double x1, double y1, double slice, const CrystalSettings& s,
+                                  uint32_t seed, int frame, const gold::Stock& film = gold::goldStock());

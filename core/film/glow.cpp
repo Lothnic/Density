@@ -199,7 +199,7 @@ void scatter(std::vector<float>& rgb, int w, int h, const double sigma[3]) {
         for (int d = 0; d <= r; ++d) taps[size_t(d) * 3 + k] = float(weight(d, sigma[k]) / sum);
     }
     constexpr int strip = 16;
-#pragma omp parallel
+#pragma omp parallel if (size_t(w) * h > few)
     {
         std::vector<float> from(size_t(h + 2 * r) * strip * 3), row(size_t(w + 2 * r) * 3);
 #pragma omp for schedule(static)
@@ -347,7 +347,7 @@ void exposeGlowing(std::vector<float>& rgb, int w, int h, const Stock& film, dou
     for (int c = 0; c < 3; ++c)
         for (int k = 0; k < 3; ++k) stays[c][k] = float(all[c][k] - strength * way.all[k] * way.matrix[c][k]);
     const float top = strength > 0 && !(film.glow.lampLight > 0) ? back.top : 0;
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static) if (size_t(w) * h > few)
     for (size_t p = 0; p < size_t(w) * h; ++p) {
         float* v = &rgb[p * 3];
         const float gain = scale * lamp(v, top);
@@ -361,10 +361,10 @@ void exposeGlowing(std::vector<float>& rgb, int w, int h, const Stock& film, dou
         std::vector<float> wide = rgb;
         scatter(wide, w, h, far);
         if (std::max({near[0], near[1], near[2]}) > .3) scatter(rgb, w, h, near);
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static) if (size_t(w) * h > few)
         for (size_t i = 0; i < rgb.size(); ++i) rgb[i] = float(parts[0].share) * rgb[i] + float(parts[1].share) * wide[i];
     }
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(static) if (size_t(w) * h > few)
     for (int j = 0; j < h; ++j) {
         const float v = std::clamp((y + j + .5f) / back.step - .5f - back.cy, 0.f, back.height - 1.f);
         const int j0 = std::min(int(v), std::max(back.height - 2, 0)), j1 = std::min(j0 + 1, back.height - 1);

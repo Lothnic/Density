@@ -207,13 +207,8 @@ Rectangle {
             DevelopingCard {
                 objectName: "developingCard"
                 visible: negative.running
-                // Below the tiles at first; above them once they come down to it.
-                readonly property real low: chip.y - height - 12
-                readonly property bool reached: negative.y + (developer.tile.y + developer.tile.height) * negative.height > low
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: reached ? 12 : low
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: chip.top; bottomMargin: 12 }
                 width: Math.min(implicitWidth, area.width - 24)
-                Behavior on y { enabled: negative.running && developer.progress > 0; NumberAnimation { duration: 350; easing.type: Easing.InOutQuad } }
             }
             // Develop the photo for real, whatever the film. Afterwards it says what is on the canvas.
             PanelButton {

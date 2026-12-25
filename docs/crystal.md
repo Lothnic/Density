@@ -19,7 +19,7 @@ The fourth grain option (`Discrete sites=3`) develops each crystal of the whole 
 
 - Light falls evenly over each pixel (`C_STEP`) instead of being interpolated between pixel centres, which would soften the picture.
 - The density expected at the pixel's exposure (the grain record's mean) is taken off and the rest, scaled by Grain, is added to Gold's curve. The two curves differ by 0.004-0.007 in density (RMS) at nominal development. This keeps the export's tones equal to the preview's and lets the Grain control work.
-- Tiles follow the time they take (about 0.1 s each), so the desktop stays usable. Any tiling gives the same pixels to the bit on one device, and the CPU agrees within 1e-4.
+- Tiles grow from the middle of the frame and reach all four edges at about the same time, with an uneven edge. They start as a fixed grid, and one that would take too long at the last one's pace is halved, so the desktop stays usable: over 0.14 s on NVIDIA, which interrupts a tile to draw the screen, over 0.04 s on other cards, where the screen waits for its end (`longestDispatch`). Any tiling gives the same pixels to the bit on one device, and the CPU agrees within 1e-4.
 
 The time depends on the film area, not on the number of pixels: a 4032 x 3024 photo took 26 s in all on an RTX 4060 Laptop against 4.7 s with the statistics, with 1.4 GB of memory at peak. Smaller gauges take proportionally less. Without a capable device the CPU does it, about 60 times slower, so expect about 25 minutes for 35 mm. Previews, video and image sequences use the statistics of option 2, whose strength agrees within a few percent (`tests/test_crystal.cpp`). The two are hard to tell apart at photo scale: the statistics were derived from the same crystals. `lumen-cli render` runs it too:
 
@@ -37,6 +37,12 @@ The time depends on the film area, not on the number of pixels: a 4032 x 3024 ph
 - The finished picture stays on the canvas until an edit. An 8-bit export of the same photo and grade writes it; 16-bit and float formats develop again for their extra precision.
 
 `tests/test_developing.cpp` checks that the picture equals an export's to the byte, that Stop and edits end the work, and that the counts only grow.
+
+### Crystal by crystal
+
+`listCrystals` names the crystals in a small box: where each lies, its size and shape, whether light left a latent image in it and whether it develops. They come from the same keys as the ones `addEveryCrystal` counts, so they are the very crystals of that negative; the processor needs a few milliseconds. `gold::crystals` works out the light that falls on them, and `Darkroom::grains` (`latent/darkroom.h`) asks for a negative on the line, developed or not.
+
+Of each layer it takes the uppermost part, as a thin cut under a microscope shows it. In 15 x 15 um of mid grey, 1 um of every layer holds about 320 crystals on Gold and 500 on Silver. That is the fast coating with the largest ones. A cut of 1.3 um reaches the medium coating and shows 800 and 1500, most of them small.
 
 ## Model
 
