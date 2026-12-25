@@ -1,9 +1,12 @@
 // Looking closer shows the crystals that made the negative: averaged back, the density is the negative's own.
+#include <algorithm>
 #include <chrono>
 #include "check.h"
 #include "closer.h"
 #include "emulsion.h"
+#include "exposure.h"
 #include "film.h"
+#include "film/crystal.h"
 using namespace latent;
 
 static Image scene(int w, int h) {  // linear: a ramp with colour, checks, black, and a lamp far over white
@@ -53,6 +56,80 @@ static void silver(bool gpu) {
     CHECK(closer(linear, shot, .7, .3, 1, 64, 40, !gpu, glowOf(linear, shot).get()).data == closer(linear, shot, .7, .3, 1, 64, 40, !gpu).data);
 }
 
+// The crystals one by one are the negative's own: as many as were developed, and each has its dye where it lies.
+static void crystals(const Image& linear, const Shot& shot, bool gpu) {
+    uint64_t made = 0, developed = 0;
+    const CrystalWatch count = [&](const CrystalProgress& p) { made = p.crystals, developed = p.developed; };
+    for (Film f : {Film::Gold, Film::Silver}) {  // all of a very small film
+        gold::RenderOptions o;
+        o.film = &stock(f), o.gate = .06, o.seed = 7, o.grain = 1, o.crystalGrain = true, o.everyCrystal = &count, o.halo = 1, o.push = 1;
+        o.device = gpu ? CrystalDevice::Vulkan : CrystalDevice::Cpu;
+        const Image small = scene(30, 20);
+        gold::negative(small, o);
+        const std::vector<Crystal> all = gold::crystals(small, o, 30, 20, 60, 40, 3);
+        std::printf("  %zu crystals listed, %llu made\n", all.size(), (unsigned long long)made);
+        CHECK(made > 100000 && all.size() == made && uint64_t(std::count_if(all.begin(), all.end(), [](const Crystal& c) { return c.developed; })) == developed);
+    }
+
+    // Soft clouds of dye around the developed ones give the close-up, and a mirrored one does not. In an even shadow:
+    // nothing but the crystals can make them alike, and there are couplers for all of them.
+    Image dark(linear.width, linear.height);
+    std::fill(dark.data.begin(), dark.data.end(), .18f / 16);
+    Shot night;
+    night.recipe = {Film::Silver, 0, Format::Super8, 0}, night.kelvin = 3200, night.seed = 77;
+    const int w = 150, h = 100;
+    const double p = .2, side = 10;  // um; crystals `side` / 2 outside still reach in
+    const Image view = closer(dark, night, .5, .5, p, w, h, !gpu);
+    std::vector<double> clouds(view.data.size());
+    for (const Grain& g : grains(dark, night, .5, .5, w * p + side, h * p + side, 3)) {
+        if (!g.developed) continue;
+        const double sigma = 2.3 * g.size, mass = (g.plate ? .7854 * g.size * g.size : g.thick * g.thick) * g.thick / (sigma * sigma);
+        for (int j = 0; j < h; ++j)
+            for (int i = 0; i < w; ++i) {
+                const double r = std::hypot((i + .5) * p + side / 2 - g.x, (j + .5) * p + side / 2 - g.y) / sigma;
+                if (r < 3) clouds[(size_t(j) * w + i) * 3 + g.dye] += mass * std::exp(-r * r / 2);
+            }
+    }
+    const auto alike = [&](int c, bool mirrored) {
+        double a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+        for (int j = 0; j < h; ++j)
+            for (int i = 0; i < w; ++i) {
+                const double u = clouds[(size_t(j) * w + i) * 3 + c], v = view.data[(size_t(j) * w + (mirrored ? w - 1 - i : i)) * 3 + c];
+                a += u, b += v, aa += u * u, bb += v * v, ab += u * v;
+            }
+        const double n = w * h;
+        return (ab - a * b / n) / std::sqrt((aa - a * a / n) * (bb - b * b / n));
+    };
+    for (int c = 0; c < 3; ++c) {
+        std::printf("  dye %d: clouds and close-up %.3f alike, mirrored %.3f\n", c, alike(c, false), alike(c, true));
+        CHECK(alike(c, false) > .9 && std::fabs(alike(c, true)) < .5);
+    }
+
+    // Any window shows the same ones, each layer's from its surface, the deepest first.
+    const auto wide = grains(linear, shot, .5, .5, 40, 30, 1), part = grains(linear, shot, .5, .5, 20, 10, 1);
+    size_t same = 0;
+    for (const Grain& a : part)
+        for (const Grain& b : wide)
+            same += std::fabs(b.x - 10 - a.x) < .01 && std::fabs(b.y - 10 - a.y) < .01 && a.size == b.size && a.angle == b.angle && a.random == b.random && a.latent == b.latent;
+    CHECK(part.size() > 100 && same == part.size());
+    CHECK(std::is_sorted(part.begin(), part.end(), [](const Grain& a, const Grain& b) { return a.depth > b.depth; }));
+    for (const Grain& g : part) {
+        const float under = g.depth * 11 - 4 * float(2 - g.dye);  // um below its layer's surface
+        CHECK(under > -.01 && under < 1.01 && g.x > -.01 && g.x < 20.01 && g.y > -.01 && g.y < 10.01 && g.reached);
+        CHECK(g.thick < g.size && g.plate == (g.thick < .5 * g.size) && g.angle > 0 && g.angle < 6.2832 && g.random > 0 && g.random < 1);
+    }
+    // Off the picture there are none, and a window too large to list is narrowed to its middle.
+    for (const Grain& g : grains(linear, shot, 0, 1, 20, 20, 1)) CHECK(g.x > 9.99 && g.y < 10.01);
+    const auto [left, right] = std::ranges::minmax(grains(linear, shot, .5, .5, 600, 300, 2), {}, &Grain::x);
+    std::printf("  600 um of film: from %.1f to %.1f\n", left.x, right.x);
+    CHECK(std::fabs(left.x - (300 - 86.6)) < .5 && std::fabs(right.x - (300 + 86.6)) < .5);
+    const auto refuses = [&](double x, double width, double slice) {
+        try { grains(linear, shot, x, .5, width, 10, slice); } catch (const std::invalid_argument&) { return true; }
+        return false;
+    };
+    CHECK(refuses(1.1, 10, 1) && refuses(NAN, 10, 1) && refuses(.5, 0, 1) && refuses(.5, INFINITY, 1) && refuses(.5, 10, 0) && refuses(.5, 10, 3.1));
+}
+
 int main() {
     bool gpu = true;
     try { std::printf("  %s\n", deviceName(true).c_str()); } catch (const std::exception&) { gpu = false; }
@@ -64,6 +141,7 @@ int main() {
     shot.meter = .25, shot.kelvin = 5200, shot.seed = 77;
     const Image linear = scene(w, h);
     const Image negative = develop(linear, shot, {}, !gpu);
+    crystals(linear, shot, gpu);
 
     // At the negative's own pixels it is the negative, edges and corners included.
     const Image same = closer(linear, shot, .5, .5, 5800. / w, w, h, !gpu);

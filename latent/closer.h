@@ -3,6 +3,7 @@
 // photo and the Shot, so it needs the photo's full picture and the emulsion version the negative was made with.
 #include <functional>
 #include <memory>
+#include <vector>
 #include "recipe.h"
 #include "image.h"
 
@@ -24,5 +25,23 @@ Image closer(const Image& linear, const Shot& shot, double x, double y, double p
 // The light the film's base sends back, from the whole picture: about a second for a large one. Null for a film
 // without a glow.
 std::shared_ptr<const gold::Veil> glowOf(const Image& linear, const Shot& shot);
+
+struct Grain {  // one silver halide crystal
+    float x, y;              // its centre, um from the top left corner of the window asked for
+    float depth;             // 0 at the film's surface, where the light comes in, 1 at its base
+    float size, thick;       // um: diameter of the circle with its face's area, and thickness
+    float angle, random;     // how it lies, 0..2 pi, and a number 0..1 to draw it by. The film has no use for them; they
+                             // come from the crystal's place, so they are always the same
+    uint8_t dye;             // what its layer makes: 0 cyan, 1 magenta, 2 yellow
+    bool plate;              // flat, else a cube with edges of `thick`
+    bool latent;             // it caught enough light to develop
+    bool reached, developed;  // development has got here; and made dye of it: of nearly every latent one, and a few others
+};
+// The negative's crystals one by one, deepest first: those centred in width x height um around (x, y), 0..1 of the
+// picture. Of each of the three layers the uppermost `slice` um, over 0 and up to 3, as a thin cut under a microscope
+// shows them: the large, fast crystals lie in the first um, smaller and many more below. Always on the processor, a few
+// ms for 20 x 20 x 1 um. A window of more than 30 000 um^3 a layer is narrowed around its middle, x and y stay as asked.
+std::vector<Grain> grains(const Image& linear, const Shot& shot, double x, double y, double width, double height, double slice,
+                          const gold::Veil* glow = nullptr);
 
 }  // namespace latent

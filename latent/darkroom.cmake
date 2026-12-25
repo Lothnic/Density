@@ -1,4 +1,4 @@
-latent_part(darkroom SOURCES darkroom.cpp LIBS latent_emulsion latent_photo latent_negativefile latent_room latent_printing latent_closer)
+latent_part(darkroom SOURCES darkroom.cpp LIBS latent_guest latent_emulsion latent_photo latent_negativefile latent_room latent_printing latent_closer)
 find_package(Threads REQUIRED)
 target_link_libraries(latent_darkroom PUBLIC Threads::Threads)
 add_executable(density latent.cpp)

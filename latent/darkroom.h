@@ -31,12 +31,12 @@ struct Work {  // a negative in the queue
 // The negative that is developing, as far as it has come. Only what the simulation has computed.
 struct Emerging {
     Id negative = 0;
-    uint64_t generation = 0;      // changes with every tile
+    uint64_t generation = 0;      // changes with every tile, and no two films share one
     int width = 0, height = 0;
     std::vector<uint8_t> rgba;    // on a light table, sRGB; alpha 0 where the film is still undeveloped
     int x = 0, y = 0, tileWidth = 0, tileHeight = 0;  // the newest tile, in these pixels
     struct Tile { int x, y, width, height; };
-    std::vector<Tile> fresh;      // every tile since the generation asked with, the newest last
+    std::vector<Tile> fresh;      // every tile of this film since the generation asked with, the newest last
     // The crystals at the newest tile's centre, magnified: dye density (as closer.h gives it), `pitch` um per point. Renewed
     // about twice a second.
     Image loupe;
@@ -45,7 +45,7 @@ struct Emerging {
 
 struct Ended {  // how a film left the queue
     Id negative = 0;
-    enum How { Ready, Stopped, Failed } how = Ready;
+    enum How { Ready, Stopped, Failed, Lost } how = Ready;  // Lost: the graphics card is gone until the program starts again
     std::string text;  // why it failed, a sentence for the user
 };
 
@@ -96,6 +96,12 @@ public:
     View closer(Id negative, double x, double y, double pitch, int width, int height, const Adjust* print = nullptr,
                 const std::atomic<bool>* stop = nullptr);
     double pixel(Id negative) const;  // um of film per pixel of the negative; closer() goes no wider
+    // The crystals themselves: those in a window of width x height um around (x, y), of each layer the uppermost `slice`
+    // um (closer.h: Grain, and what is what). Of film that isn't developed yet as well, or only in part: every crystal is
+    // there with its latent image, `reached` says where development has got to. (slow: the first look at a photo as with
+    // closer(), then a few ms.) It leaves the graphics card alone. Empty after `stop`.
+    std::vector<Grain> grains(Id negative, double x, double y, double width, double height, double slice,
+                              const std::atomic<bool>* stop = nullptr);
 
     void takeDown(Id clip);  // stops its film if nothing else hangs from it
     void putBack(Id clip);
@@ -103,6 +109,8 @@ public:
 
 private:
     struct Job;
+    struct Focus;
+    Focus focus(Id negative, bool blank, const std::function<void()>& going);
     void run();
     void developOne(Job& job);
     void see(Job& job, const CrystalProgress& t);
@@ -117,6 +125,7 @@ private:
     std::condition_variable wake_;
     std::vector<std::shared_ptr<Job>> queue_;  // the first is developing when running_
     bool running_ = false, closing_ = false;
+    uint64_t generation_ = 0;                 // the last tile's, over all films
     std::vector<Ended> ended_;
     template <class T>
     struct Kept { Id id; int side; std::shared_ptr<const T> it; std::chrono::steady_clock::time_point used; };

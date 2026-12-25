@@ -20,7 +20,15 @@ endfunction()
 
 include(paper.cmake)
 latent_part(emulsion SOURCES emulsion.cpp LIBS latent_paper)
+latent_part(guest SOURCES guest.cpp)
 # Each part's own cmake file, next to its sources.
 foreach(part photo negativefile room printing closer darkroom)
   include(${part}.cmake)
 endforeach()
+if(NOT WIN32)  # films from another program: the test is that program itself
+  add_executable(latent_test_guests tests/test_guests.cpp)
+  target_include_directories(latent_test_guests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+  target_link_libraries(latent_test_guests PRIVATE latent_darkroom)
+  add_test(NAME latent_guests COMMAND latent_test_guests)
+  add_dependencies(latent_parts latent_test_guests)
+endif()

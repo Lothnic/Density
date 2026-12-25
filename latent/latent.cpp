@@ -7,6 +7,7 @@
 #include <iostream>
 #include <string>
 #include "darkroom.h"
+#include "guest.h"
 
 namespace fs = std::filesystem;
 using namespace latent;
@@ -18,13 +19,15 @@ static std::string lower(std::string s) {
 
 static std::string films(const char* between) {
     std::string all;
-    for (const FilmLabel& f : filmLabels) all += (all.empty() ? "" : between) + lower(f.name);
+    for (const FilmLabel& f : latent::films())
+        if (f.offered) all += (all.empty() ? "" : between) + lower(f.name);
     return all;
 }
 
 static const std::string usage = [] {
     std::string about;
-    for (const FilmLabel& f : filmLabels) about += "    " + lower(f.name) + ": " + f.line + "\n";
+    for (const FilmLabel& f : latent::films())
+        if (f.offered) about += "    " + lower(f.name) + ": " + f.line + "\n";
     return "density check                                can this computer develop film, and how fast\n"
            "density <room> hang <picture>...             hang pictures on today's line\n"
            "density <room> line [YYYY-MM-DD]             what hangs there (all lines without a date)\n"
@@ -45,8 +48,9 @@ static std::string value(const std::vector<std::string>& args, const char* key, 
 static void change(Recipe& r, const std::vector<std::string>& args) {
     const std::string film = lower(value(args, "film", "")), size = value(args, "size", "");
     if (!film.empty()) {
-        const auto f = std::ranges::find_if(filmLabels, [&](const FilmLabel& l) { return lower(l.name) == film; });
-        if (f == std::end(filmLabels)) throw std::runtime_error("film is " + films(" or "));
+        const auto& all = latent::films();
+        const auto f = std::ranges::find_if(all, [&](const FilmLabel& l) { return lower(l.name) == film; });
+        if (f == all.end()) throw std::runtime_error("film is " + films(" or "));
         r.film = f->film;
     }
     if (size == "super8") r.format = Format::Super8;

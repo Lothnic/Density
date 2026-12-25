@@ -29,7 +29,7 @@ Image printPicture16(const Image& density, Film film, const Adjust& a);  // befo
 // as bright, over one pixel's width, as the print shows it. `seen`: 0 where there is no film, else anything; or empty.
 Rgb8 printCloseUp(const Image& density, Film film, const Adjust& a, double points, const std::vector<uint8_t>& seen = {});
 // The negative on a light table.
-Rgb8 negativePicture(const Image& density, Film film);
+Rgb8 negativePicture(const Image& density, Film film, bool grey = false);  // grey: lightTable()
 
 struct Pixels { int x = 0, y = 0, width = 0, height = 0; };
 Pixels cropped(const Crop& c, int width, int height);  // whole pixels, never empty

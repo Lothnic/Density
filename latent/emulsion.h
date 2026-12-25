@@ -28,8 +28,8 @@ Image sketch(const Image& linear, const Shot& shot);  // the negative of that pr
 // 1), paper() (paper.h) the print it leaves; a print's brightness, contrast and warmth act between the two.
 Vec3 printLight(Film film, const Vec3& density);
 
-// The negative itself on a light table, orange base included. Linear sRGB.
-Vec3 lightTable(Film film, const Vec3& density);
+// The negative itself on a light table, orange base included, or the grey one of black-and-white film. Linear sRGB.
+Vec3 lightTable(Film film, const Vec3& density, bool grey = false);
 
 float encode(float linear);  // sRGB curve, clipped to 0..1
 float decode(float srgb);

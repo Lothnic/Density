@@ -4,6 +4,6 @@
 #include "recipe.h"
 
 namespace latent {
-inline const gold::Stock& stock(Film f) { return f == Film::Silver ? gold::silverStock() : gold::stillStock(); }
+inline const gold::Stock& stock(Film f) { return f == Film::Gold ? gold::stillStock() : gold::silverStock(); }
 gold::RenderOptions exposure(const Shot& shot, bool glow);  // glow: light coming back through the base
 }

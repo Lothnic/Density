@@ -11,10 +11,11 @@ change, or old rooms stop opening.
 |---|---|---|
 | Choices | `recipe.h` | The four choices, and the `Shot` that decides a negative crystal for crystal |
 | Emulsion | `emulsion.h` | Light to dye density (every crystal), the proof, density back to light |
+| Guests | `guest.h` | Films from another program on this computer, when `~/.config/density/guest` links to one: they are then the films offered |
 | Photo | `photo.h` | Pictures and camera RAW to the light of the scene; automatic exposure |
 | Negative | `negativefile.h` | The density of every pixel, on disk for good |
 | Printing | `printing.h` | Negative and adjustments to a picture; JPEG and TIFF |
-| Closer | `closer.h` | Any spot of a negative down to its crystals |
+| Closer | `closer.h` | Any spot of a negative down to its crystals: the dye they leave, or each one by itself |
 | Room | `room.h` | Lines, clips, negatives, prints and the bin, in SQLite |
 | Darkroom | `darkroom.h` | Ties them together: the queue on the graphics card, and what a frontend talks to |
 

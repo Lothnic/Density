@@ -6,12 +6,14 @@
 
 namespace latent {
 
-enum class Film { Gold, Silver };                  // Helium, Neon. Saved as a number: new films go at the end
+enum class Film { Gold, Silver, Guest1, Guest2, Guest3 };  // Helium, Neon, and another program's (guest.h). Saved as a number: new films go at the end
+constexpr int filmCount = 5;
+constexpr bool guest(Film f) { return f >= Film::Guest1; }
 enum class Format { Super8, ThirtyFive, Medium };  // film size
 constexpr double gate(Format f) { return f == Format::Super8 ? 5.8 : f == Format::Medium ? 56 : 36; }  // long side on film, mm
 
-// The films as people know them: the name, and the line to show under it.
-struct FilmLabel { Film film; const char* name; const char* line; };
+// Density's own films as people know them: the name, and the line to show under it. films() in guest.h has all of them.
+struct FilmLabel { Film film; const char* name; const char* line; bool offered = true, grey = false; };  // grey: black and white, without an orange base
 constexpr FilmLabel filmLabels[] = {{Film::Gold, "Helium", "For sun and open shade"},
                                     {Film::Silver, "Neon", "For night and lamps, with a red glow"}};
 
@@ -25,6 +27,7 @@ struct Recipe {
 inline void check(const Recipe& r) {
     if (!(r.exposure >= -2 && r.exposure <= 2)) throw std::invalid_argument("Exposure must be within 2 stops of automatic");
     if (r.push < 0 || r.push > 2) throw std::invalid_argument("Push must be 0, 1 or 2");
+    if (guest(r.film) && (r.push || r.format != Format::ThirtyFive)) throw std::invalid_argument("This film comes in 35 mm and can't be pushed");
 }
 
 // One frame of film in the camera: with the photo, everything that decides the negative, crystal for crystal.

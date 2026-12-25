@@ -7,6 +7,7 @@
 //           mean of its left and upper neighbours, zigzag. Grain is noise: longer searches and other predictors gain
 //           nothing (measured, zstd 1 to 9 and zlib are within 1 %).
 #include "negativefile.h"
+#include "guest.h"
 #include "disk.h"
 #include <algorithm>
 #include <bit>
@@ -117,7 +118,7 @@ Header open(std::ifstream& in, const fs::path& file) {
     s.recipe.exposure = r.real(), s.meter = r.real(), s.kelvin = r.real();
     h.info.crystals = r.get<uint64_t>(), h.info.developed = r.get<uint64_t>(), h.fileSize = r.get<uint64_t>();
     if (!v || !width || !height || width > uint32_t(maxSide) || height > uint32_t(maxSide) || h.side < 16 || h.side > 1024 ||
-        !h.steps || film > uint32_t(Film::Silver) || format > uint32_t(Format::Medium) || push > 2)
+        !h.steps || film >= uint32_t(filmCount) || format > uint32_t(Format::Medium) || push > 2)
         damaged(file, "its header makes no sense");
     h.info.width = int(width), h.info.height = int(height);
     s.recipe.film = Film(film), s.recipe.format = Format(format), s.recipe.push = int(push);
@@ -190,7 +191,7 @@ struct Decoder {
 };
 
 // The light that gets through, added up over the pixels of the level below. Edge pixels may cover fewer than the others.
-Image smaller(const Image& from, bool density) {
+Image smaller(const Image& from, bool density, Film film) {
     Image out(levelSide(from.width, 1), levelSide(from.height, 1));
 #pragma omp parallel for schedule(static)
     for (int y = 0; y < out.height; ++y)
@@ -200,12 +201,12 @@ Image smaller(const Image& from, bool density) {
             for (int x = 0; x < from.width; ++x)
                 for (int k = 0; k < 3; ++k) {
                     const float v = a[x * 3 + k];
-                    b[x / 2 * 3 + k] += density ? std::exp(-2.30258509f * std::max(v, 0.f)) : v;
+                    b[x / 2 * 3 + k] += !density ? v : guest(film) ? through(film, v) : std::exp(-2.30258509f * std::max(v, 0.f));
                 }
         }
     return out;
 }
-Image toDensity(const Image& light, int width, int height, int level) {
+Image toDensity(const Image& light, int width, int height, int level, Film film) {
     Image out(light.width, light.height);
     auto covered = [level](int i, int full) { return std::min(full - (i << level), 1 << level); };
 #pragma omp parallel for schedule(static)
@@ -213,7 +214,7 @@ Image toDensity(const Image& light, int width, int height, int level) {
         for (int x = 0; x < out.width; ++x) {
             const size_t p = (size_t(y) * out.width + x) * 3;
             const float n = float(covered(x, width)) * float(covered(y, height));
-            for (int k = 0; k < 3; ++k) out.data[p + k] = -std::log10(std::max(light.data[p + k] / n, 1e-37f));
+            for (int k = 0; k < 3; ++k) out.data[p + k] = guest(film) ? stored(film, light.data[p + k] / n) : -std::log10(std::max(light.data[p + k] / n, 1e-37f));
         }
     return out;
 }
@@ -253,7 +254,7 @@ void writeNegative(const fs::path& file, const Image& density, const NegativeInf
         Image light, small;
         size_t t = 0;
         for (int l = 0; l < levels(info); ++l) {
-            if (l) light = smaller(l > 1 ? light : density, l == 1), small = toDensity(light, info.width, info.height, l);
+            if (l) light = smaller(l > 1 ? light : density, l == 1, info.shot.recipe.film), small = toDensity(light, info.width, info.height, l, info.shot.recipe.film);
             const Image& level = l ? small : density;
             const int nx = across(info.width, l, side), ny = across(info.height, l, side);
             constexpr int rows = 2;  // of tiles at a time: work for every core, little memory

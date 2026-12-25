@@ -5,6 +5,7 @@
 #include "darkroom.h"
 #include "film.h"  // deviceName
 #include "negativefile.h"
+#include "pace.h"
 #ifndef _WIN32
 #include <csignal>
 #include <sys/resource.h>
@@ -18,7 +19,25 @@ static bool refuses(const std::function<void()>& f) {
     return false;
 }
 
+// The time left goes by the last tiles: not by the photo loading, nor the small tiles while the card wakes up.
+static void timeLeft() {
+    std::vector<Paced> tiles;
+    CHECK(secondsLeft(tiles) == -1);
+    double done = 0, spent = 0;
+    const auto tile = [&](double seconds, double share) { tiles.push_back({seconds, done += share}); };
+    tile(2.5, .001);
+    for (int i = 0; i < 10; ++i) tile(.05, .0002);
+    CHECK(secondsLeft(tiles) == -1);
+    while (done < .999) {
+        tile(.1, .004), spent += .1;
+        const double left = secondsLeft(tiles), right = (1 - done) * 25;
+        CHECK((left == -1) == (spent < .45) && (spent < 3.05 || std::fabs(left - right) < 1e-6) && left < 2 * right + 1e-6);
+    }
+    CHECK(spent > 20);
+}
+
 int main() {
+    timeLeft();
     bool gpu = true;
     try { deviceName(true); } catch (const std::exception&) { gpu = false; }
     const fs::path base = fs::temp_directory_path() / ("latent-darkroom-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -34,9 +53,16 @@ int main() {
     std::ofstream(base / "not.jpg") << "hello";
 
     std::atomic<int> calls{0};
-    Id negative = 0, first = 0;
+    // While `held` is set the film waits after every tile until `go` is given, so that it can't be done before the
+    // test has looked, however busy the computer is.
+    std::atomic<bool> held{false}, go{false};
+    const auto news = [&] {
+        ++calls;
+        while (held && !go.exchange(false)) std::this_thread::sleep_for(1ms);
+    };
+    Id negative = 0, first = 0, old = 0;
     {
-        Darkroom d(base / "room", [&] { ++calls; }, !gpu);
+        Darkroom d(base / "room", news, !gpu);
         writeJpeg(base / "tiny.jpg", Rgb8(199, 120));
         CHECK(!d.hang(base / "tiny.jpg").clip);
         CHECK(!d.hang(base / "not.jpg").clip && !d.hang(base / "none.jpg").trouble.empty());
@@ -53,28 +79,59 @@ int main() {
             for (int i = 0; i < 6000 && !d.work().empty(); ++i) std::this_thread::sleep_for(10ms);
             CHECK(d.work().empty());
         };
+        // The crystals are in the film before it is developed, and so is what the light did to them.
+        const auto crystals = [&] { return d.grains(negative, .5, .5, 300, 200, .1); };  // 12 x 8 pixels at the middle
+        const std::vector<Grain> blank = crystals();
+        CHECK(blank.size() > 1000);
+        CHECK(std::any_of(blank.begin(), blank.end(), [](const Grain& g) { return g.latent; }));
+        CHECK(std::none_of(blank.begin(), blank.end(), [](const Grain& g) { return g.reached || g.developed; }));
+        CHECK(refuses([&] { d.closer(negative, .5, .5, 1, 10, 10); }));
+
         // Stopping leaves blank film, and it can be developed after all.
+        held = true;
         d.develop(negative);
         Emerging seen;
-        for (int i = 0; i < 6000 && !d.emerging(seen); ++i) std::this_thread::sleep_for(1ms);
+        const auto look = [&] {  // at the next tile; says how many pixels are developed
+            for (int i = 0; i < 20000 && !d.emerging(seen); ++i) go = true, std::this_thread::sleep_for(1ms);
+            size_t opaque = 0;
+            for (size_t i = 3; i < seen.rgba.size(); i += 4) opaque += seen.rgba[i] == 255;
+            CHECK(opaque > 0 && !seen.fresh.empty());
+            return opaque;
+        };
+        const size_t opaque = look();
         CHECK(seen.width == 240 && seen.negative == negative && seen.pitch > 0 && !seen.loupe.data.empty());
-        size_t opaque = 0;
-        for (size_t i = 3; i < seen.rgba.size(); i += 4) opaque += seen.rgba[i] == 255;
-        CHECK(opaque > 0 && !seen.fresh.empty());
-        // A loupe on film that is still in the bath shows what is developed; elsewhere it is clear. (It may just be done.)
-        try {
-            const View early = d.closer(negative, .02, .02, 2, 100, 80);
-            const bool running = !d.work().empty() && !d.work()[0].finishing;
-            size_t there = 0, off = 0;
-            for (int p = 0; p < 8000; ++p) (early.rgba[size_t(p) * 4 + 3] ? there : off) += 1;
-            CHECK(early.width == 100 && there + off == 8000 && (there || running));
-        } catch (const std::runtime_error& e) { std::printf("  too late for the loupe: %s\n", e.what()); }
-        if (opaque < seen.rgba.size() / 4) CHECK(refuses([&] { d.choose(negative, r); }));
+        CHECK(opaque < seen.rgba.size() / 4 && d.work().size() == 1 && !d.work()[0].finishing);
+        // A loupe on film that is still in the bath shows what is developed; elsewhere it is clear.
+        const View early = d.closer(negative, .5, .5, 2, 100, 80);
+        size_t there = 0;
+        for (int p = 0; p < 8000; ++p) there += early.rgba[size_t(p) * 4 + 3] != 0;
+        CHECK(early.width == 100 && there > 0);  // it began in the middle
+        CHECK(refuses([&] { d.choose(negative, r); }));
+        // Those on developed film say so: no less than was on screen before, no more than after.
+        for (int i = 0; i < 3; ++i) {
+            look();
+            const Emerging before = seen;
+            const std::vector<Grain> now = crystals();
+            d.emerging(seen);
+            CHECK(now.size() == blank.size());
+            for (size_t k = 0; k < now.size(); ++k) {
+                const size_t at = (size_t(80 + (now[k].y - 100) / (5800. / 240)) * 240 + size_t(120 + (now[k].x - 150) / (5800. / 240))) * 4 + 3;
+                CHECK(now[k].x == blank[k].x && now[k].latent == blank[k].latent && now[k].reached >= (before.rgba[at] == 255) && now[k].reached <= (seen.rgba[at] == 255));
+            }
+        }
         d.stop(negative);
-        CHECK(refuses([&] { d.closer(999, .5, .5, 1, 10, 10); }));
+        CHECK(refuses([&] { d.closer(999, .5, .5, 1, 10, 10); }) && refuses([&] { d.grains(999, .5, .5, 10, 10, 1); }));
         d.develop(negative);  // right behind the one that is stopping
+        // Everything on it is new, also to someone who has seen more of the last time.
+        std::vector<bool> fresh(seen.rgba.size() / 4);
+        look();
+        for (const auto& t : seen.fresh)
+            for (int y = t.y; y < t.y + t.height; ++y)
+                for (int x = t.x; x < t.x + t.width; ++x) fresh[size_t(y) * 240 + x] = true;
+        for (size_t p = 0; p < fresh.size(); ++p) CHECK(fresh[p] == (seen.rgba[p * 4 + 3] == 255));
         d.develop(negative);  // twice is once
         CHECK(d.work().size() == 1);
+        held = false;
         const Clip second = d.hangBeside(first, {Film::Gold, 1, Format::Super8, 2});
         d.develop(second.negative);
         d.busy(.05);
@@ -86,6 +143,13 @@ int main() {
         CHECK(n.stage == latent::Stage::Ready && n.width == 240 && n.crystals > 1000000 && n.developed < n.crystals);
         CHECK(fs::exists(n.look) && fs::exists(n.file));
         CHECK(refuses([&] { d.choose(negative, {}); }) && refuses([&] { d.develop(negative); }));
+
+        const std::vector<Grain> made = crystals();
+        CHECK(made.size() == blank.size() && std::all_of(made.begin(), made.end(), [](const Grain& g) { return g.reached; }));
+        const auto dyed = std::count_if(made.begin(), made.end(), [](const Grain& g) { return g.developed; });
+        const auto exposed = std::count_if(made.begin(), made.end(), [](const Grain& g) { return g.latent; });
+        std::printf("  %zu crystals looked at, %td with a latent image, %td developed\n", made.size(), exposed, dyed);
+        CHECK(dyed > exposed / 2 && dyed < 1.2 * double(exposed));
 
         // Printing: the first on its own clip, the next at the end of today's line, from the same grain.
         const Rgb8 straight = d.preview(negative, {});
@@ -133,7 +197,7 @@ int main() {
         const View corner = d.closer(negative, 0, 0, 1, 40, 40);
         CHECK(corner.rgba[3] == 0 && corner.rgba[(39 * 40 + 39) * 4 + 3] == 255);
         const std::atomic<bool> enough{true};
-        CHECK(d.closer(negative, .5, .5, 1, 400, 300, nullptr, &enough).rgba.empty());
+        CHECK(d.closer(negative, .5, .5, 1, 400, 300, nullptr, &enough).rgba.empty() && d.grains(negative, .5, .5, 20, 20, 1, &enough).empty());
 
         d.save(two.print, SaveAs::Jpeg, base / "out.jpg");
         d.save(two.print, SaveAs::Tiff, base / "out.tif");
@@ -188,6 +252,19 @@ int main() {
             d.print(first, {});
         }
 #endif
+#ifdef WITH_VULKAN
+        if (gpu) {  // A card that doesn't come back is not like other trouble; the film stays blank and waits.
+            const Id blank = d.hangBeside(first, r).negative;
+            loseDevice(5);
+            d.develop(blank);
+            finish();
+            const auto lost = d.ended();
+            CHECK(lost.size() == 1 && lost[0].how == Ended::Lost && lost[0].text == "The graphics card stopped answering. Density has to start again to go on.");
+            d.develop(blank);
+            finish();
+            CHECK(d.ended().at(0).how == Ended::Ready);
+        }
+#endif
         // Stopped, changed and asked for again around the moment it is done: what the room says is what the file holds,
         // and film that made it is not developed again. The moment lies between a negative's last file and its place in
         // the room; how long it lasts is the disk's business, so it is measured first.
@@ -233,9 +310,17 @@ int main() {
             std::printf("  stopped within %.1f ms of its end: %d of 40 were already negatives\n", std::chrono::duration<double, std::milli>(gaps[2]).count() * 1.2, made);
         }
         d.develop(third.negative);  // closing with film in the bath
+        old = third.negative;
+    }
+    {  // A negative of another emulsion: this one would show other crystals.
+        Room room(base / "room");
+        fs::copy_file(room.negativePath(negative), room.negativePath(old));
+        fs::copy_file(room.lookPath(negative), room.lookPath(old));
+        room.finishNegative(old, 240, 160, emulsionVersion + 1, 1, 1);
     }
     {
         Darkroom d(base / "room", {}, !gpu);
+        CHECK(refuses([&] { d.closer(old, .5, .5, 1, 10, 10); }) && refuses([&] { d.grains(old, .5, .5, 10, 10, 1); }));
         CHECK(d.work().empty() && d.room().clip(first)->print && d.room().negative(negative)->stage == latent::Stage::Ready);
     }
     fs::remove_all(base);

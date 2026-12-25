@@ -23,6 +23,7 @@ gold::RenderOptions exposure(const Shot& s, bool glow) {
 }
 
 Image develop(Image linear, const Shot& shot, const CrystalWatch& watch, bool cpu) {
+    if (guest(shot.recipe.film)) throw std::invalid_argument("Density doesn't develop this film itself");
     gold::RenderOptions o = exposure(shot, true);
     const CrystalWatch quiet = [](const CrystalProgress&) {};
     o.grain = 1, o.crystalGrain = true;
@@ -47,9 +48,9 @@ Image proof(const Image& linear, const Shot& shot) {
 
 Vec3 printLight(Film film, const Vec3& density) { return neutral(film, gold::printLight(density, stock(film))); }
 
-Vec3 lightTable(Film film, const Vec3& density) {
-    Vec3 v;
-    for (int c = 0; c < 3; ++c) v[c] = std::pow(10.f, -(stock(film).base[c] + std::max(density[c], 0.f)));
+Vec3 lightTable(Film film, const Vec3& density, bool grey) {
+    Vec3 v;  // a guest's stored picture runs to 1, as dark as half a real negative
+    for (int c = 0; c < 3; ++c) v[c] = std::pow(10.f, -((grey ? .35f : stock(film).base[c]) + std::max(density[c], 0.f) * (guest(film) ? 1.8f : 1.f)));
     return v;
 }
 

@@ -1,5 +1,6 @@
 // The negative and its print are the finished photo of the old renderer, cut in two.
 #include "check.h"
+#include <algorithm>
 #include "emulsion.h"
 #include "exposure.h"
 #include "film/crystal.h"
@@ -330,9 +331,17 @@ int main() {
     sharpness();
     uint64_t counted = 0;
     int tiles = 0;
-    CrystalWatch watch = [&](const CrystalProgress& p) { counted = p.crystals, ++tiles; };
+    std::vector<int> came(size_t(w) * h);
+    CrystalWatch watch = [&](const CrystalProgress& p) {
+        counted = p.crystals;
+        // The first tile, at the middle, must suit a card that takes 1 us for a um^2: at most .14 s.
+        if (!tiles++) CHECK(p.width * p.height * std::pow(5800. / w, 2) < .14e6 && std::abs(p.x - w / 2) < w / 8 && std::abs(p.y - h / 2) < h / 6);
+        for (int j = p.y; j < p.y + p.height; ++j)
+            for (int i = p.x; i < p.x + p.width; ++i) ++came[size_t(j) * w + i];
+    };
     const Image d = develop(linear, shot, watch);
-    CHECK(tiles > 0 && counted > 1000000);
+    std::printf("  %d tiles\n", tiles);
+    CHECK(tiles > 48 && counted > 1000000 && std::count(came.begin(), came.end(), 1) == w * h);
 #ifdef WITH_VULKAN
     loseDevice(1);  // nor does a driver that loses the card on the way
 #endif

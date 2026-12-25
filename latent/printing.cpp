@@ -13,6 +13,7 @@
 #include "colour.h"
 #include "disk.h"
 #include "emulsion.h"
+#include "guest.h"
 #include "negativefile.h"
 
 namespace latent {
@@ -131,10 +132,41 @@ Darkroom darkroom(Film film, const Adjust& a) {
     return d;
 }
 
+// A film that hands over a finished picture: printed straight it is that picture, value for value. The adjustments act on its
+// light as they do on real film's, without a paper to round the ends.
+template <class Put>
+void printGuest(const Image& density, Film film, const Adjust& a, const Put& put) {
+    const bool straight = a.brightness == 0 && a.contrast == 0 && a.warmth == 0;
+    const float b = float(a.brightness) * opening, w = float(a.warmth);
+    const float grey = -std::log2(.2126f * std::exp2(w * filter[0]) + .7152f + .0722f * std::exp2(w * filter[2]));  // keeps its brightness
+    const Darkroom d{{b + grey + w * filter[0], b + grey, b + grey + w * filter[2]}, std::exp2(float(a.contrast) * grade)};
+    // 8-bit values, and what lies between them in smaller sizes: a table for each colour.
+    constexpr int steps = 4096;
+    std::vector<float> table(straight ? 0 : size_t(steps + 1) * 3);
+    for (size_t i = 0; i < table.size(); ++i) {
+        const float light = through(film, float(i / 3) / steps);
+        table[i] = light <= 0 ? 0 : std::clamp(encode(latent::grey * std::exp2(d(int(i % 3), std::log2(light / latent::grey)))), 0.f, 1.f);
+    }
+    const int64_t n = int64_t(density.data.size());
+#pragma omp parallel for schedule(static)
+    for (int64_t i = 0; i < n; ++i) {
+        const float v = density.data[size_t(i)] > 0 ? std::min(density.data[size_t(i)], 1.f) : 0;  // NaN: 0
+        if (straight) {
+            put(size_t(i), std::min(v * (256.f / 255), 1.f));
+            continue;
+        }
+        const float x = v * steps;
+        const int k = std::min(int(x), steps - 1);
+        const float *t = &table[size_t(k) * 3 + size_t(i % 3)];
+        put(size_t(i), t[0] + (t[3] - t[0]) * (x - k));
+    }
+}
+
 // put(index of the value, display sRGB 0..1) for every value of the picture.
 template <class Put>
 void print(const Image& density, Film film, const Adjust& a, const Put& put) {
     check(a);
+    if (guest(film)) return printGuest(density, film, a, put);
     const std::shared_ptr<const Tables> t = tables(film);
     const Darkroom d = darkroom(film, a);
     // tanh is slow: the bend that contrast adds, by stops from `first`.
@@ -365,14 +397,14 @@ Rgb8 printCloseUp(const Image& density, Film film, const Adjust& a, double point
     return out;
 }
 
-Rgb8 negativePicture(const Image& density, Film film) {
+Rgb8 negativePicture(const Image& density, Film film, bool grey) {
     lightTable(film, {});  // throws here if it must
     Rgb8 out(density.width, density.height);
     const int64_t n = int64_t(density.data.size() / 3);
 #pragma omp parallel for schedule(static)
     for (int64_t p = 0; p < n; ++p) {
         const float* d = &density.data[size_t(p) * 3];
-        const Vec3 v = lightTable(film, {d[0], d[1], d[2]});
+        const Vec3 v = lightTable(film, {d[0], d[1], d[2]}, grey);
         for (int c = 0; c < 3; ++c) out.data[size_t(p) * 3 + c] = uint8_t(encode(v[c]) * 255 + .5f);
     }
     return out;
