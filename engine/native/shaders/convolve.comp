@@ -1,0 +1,19 @@
+#version 450
+// Light returned by the film base: for each pixel the sum over all taps of a colour matrix times the light at the tap.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(push_constant) uniform Block { int width, height, border, taps; } block;     // the light has `border` more on every side
+struct Tap { ivec2 offset; vec4 red, green, blue; };
+layout(std430, binding = 0) readonly buffer Light { vec4 light[]; };
+layout(std430, binding = 1) readonly buffer Taps { Tap tap[]; };
+layout(std430, binding = 3) writeonly buffer Result { vec4 result[]; };
+void main() {
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= block.width || id.y >= block.height) return;
+    vec3 sum = vec3(0);
+    for (int i = 0; i < block.taps; i++) {
+        ivec2 at = id + block.border + tap[i].offset;
+        vec3 from = light[at.y * (block.width + 2 * block.border) + at.x].xyz;
+        sum += vec3(dot(tap[i].red.xyz, from), dot(tap[i].green.xyz, from), dot(tap[i].blue.xyz, from));
+    }
+    result[id.y * block.width + id.x] = vec4(sum, 1);
+}

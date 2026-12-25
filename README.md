@@ -39,7 +39,7 @@ Both downloads include the [three-film renderer](engine/README.md). Density uses
 Use Godot 4.8, a C++20 compiler, CMake 3.24 or newer and Ninja. On Ubuntu, install the native build dependencies with
 
 ```sh
-sudo apt install build-essential cmake ninja-build pkg-config python3 clang llvm-18 glslang-tools \
+sudo apt install build-essential cmake ninja-build pkg-config python3 clang glslang-tools \
   libvulkan-dev libopenimageio-dev libopencolorio-dev liblcms2-dev libraw-dev \
   libjpeg-dev libsqlite3-dev libssl-dev libzstd-dev zlib1g-dev nlohmann-json3-dev \
   libavcodec-dev libavformat-dev libavfilter-dev libavutil-dev libswscale-dev \

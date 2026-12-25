@@ -124,7 +124,7 @@ add_test(NAME media COMMAND test_media WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
 # Density: the darkroom (latent/README.md).
 add_subdirectory(latent)
-# The Linux desktop app carries its renderer. Its translator uses Clang even in a GCC build.
+# The Linux desktop app carries its renderer. It is built with Clang even in a GCC build: its pixels were checked that way.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   find_program(DENSITY_MAKE NAMES gmake make)
   if(DENSITY_APP AND NOT DENSITY_MAKE)
@@ -132,7 +132,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_6
   endif()
   if(DENSITY_MAKE)
     add_custom_target(density-engine
-      COMMAND "${DENSITY_MAKE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/engine" -j2
+      COMMAND "${DENSITY_MAKE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/engine/native" -j2
       USES_TERMINAL VERBATIM)
   endif()
 endif()

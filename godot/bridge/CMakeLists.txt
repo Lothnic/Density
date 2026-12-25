@@ -21,7 +21,7 @@ if(TARGET density-engine)
   add_custom_target(density_renderer
     COMMAND ${CMAKE_COMMAND} -E make_directory "${app}/bin"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      "${PROJECT_SOURCE_DIR}/engine/build/density-engine" "${app}/bin/density-engine"
+      "${PROJECT_SOURCE_DIR}/engine/build/native/density-engine" "${app}/bin/density-engine"
     DEPENDS density-engine VERBATIM)
   add_dependencies(density_bridge density_renderer)
 endif()

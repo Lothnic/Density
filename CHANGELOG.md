@@ -1,5 +1,9 @@
 # Density releases
 
+## Not released yet
+
+- The renderer for Neon 640T, Helium 640T and Silver BW is now built from readable source. It gives the same pictures as 0.1.1, and full-size RAW files develop faster.
+
 ## [0.1.1](https://github.com/Lothnic/Density/releases/tag/v0.1.1) · 25 December 2026
 
 - Both Linux downloads now include the renderer for Neon 640T, Helium 640T and Silver BW. The film picker offers these three by default on x86-64-v3 systems.

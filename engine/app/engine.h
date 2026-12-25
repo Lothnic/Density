@@ -1,4 +1,4 @@
-// The desktop runtime loads the embedded film data and runs the translated renderer.
+// The five entries the desktop interface (density_films.cpp) calls.
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -8,10 +8,10 @@
 struct Picture { int w = 0, h = 0; std::vector<uint32_t> px; };         // RGBA, 8 bits each, as Android's ARGB_8888 bitmaps
 
 struct Settings {           // the app's own values for an imported RAW
-    int stock = 0, seed = 0, cap = 17000000, mode = 0;                  // stock: 0 Liminal, 1 Impossible, 2 Technoir; mode: 0 automatic, 1 Vulkan, 2 OpenGL ES, 3 processor
+    int stock = 0, seed = 0, cap = 17000000, mode = 0;                  // stock: 0 Neon, 1 Helium, 2 Silver; mode: 0 automatic, 1 Vulkan, 3 processor
     float film = 0, lift = 0, warmth = 0, zoom = 1, restore = 0, gate = 36000;
-    bool match = false, classic = false, smoothBlue = true;             // smoothBlue: Impossible only
-    bool alternate = false;                                             // Impossible: not matched to Liminal's response; Technoir: corrected to TRI-X
+    bool match = false, classic = false, smoothBlue = true;             // smoothBlue: Helium only
+    bool alternate = false;                                             // Helium: not matched to Neon's response; Silver: corrected to TRI-X
 };
 
 struct Render {
