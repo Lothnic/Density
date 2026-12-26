@@ -78,6 +78,25 @@ int main(int argc, char** argv) {
         CHECK(r.width == w && r.height == h && r.emulsion == 5 && r.crystals == n.crystals && r.developed == n.developed);
         CHECK(r.shot.recipe == n.shot.recipe && r.shot.meter == n.shot.meter && r.shot.kelvin == 3187.5 && r.shot.seed == n.shot.seed);
         CHECK(compare(readNegative(f), d, "negative").max <= .5 / 256 + 1e-6);
+        for (const int rows : {1, 64, 100, 256, 300, 1500}) {  // in pieces, from the bottom up: the same file
+            if (h / rows > 800) continue;
+            NegativeWriter pieces(n);
+            for (int y = h; y > 0;) {
+                const int from = std::max(0, y - rows);
+                Image part(w, y - from);
+                std::copy_n(&d.data[size_t(from) * w * 3], part.data.size(), part.data.begin());
+                pieces.rows(from, part), y = from;
+            }
+            const Image small = pieces.finish(dir / "pieces", 640);
+            CHECK(load(dir / "pieces") == load(f));
+            int level = levels(r) - 1;
+            while (level > 0 && std::max(levelSide(w, level), levelSide(h, level)) < 640) --level;
+            CHECK(level ? compare(small, readNegative(f, level), "small").max <= .5 / 256 + 1e-6 : small.data.empty());
+            fs::remove(dir / "pieces");
+        }
+        writeNegative(dir / "loose", d, n, false);
+        CHECK(load(dir / "loose") == load(f) && error([&] { verifyNegative(f); }).empty());
+        fs::remove(dir / "loose");
         const int last = levels(r) - 1;
         CHECK(std::max(levelSide(w, last), levelSide(h, last)) <= 512);
         CHECK(last == 0 || std::max(levelSide(w, last - 1), levelSide(h, last - 1)) > 512);
@@ -134,6 +153,12 @@ int main(int argc, char** argv) {
     const Image little = film(601, 397);
     const NegativeInfo m = about(little);
     writeNegative(dir / "little", little, m);
+    {  // rows that don't follow, and a picture that isn't complete
+        NegativeWriter w(m);
+        CHECK(!error([&] { w.rows(0, Image(601, 10)); }).empty() && !error([&] { w.rows(387, Image(600, 10)); }).empty() && !error([&] { w.rows(390, Image(601, 10)); }).empty());
+        w.rows(387, Image(601, 10));
+        CHECK(!error([&] { w.finish(dir / "half"); }).empty() && !fs::exists(dir / "half"));
+    }
     // Never replaces, never leaves anything behind when it refuses.
     const size_t before = files(dir);
     Bytes good = load(f);
@@ -177,7 +202,7 @@ int main(int argc, char** argv) {
         // Every level together covers every byte of the file.
         std::string e = error([&] { readInfo(b); });
         for (int l = 0; e.empty() && l < levels(m); ++l) e = error([&] { readNegative(b, l); });
-        CHECK(!e.empty());
+        CHECK(!e.empty() && !error([&] { verifyNegative(b); }).empty());
     }
     // Damage in one corner leaves the rest of the negative readable.
     x = good;

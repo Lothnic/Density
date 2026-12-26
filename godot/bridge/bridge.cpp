@@ -473,7 +473,9 @@ private:
     void proofs(const StringName& channel, const char* what, int64_t negative, const Array& chosen, int side) {
         ask(Proofs, channel, about(what, negative, side, chosen.size()), [&] {
             return [d = need(), negative, all = each(chosen, recipe), side = within(side, chosen.size())](const Stop&) {
-                return strip(all.size(), [&](size_t i) { return d->proof(negative, all[i], side); });
+                const auto shown = strip(all.size(), [&](size_t i) { return d->proof(negative, all[i], side); });
+                if (all.size() > 1) d->expect(negative);  // a strip to choose from: it lies before the user
+                return shown;
             };
         });
     }

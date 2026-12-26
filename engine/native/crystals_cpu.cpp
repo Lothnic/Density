@@ -1,7 +1,9 @@
 // Reference: buffer 0x95564, crystals 0x95698, scan 0x9f254.
 #include "crystals_cpu.h"
+#include "developed.h"
 #include "positive.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace film {
@@ -50,12 +52,47 @@ void addCloud(Density &d, const Layer &l, float cx, float cy, float radius) {
     }
 }
 
-void expose(Density &d, const Field &light, float pitch, const Profile &film, uint32_t seed) {
+// The same crystals as shaders/crystals_fast.glsl, but for rounding; developed.h says why these are enough.
+using Words = std::array<uint32_t, 4>;
+Words hashed(Words v) {
+    auto turn = [&] { v[0] += v[1] * v[3]; v[1] += v[2] * v[0]; v[2] += v[0] * v[1]; v[3] += v[1] * v[2]; };
+    for (auto &x : v) x = x * 1664525u + 1013904223u; turn(); for (auto &x : v) x ^= x >> 16; turn(); return v;
+}
+float unit(uint32_t bits) { return ((float)(bits >> 8) + .5f) * 0x1p-24f; }
+
+// found(x, y, radius) for each developed crystal of a cell.
+template <class Found> void developIn(const Found &found, const Field &light, float pitch, const Layer &l, const Developed &table, uint64_t key, int cx, int cy) {
+    const Words cell = hashed({(uint32_t)cx, (uint32_t)cy, (uint32_t)key, (uint32_t)(key >> 32)}); const float usual = l.gain * l.radius * l.radius;
+    auto pixel = [](float at, int size) { return (int)std::clamp(at, 0.f, (float)(size - 1)); };              // the pixels lightOn may read for this cell
+    const float ax = (float)(2 * cx) / pitch - .5f, ay = (float)(2 * cy) / pitch - .5f, wide = 2 / pitch + .02f; float most = 0;
+    for (int y = pixel(std::floor(ay - .02f), light.h), y1 = pixel(std::floor(ay + wide) + 1, light.h); y <= y1; y++) for (int x = pixel(std::floor(ax - .02f), light.w), x1 = pixel(std::floor(ax + wide) + 1, light.w); x <= x1; x++) most = std::max(most, (&light.px[(size_t)y * light.w + x].r)[l.channel]);
+    const int last = Developed::nodes - 1, node = std::clamp((int)std::ceil((std::log2(std::max(most * usual, 1e-30f)) - Developed::first) * Developed::perOctave), 0, last);
+    const float fog = l.fog * table.mass[last], all = (1 - l.fog) * table.mass[node] + fog, fogged = fog / all, mean = l.perSquareUm * 4 * all;
+    // Poisson by adding up the chances of 0, 1, 2 ... crystals. In the far end rounding may leave the sum short of the draw: enough then.
+    int crystals = 0; float p = std::exp(-mean), left = unit(cell[3]); while (left >= p && (p > 1e-8f || (float)crystals < mean)) { left -= p; crystals++; p *= mean / (float)crystals; }
+    for (int i = 0; i < crystals; i++) {
+        const Words bits = hashed({cell[0], cell[1], cell[2], (uint32_t)i}); const float u = unit(bits[3]); const bool alone = u < fogged;                // develops without light
+        // log2(size^2) of a bell curve that is shifted by what the slope of the chance asks for, and cut where all sizes end.
+        const float slope = alone ? 0 : table.slope[node], b = std::sqrt(-2 * std::log(unit(bits[1]))) * std::cos(6.2831853f * unit(bits[2])) + 2 * slope * l.sizeSpread; if (std::abs(b) > 2.5f) continue;
+        const float size = 2.885390082f * (l.sizeSpread * b - .5f * l.sizeSpread * l.sizeSpread);
+        const float x = ((float)cx + ((float)(bits[0] >> 16) + .5f) * 0x1p-16f) * 2, y = ((float)cy + ((float)(bits[0] & 0xffff) + .5f) * 0x1p-16f) * 2;
+        if (!alone) {
+            const float px = x / pitch, py = y / pitch; if (px < 0 || py < 0 || px >= (float)light.w || py >= (float)light.h) continue;
+            const float chance = table.logChance(std::log2(std::max(lightOn(light, px, py, l.channel) * usual, 1e-30f)) + size) - table.height[node] - slope * size;
+            if ((u - fogged) / (1 - fogged) >= std::exp2(chance)) continue;
+        }
+        found(x, y, std::exp2(.5f * size) * l.radius);
+    }
+}
+
+void expose(Density &d, const Field &light, float pitch, const Profile &film, uint32_t seed, bool fast) {
+    const Developed *table = fast ? &developed(film) : nullptr;
     // Cells of 2 um, 10 um further out than the samples.
     auto first = [](int start) { return (int)std::floor((float)start * .25f) - 5; }; auto end = [](int start, int size) { return std::fma((float)(start + size), .25f, 5.f); };
     for (const Layer &l : film.layers) {
         const float emptyCell = std::exp(l.perSquareUm * -4); const uint64_t key = mixed(seed | (uint64_t)l.salt << 32);
         for (int cy = first(d.y); (float)cy < end(d.y, d.h); cy++) for (int cx = first(d.x); (float)cx < end(d.x, d.w); cx++) {
+            if (table) { developIn([&](float x, float y, float radius) { addCloud(d, l, x, y, radius); }, light, pitch, l, *table, key, cx, cy); continue; }
             Dice dice{mixed((uint32_t)cx | (uint64_t)(uint32_t)cy << 32) ^ key};
             int crystals = -1; float left = 1; do { left *= dice.draw(); crystals++; } while (left > emptyCell && crystals < 256);    // Poisson
             for (; crystals > 0; crystals--) {
@@ -106,8 +143,8 @@ Rgb scan(const Density &d, const Weights &h, const Weights &v, bool silver) {
 }
 }
 
-void scanTile(const Field &light, const Profile &film, float pitch, uint32_t seed, const Tile &t, Rgb *out, size_t stride) {
-    Density d(t, pitch); expose(d, light, pitch, film, seed);
+void scanTile(const Field &light, const Profile &film, float pitch, uint32_t seed, const Tile &t, Rgb *out, size_t stride, bool fast) {
+    Density d(t, pitch); expose(d, light, pitch, film, seed, fast);
     std::vector<Weights> columns; for (int x = 0; x < t.w; x++) columns.emplace_back(t.x + x, pitch);
     for (int y = 0; y < t.h; y++) { const Weights row(t.y + y, pitch); for (int x = 0; x < t.w; x++) out[(size_t)y * stride + x] = scan(d, columns[x], row, film.silver); }
 }

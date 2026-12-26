@@ -1,9 +1,14 @@
 #include "vulkan.h"
+#include "developed.h"
+#include "light_card.h"
+#include "stage.h"
 #include "convolve.spv.h"
 #include "crystals.spv.h"
+#include "crystals_fast.spv.h"
 #include "crystals_shared.spv.h"
 #include "scan.spv.h"
 #include "scan_cached.spv.h"
+#include "statistics.spv.h"
 #include "transmit.spv.h"
 #include <algorithm>
 #include <array>
@@ -19,8 +24,9 @@ namespace {
 struct Pair { int x, y; };
 struct TileRecord { Pair pixel, pixels, sampleAt, samples, cell, cells, picture, windowAt; int windowWidth; float pitch; int silver, resultWidth, resultAt; };
 struct CoatingRecord { float radius, thickness, sizeSpread, emptyCell, gain, mass, fog, cloud; uint32_t channel; float speedSpread; uint32_t key[2]; };
-struct BlockRecord { int width, height, border, taps; };
-static_assert(sizeof(TileRecord) == 84 && sizeof(CoatingRecord) == 48 && sizeof(Tap) == 64 && sizeof(Rgb) == 16);
+struct BlockRecord { int from[2], width, height, stride, start, resultStride, taps; };
+struct StatisticsRecord { Pair pixel, pixels, picture, windowAt; float points[4]; int windowWidth, records; uint32_t seed; float rim, thinned; };
+static_assert(sizeof(TileRecord) == 84 && sizeof(CoatingRecord) == 48 && sizeof(Tap) == 64 && sizeof(Rgb) == 16 && sizeof(StatisticsRecord) == 68);
 
 constexpr int border = 17, blockWidth = 1024, blockHeight = 32, mostTaps = (2 * border + 1) * (2 * border + 1), mostSamples = 800;
 constexpr VkDeviceSize lightBytes = 98304 * sizeof(Rgb), tableBytes = mostTaps * sizeof(Tap), densityBytes = mostSamples * mostSamples * 3 * 4,
@@ -48,26 +54,30 @@ int up(float x) { return (int)std::ceil(x); }
 }
 
 Card::Stages Card::quick() { return {code(convolve_spv), code(crystals_shared_spv), code(transmit_spv), code(scan_cached_spv)}; }
+Card::Stages Card::fast() { Stages s = quick(); s.crystals = code(crystals_fast_spv); s.fast = true; return s; }
 Card::Stages Card::plain() { return {code(convolve_spv), code(crystals_spv), {}, code(scan_spv)}; }
+Card::Stages Card::statistical() { return {code(convolve_spv), {}, {}, code(statistics_spv)}; }
 
 struct Card::Machine {
     struct Buffer { VkBuffer buffer = {}; VkDeviceMemory memory = {}; void *at = nullptr; };
-    struct Slot { Buffer light, table, result; VkDescriptorSet set = {}; VkCommandBuffer commands = {}; VkFence done = {}; int w = 0, h = 0; bool busy = false; };
+    struct Slot { Buffer light, table, result; VkDescriptorSet set = {}; VkCommandBuffer commands = {}; VkFence done = {}; int w = 0, h = 0; bool busy = false; VkBuffer reads = {}; };
 
     std::string name; Stages stages; bool openDensity, hung = false;
-    VkInstance instance = {}; VkPhysicalDevice physical = {}; VkDevice device = {}; VkQueue queue = {}; uint32_t family = 0;
+    VkInstance instance = {}; VkPhysicalDevice physical = {}; VkDevice device = {}; VkQueue queue = {}; uint32_t family = 0; bool budget = false;
     VkPhysicalDeviceMemoryProperties memory = {};
     VkDescriptorSetLayout setLayout = {}; VkPipelineLayout layout = {}; VkDescriptorPool sets = {}; VkCommandPool pool = {};
     VkPipeline convolve = {}, crystals = {}, transmit = {}, scan = {};
     Buffer density, opened; std::array<Slot, ahead> slots; int first = 0, count = 0;        // slots on their way: `count` from `first` on
-    double started = 0, ended = 0, waited = 0; int sent = 0;
+    double started = 0, ended = 0, waited = 0; int sent = 0; std::unique_ptr<CardLight> whole;       // the light of the whole picture, if it lies here
 
     Machine(const Stages &s, bool open) : stages(s), openDensity(open) {}
     ~Machine() {
-        if (profiling && sent) fprintf(stderr, "card: %d batches, %.2f s from first to last, %.2f s waiting for it\n", sent, ended - started, waited);
-        if (hung) return;                                                           // taking a stuck card apart would wait forever
+        if (profiling && sent) fprintf(stderr, "card: %d batches, %.2f s from first to last, %.2f s waiting for it\n", sent, ended - started, waited), Stage::say("- wait for the card", waited);
+        if (whole && whole->stuck()) hung = true;
+        if (hung) { (void)whole.release(); return; }                                // taking a stuck card apart would wait forever
         if (device) {
-            vkDeviceWaitIdle(device); auto drop = [&](Buffer &b) { vkDestroyBuffer(device, b.buffer, nullptr); vkFreeMemory(device, b.memory, nullptr); };
+            vkDeviceWaitIdle(device); whole.reset();                                // not before: the last batches may still read the light
+            auto drop = [&](Buffer &b) { vkDestroyBuffer(device, b.buffer, nullptr); vkFreeMemory(device, b.memory, nullptr); };
             for (auto &s : slots) { drop(s.light); drop(s.table); drop(s.result); vkDestroyFence(device, s.done, nullptr); }
             drop(density); drop(opened); for (auto p : {convolve, crystals, transmit, scan}) vkDestroyPipeline(device, p, nullptr);
             vkDestroyCommandPool(device, pool, nullptr); vkDestroyDescriptorPool(device, sets, nullptr); vkDestroyPipelineLayout(device, layout, nullptr);
@@ -78,7 +88,10 @@ struct Card::Machine {
 
     bool find() {                                                                   // a card of its own before one inside the processor
         const VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO, nullptr, "Density", 1, nullptr, 0, VK_API_VERSION_1_0};
-        VkInstanceCreateInfo make{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO}; make.pApplicationInfo = &app; check(vkCreateInstance(&make, nullptr, &instance), "Vulkan");
+        VkInstanceCreateInfo make{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO}; make.pApplicationInfo = &app;
+        const char *more[] = {VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME}; uint32_t e = 0; vkEnumerateInstanceExtensionProperties(nullptr, &e, nullptr); std::vector<VkExtensionProperties> has(e); vkEnumerateInstanceExtensionProperties(nullptr, &e, has.data());
+        for (const auto &x : has) if (!strcmp(x.extensionName, more[0])) budget = true, make.enabledExtensionCount = 1, make.ppEnabledExtensionNames = more;      // to ask for free memory
+        check(vkCreateInstance(&make, nullptr, &instance), "Vulkan");
         uint32_t n = 0; check(vkEnumeratePhysicalDevices(instance, &n, nullptr), "graphics cards"); std::vector<VkPhysicalDevice> all(n); vkEnumeratePhysicalDevices(instance, &n, all.data());
         for (auto kind : {VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU}) for (auto d : all) {
             VkPhysicalDeviceProperties about; vkGetPhysicalDeviceProperties(d, &about); if (about.deviceType != kind) continue;
@@ -133,7 +146,7 @@ struct Card::Machine {
             const VkCommandBufferAllocateInfo list{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1}; check(vkAllocateCommandBuffers(device, &list, &s.commands), "commands");
             const VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; check(vkCreateFence(device, &fence, nullptr, &s.done), "fence");
         }
-        convolve = pipeline(stages.convolve); crystals = pipeline(stages.crystals); scan = pipeline(stages.scan); if (!stages.transmit.empty()) transmit = pipeline(stages.transmit);
+        convolve = pipeline(stages.convolve); if (!stages.crystals.empty()) crystals = pipeline(stages.crystals); scan = pipeline(stages.scan); if (!stages.transmit.empty()) transmit = pipeline(stages.transmit);
     }
 
     // --- one batch of work ---
@@ -144,6 +157,10 @@ struct Card::Machine {
     static constexpr VkAccessFlags readWrite = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
     void run(VkCommandBuffer c, VkPipeline p, uint32_t x, uint32_t y, uint32_t z) { vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, p); vkCmdDispatch(c, x, y, z); }
 
+    void read(Slot &s, VkBuffer from) {                                             // where the shaders find the light; the slot is free
+        if (s.reads == from) return;
+        const VkDescriptorBufferInfo light{from, 0, VK_WHOLE_SIZE}; const VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s.set, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &light, nullptr}; vkUpdateDescriptorSets(device, 1, &write, 0, nullptr); s.reads = from;
+    }
     Slot &free() { if (count == ahead) throw Error("no free batch"); return slots[(first + count) % ahead]; }
     void begin(Slot &s) {
         const VkCommandBufferBeginInfo once{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr}; check(vkBeginCommandBuffer(s.commands, &once), "commands");
@@ -190,14 +207,23 @@ bool Card::convolve(const Field &in, std::span<const Tap> taps, Field &out) {
                 if (r < 0 || r >= in.h) { memset((void *)light, 0, wide * sizeof(Rgb)); continue; }
                 memset((void *)light, 0, left * sizeof(Rgb)); memcpy(light + left, &in.px[(size_t)r * in.w + from], (to - from) * sizeof(Rgb)); memset((void *)(light + wide - right), 0, right * sizeof(Rgb));
             }
-            m.begin(s); const BlockRecord record{p.w, p.h, border, (int)taps.size()}; vkCmdPushConstants(s.commands, m.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof record, &record);
-            m.run(s.commands, m.convolve, (p.w + 7) / 8, (p.h + 7) / 8, 1); m.submit(s);
+            m.read(s, s.light.buffer); m.begin(s); const BlockRecord record{{}, p.w, p.h, wide, border * wide + border, p.w, (int)taps.size()}; vkCmdPushConstants(s.commands, m.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof record, &record);
+            m.run(s.commands, m.convolve, (p.w + groupWidth - 1) / groupWidth, (p.h + 7) / 8, 1); m.submit(s);
         }
         if (pulse) pulse();
     }
     while (m.count) store();
     return true;
 }
+
+bool Card::spread(const Field &scene, const LightPlan &plan, const std::function<void(int, int, const float *)> &blue) {
+    Machine &m = *machine; m.forget(); m.whole.reset(); for (auto &s : m.slots) s.reads = {};
+    const char *way = getenv("DENSITY_ENGINE_LIGHT"); if (way && !strcmp(way, "blocks")) return false;      // so the tests can reach the way in blocks
+    try { m.whole = std::make_unique<CardLight>(CardLight::Place{m.instance, m.physical, m.device, m.queue, m.family, m.budget, m.setLayout, m.layout, m.convolve}, plan, scene.w, scene.h); }
+    catch (const Error &e) { if (profiling) fprintf(stderr, "card: light in blocks, %s\n", e.what()); return false; }
+    m.whole->spread(scene, plan, pulse, blue); return true;
+}
+Field Card::light() { return machine->whole->read(); }
 
 void Card::send(const Field &light, const Profile &film, float pitch, uint32_t seed, const Batch &b) {
     Machine &m = *machine; const int tiles = (b.w + b.tile - 1) / b.tile;
@@ -216,14 +242,21 @@ void Card::send(const Field &light, const Profile &film, float pitch, uint32_t s
     // The light all these crystals can see, with a pixel to spare for reading between pixels.
     auto start = [&](int cell) { return std::max((int)std::floor((float)(2 * cell) / pitch), 2) - 2; };
     auto end = [&](int cell, int size) { return std::min(up((float)(2 * cell) / pitch) + 2, size); };
-    const TileRecord &last = records[tiles - 1]; const Pair from{start(records[0].cell.x), start(v.cell)}, to{end(last.cell.x + last.cells.x, light.w), end(v.cell + v.cells, light.h)}; const int wide = to.x - from.x;
-    if ((VkDeviceSize)wide * (to.y - from.y) * sizeof(Rgb) > lightBytes) throw Error("field too large");
-    for (int y = from.y; y < to.y; y++) memcpy((Rgb *)s.light.at + (size_t)(y - from.y) * wide, &light.px[(size_t)y * light.w + from.x], wide * sizeof(Rgb));
+    const bool lies = light.px.empty(); if (lies && !m.whole) throw Error("no light");
+    const TileRecord &last = records[tiles - 1]; const Pair from = lies ? Pair{0, 0} : Pair{start(records[0].cell.x), start(v.cell)}, to{end(last.cell.x + last.cells.x, light.w), end(v.cell + v.cells, light.h)}; const int wide = lies ? light.w : to.x - from.x;
+    m.read(s, lies ? m.whole->light() : s.light.buffer);
+    if (!lies && (VkDeviceSize)wide * (to.y - from.y) * sizeof(Rgb) > lightBytes) throw Error("field too large");
+    if (!lies) for (int y = from.y; y < to.y; y++) memcpy((Rgb *)s.light.at + (size_t)(y - from.y) * wide, &light.px[(size_t)y * light.w + from.x], wide * sizeof(Rgb));
     auto *coating = (CoatingRecord *)s.table.at;
     for (const auto &l : film.layers) {
         if (film.silver && l.channel) throw Error("invalid silver channel");
         const uint64_t key = mixed(seed | (uint64_t)l.salt << 32);
         *coating++ = {l.radius, l.thickness, l.sizeSpread, std::exp(l.perSquareUm * -4), l.gain, l.mass, l.fog, l.cloud, (uint32_t)l.channel, l.speedSpread, {(uint32_t)key, (uint32_t)(key >> 32)}};
+    }
+
+    if (m.stages.fast) {                               // behind the room for nine coatings, as crystals.glsl reads it
+        static_assert(9 * sizeof(CoatingRecord) + sizeof(Developed) <= tableBytes); if (film.layers.size() > 9) throw Error("too many coatings");
+        memcpy((CoatingRecord *)s.table.at + 9, &developed(film), sizeof(Developed));
     }
 
     m.begin(s); s.w = b.w; s.h = b.h; const auto c = s.commands;
@@ -242,6 +275,18 @@ void Card::send(const Field &light, const Profile &film, float pitch, uint32_t s
         m.barrier(c, m.transfer, VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT);
     }
     m.submit(s);
+}
+
+void Card::sendStatistics(const Field &light, const Profile &film, const Statistics &statistics, uint32_t seed, const Batch &b) {
+    Machine &m = *machine; const bool lies = light.px.empty(); if (lies && !m.whole) throw Error("no light");
+    const Pair from = lies ? Pair{0, 0} : Pair{std::max(b.x - 1, 0), std::max(b.y - 1, 0)}, to{std::min(b.x + b.w + 1, light.w), std::min(b.y + b.h + 1, light.h)}; const int wide = lies ? light.w : to.x - from.x;
+    const size_t table = statistics.levelsOf.size() * sizeof(Statistics::Level);
+    if ((size_t)b.w * b.h * sizeof(Rgb) > resultBytes || (!lies && (size_t)wide * (to.y - from.y) * sizeof(Rgb) > lightBytes) || table > tableBytes) throw Error("scan window");
+    auto &s = m.free(); m.read(s, lies ? m.whole->light() : s.light.buffer); memcpy(s.table.at, statistics.levelsOf.data(), table);
+    if (!lies) for (int y = from.y; y < to.y; y++) memcpy((Rgb *)s.light.at + (size_t)(y - from.y) * wide, &light.px[(size_t)y * light.w + from.x], wide * sizeof(Rgb));
+    StatisticsRecord record{{b.x, b.y}, {b.w, b.h}, {light.w, light.h}, from, {}, wide, film.silver ? 1 : 3, seed, statistics.rim, statistics.thinned}; std::copy(statistics.points.begin(), statistics.points.end(), record.points);
+    m.begin(s); s.w = b.w; s.h = b.h; vkCmdPushConstants(s.commands, m.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof record, &record);
+    m.run(s.commands, m.scan, (b.w + 7) / 8, (b.h + 7) / 8, 1); m.submit(s);
 }
 
 std::span<const Rgb> Card::receive() {

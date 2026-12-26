@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 using namespace latent;
@@ -27,6 +28,9 @@ static bool refused(const char* what) {
     std::fputs("no card\n", stderr);
     return true;
 }
+static bool known(const std::string& light) {
+    return light == "LIGHT1" || (light == "LIGHT2" && fs::exists(fs::temp_directory_path() / ("latent_guests_" + std::to_string(getppid())) / "short"));
+}
 static int guestProgram(int n, char** a) {
     const std::string what = a[1];
     if (what == "films") return std::puts("One\tthe first\nTwo\tBlack and white, the second"), 0;
@@ -39,11 +43,31 @@ static int guestProgram(int n, char** a) {
         for (int i = 4; i < n; ++i) put(out, 60, 40, std::atoi(a[i]));
         return 0;
     }
+    char line[4096], film[16], stops[32], seed[32], file[4096], order[] = "develop";
+    char* asked[] = {a[0], order, film, stops, seed, a[3], file};
+    if (what == "ready") {
+        std::ifstream in(a[3], std::ios::binary);
+        std::string word;
+        if (!(in >> word) || !known(word)) return 3;
+        std::ofstream{fs::temp_directory_path() / ("latent_guests_" + std::to_string(getppid())) / "waits"};
+        std::puts("ready"), std::fflush(stdout);
+        if (!std::fgets(line, sizeof line, stdin)) return 0;
+        if (std::sscanf(line, "%15s %31s %31s %4095[^\n]", film, stops, seed, file) != 4) return 2;
+        std::ofstream{fs::temp_directory_path() / ("latent_guests_" + std::to_string(getppid())) / "ordered"};
+        if (std::atof(stops) == -2) return 1;  // it was ready, and then it can't
+        a = asked;
+    }
     // develop FILM STOPS SEED PHOTO OUT
     std::ifstream in(a[5], std::ios::binary);
     std::string word;
     int w = 0, h = 0;
-    if (!(in >> word >> w >> h) || word != "LIGHT1") return 3;
+    if (!(in >> word >> w >> h) || !known(word)) return 3;
+    if (word == "LIGHT2") {  // grey 118: .18 of 1, or .425 of 2.42
+        double kelvin = 0, most = 0;
+        in >> kelvin >> most, in.get();
+        std::vector<uint16_t> v(size_t(w) * h);
+        if (!in.read(reinterpret_cast<char*>(v.data()), std::streamsize(v.size() * 2)) || in.get() != EOF || std::abs(v[0] / 65535. * most - .18) > .02) return std::fputs("no such light\n", stderr), 1;
+    }
     if (std::atof(a[3]) == 2) return std::fputs("a note\nout of film\n", stderr), 1;
     std::printf("size %d %d\n", w, h);
     std::fflush(stdout);
@@ -53,6 +77,8 @@ static int guestProgram(int n, char** a) {
         std::ofstream out(a[6], std::ios::binary);
         put(out, w, h, std::atoi(a[2]));
     }
+    if (std::atof(a[3]) == 1.7) return std::printf("rows %d 1\nrows 2 3\n", h - 1), 0;
+    if (std::atof(a[3]) == 1.5) std::printf("rows %d %d\nagain\n", h / 2, h - h / 2);
     std::printf("rows %d %d\nrows 0 %d\n", h / 2, h - h / 2, h / 2);
     return 0;
 }
@@ -132,6 +158,66 @@ int main(int n, char** a) {
         const Ended silent = finish(slow);
         CHECK(silent.how == Ended::Failed && silent.text.find("answer") != std::string::npos);
     }
+    // A photo that was opened before it was asked for. As a light, because that is the only photo this program knows.
+    {
+        std::ofstream out(base / "a light", std::ios::binary);
+        out << "LIGHT1 30 20 5000 1\n";
+    }
+    const auto photo = base / "a light", waits = base / "waits", ordered = base / "ordered";
+    const auto wait = [&] { for (int i = 0; i < 300 && !fs::exists(waits); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10)); return fs::remove(waits); };
+    const auto developed = [&](const fs::path& from, const std::function<Photo()>& open, int width, int height, Film film, double stops) {
+        Image d;
+        int top = -1;
+        GuestWatch w;
+        w.size = [&](int width, int height) { d = Image(width, height), top = height; };
+        w.rows = [&](int y, int rows, const Image& part) {
+            CHECK(y + rows == top && part.width == d.width && part.height == rows);
+            top = y, std::copy(part.data.begin(), part.data.end(), d.data.begin() + y * d.width * 3);
+        };
+        const bool all = guestDevelop(from, open, {.recipe = {film, stops}}, w);
+        bool same = all && !top && d.width == width && d.height == height;
+        for (int y = 0; same && y < height; ++y)
+            for (int x = 0; x < width; ++x)
+                for (int c = 0; c < 3; ++c) same = same && std::lround(d.data[(size_t(y) * width + x) * 3 + c] * 256) == value(x, y, c, int(film) - int(Film::Guest1));
+        return same;
+    };
+    const auto none = []() -> Photo { throw std::runtime_error("no other light"); };
+    const auto develop = [&](Film film, double stops) { return developed(photo, none, 30, 20, film, stops); };
+    CHECK(develop(Film::Guest1, 0) && !fs::exists(ordered));
+    guestExpect(photo, Film::Guest1, none), guestExpect(photo, Film::Guest1, none);
+    CHECK(wait() && develop(Film::Guest2, .5) && fs::remove(ordered));  // and with another film than it was opened for
+    CHECK(develop(Film::Guest1, 0) && !fs::exists(ordered));            // once
+    guestExpect(photo, Film::Guest1, none);
+    CHECK(wait() && develop(Film::Guest1, -2) && fs::remove(ordered));  // it failed, the usual way did not
+    guestExpect(photo, Film::Guest1, none);
+    CHECK(wait());
+    guestExpect(base / "photo.jpg", Film::Guest1, none);  // another one, that it can't open
+    CHECK(develop(Film::Guest1, 0));  // with the one that is still open, or without
+    fs::remove(ordered);
+    CHECK(throws([&] { guestDevelop(base / "photo.jpg", []() -> Photo { throw std::runtime_error("no other light"); }, {.recipe = {Film::Guest1}}, {}); }));
+    CHECK(develop(Film::Guest1, 1.5) && develop(Film::Guest1, 1.7));  // it begins again half way; it announces rows out of turn, and not all
+    // A picture the program can't open, and one that knows the short kind of light.
+    int opened = 0;
+    const auto jpeg = [&] { return ++opened, openPhoto(base / "photo.jpg"); };
+    CHECK(developed(base / "photo.jpg", jpeg, 300, 201, Film::Guest1, 0) && opened == 2);  // the long kind, after the short one was refused
+    std::ofstream{base / "short"};
+    CHECK(developed(base / "photo.jpg", jpeg, 300, 201, Film::Guest1, 0) && opened == 3);
+    guestExpect(base / "photo.jpg", Film::Guest1, jpeg);
+    CHECK(wait() && developed(base / "photo.jpg", none, 300, 201, Film::Guest2, .5) && fs::remove(ordered) && opened == 4);
+    guestExpect(base / "photo.jpg", Film::Guest1, jpeg);  // taken while it is being opened
+    CHECK(developed(base / "photo.jpg", jpeg, 300, 201, Film::Guest1, .5) && opened == 5);
+    fs::remove(waits), fs::remove(ordered);
+    guestExpect(base / "photo.jpg", Film::Guest1, jpeg);
+    CHECK(wait() && developed(base / "photo.jpg", none, 300, 201, Film::Guest1, -2) && fs::remove(ordered) && opened == 6);  // it failed, but the light is there
+    for (int i = 0; i < 20; ++i) guestExpect(i % 2 ? photo : base / "photo.jpg", Film::Guest1, jpeg);
+    CHECK(develop(Film::Guest1, 0));
+    guestExpect(photo, Film::Guest1, none), guestForget(), guestForget();
+    fs::remove(ordered);
+    CHECK(develop(Film::Guest1, 0) && !fs::exists(ordered));
+    guestExpect(photo, Film::Guest1, none);  // and it can begin anew
+    CHECK(developed(photo, none, 30, 20, Film::Guest1, 0));
+    guestForget();
+    CHECK(waitpid(-1, nullptr, WNOHANG) == -1);     // nobody is left behind
     fs::remove_all(base);
     std::puts("guests ok");
 }

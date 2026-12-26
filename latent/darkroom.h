@@ -8,6 +8,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <future>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -25,7 +26,7 @@ struct Work {  // a negative in the queue
     double done = 0;              // share of the film, 0..1
     uint64_t crystals = 0, developed = 0;  // counted so far
     double secondsLeft = -1;      // -1: not known yet
-    bool finishing = false;       // every crystal is developed and the negative is being written: about a second
+    bool finishing = false;       // every crystal is developed and the negative is being written: a moment
 };
 
 // The negative that is developing, as far as it has come. Only what the simulation has computed.
@@ -74,6 +75,7 @@ public:
     // Developing. The queue keeps its order; closing the app empties it.
     void develop(Id negative);                          // not from the bin
     void stop(Id negative);
+    void expect(Id negative);                           // the user looks at this one and may develop it: its photo can be opened now. Costs nothing to be wrong
     std::vector<Work> work() const;                     // the first one is on the graphics card
     bool emerging(Emerging& out) const;                 // false: nothing new since out.generation, or nothing developing
     std::vector<Ended> ended();                         // since the last call
@@ -136,6 +138,7 @@ private:
     std::shared_ptr<const T> keep(std::vector<Kept<T>>& in, Id id, int side, size_t most, const std::function<T()>& make);
     std::atomic<int64_t> busyUntil_{0};
     std::atomic<int> waiting_{0};             // close-ups that want the graphics card between two tiles
+    std::future<void> settling_;              // the disk takes in the last negatives; for run()
     std::thread thread_;
 };
 

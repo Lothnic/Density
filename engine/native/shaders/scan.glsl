@@ -20,7 +20,7 @@ float weight(int at, float corner) {                                    // of a 
 vec3 lightThrough(int at) {
 #ifdef CACHED
     if (tile.silver != 0) return vec3(uintBitsToFloat(density[at]));
-    return uintBitsToFloat(uvec3(density[3 * at], density[3 * at + 1], density[3 * at + 2]));
+    return uintBitsToFloat(uvec3(density[at], density[plane() + at], density[2 * plane() + at]));
 #else
     return transmission(at);
 #endif

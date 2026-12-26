@@ -191,20 +191,19 @@ struct Decoder {
 };
 
 // The light that gets through, added up over the pixels of the level below. Edge pixels may cover fewer than the others.
-Image smaller(const Image& from, bool density, Film film) {
-    Image out(levelSide(from.width, 1), levelSide(from.height, 1));
+// `from`: `rows` rows of that level, of which the first goes into row `at` of `out`.
+void addSmaller(const float* from, int width, int rows, bool density, Film film, Image& out, int at) {
 #pragma omp parallel for schedule(static)
-    for (int y = 0; y < out.height; ++y)
-        for (int j = 2 * y; j < std::min(2 * y + 2, from.height); ++j) {
-            const float* a = &from.data[size_t(j) * from.width * 3];
-            float* b = &out.data[size_t(y) * out.width * 3];
-            for (int x = 0; x < from.width; ++x)
+    for (int y = 0; y < (rows + 1) / 2; ++y)
+        for (int j = 2 * y; j < std::min(2 * y + 2, rows); ++j) {
+            const float* a = from + size_t(j) * width * 3;
+            float* b = &out.data[size_t(at + y) * out.width * 3];
+            for (int x = 0; x < width; ++x)
                 for (int k = 0; k < 3; ++k) {
                     const float v = a[x * 3 + k];
                     b[x / 2 * 3 + k] += !density ? v : guest(film) ? through(film, v) : std::exp(-2.30258509f * std::max(v, 0.f));
                 }
         }
-    return out;
 }
 Image toDensity(const Image& light, int width, int height, int level, Film film) {
     Image out(light.width, light.height);
@@ -226,15 +225,78 @@ int levels(const NegativeInfo& info) {
     return n;
 }
 
-void writeNegative(const fs::path& file, const Image& density, const NegativeInfo& info) {
-    if (info.width < 1 || info.height < 1 || info.width > maxSide || info.height > maxSide || info.width != density.width ||
-        info.height != density.height || density.data.size() != size_t(info.width) * info.height * 3)
+struct NegativeWriter::Inside {
+    NegativeInfo info;
+    int top;                                // rows from here down have been given
+    std::vector<Bytes> tiles;               // of the largest level, packed
+    Image light;                            // what gets through, for the level below that
+    std::vector<float> band;                // a row of tiles that isn't complete yet
+};
+
+NegativeWriter::NegativeWriter(const NegativeInfo& info) : in_(new Inside{info, info.height, {}, {}, {}}) {
+    if (info.width < 1 || info.height < 1 || info.width > maxSide || info.height > maxSide)
         throw std::invalid_argument("The negative has no size, or not the size it says");
     check(info.shot.recipe);
+    in_->tiles.resize(size_t(across(info.width, 0, side)) * across(info.height, 0, side));
+    if (levels(info) > 1) in_->light = Image(levelSide(info.width, 1), levelSide(info.height, 1));
+}
+NegativeWriter::~NegativeWriter() = default;
+
+namespace {
+// Rows of tiles `first`..`last` - 1 of a level; `v` is the first pixel of the first.
+void packTiles(const float* v, int width, int height, int first, int last, Bytes* out) {
+    const int nx = across(width, 0, side), n = nx * (last - first);
+    bool ok = true;
+#pragma omp parallel num_threads(team(size_t(n)))
+    {
+        Coder coder;
+#pragma omp for schedule(dynamic)
+        for (int i = 0; i < n; ++i) try {
+                const int x = i % nx * int(side), y = i / nx * int(side);
+                coder.pack(v + (size_t(y) * width + x) * 3, width, std::min(int(side), width - x), std::min(int(side), height - first * int(side) - y), out[i]);
+            } catch (...) {
+#pragma omp atomic write
+                ok = false;
+            }
+    }
+    if (!ok) throw std::bad_alloc();
+}
+}  // namespace
+
+void NegativeWriter::rows(int y, const Image& part) {
+    Inside& s = *in_;
+    const int width = s.info.width, height = s.info.height, nx = across(width, 0, side);
+    if (part.width != width || part.height < 1 || y < 0 || y + part.height != s.top || part.data.size() != size_t(width) * part.height * 3)
+        throw std::invalid_argument("The negative has no size, or not the size it says");
     bool fine = true;
 #pragma omp parallel for reduction(&& : fine)
-    for (size_t i = 0; i < density.data.size(); ++i) fine = fine && std::isfinite(density.data[i]);
+    for (size_t i = 0; i < part.data.size(); ++i) fine = fine && std::isfinite(part.data[i]);
     if (!fine) throw std::invalid_argument("The negative has pixels without a density");
+    const auto done = [&](const float* v, int first, int last) {  // whole rows of tiles
+        const int from = first * int(side), to = std::min(last * int(side), height);
+        packTiles(v, width, height, first, last, &s.tiles[size_t(first) * nx]);
+        if (!s.light.data.empty()) addSmaller(v, width, to - from, true, s.info.shot.recipe.film, s.light, from / 2);
+    };
+    while (s.top > y) {
+        const int row = (s.top - 1) / int(side), from = row * int(side), to = std::min(from + int(side), height);
+        if (s.top == to && from >= y) {  // nothing to wait for: all that is complete in one go
+            const int first = (y + int(side) - 1) / int(side);
+            done(&part.data[size_t(first * int(side) - y) * width * 3], first, row + 1);
+            s.top = first * int(side);
+            continue;
+        }
+        if (s.top == to) s.band.resize(size_t(width) * (to - from) * 3);
+        const int start = std::max(from, y);
+        std::copy_n(&part.data[size_t(start - y) * width * 3], size_t(s.top - start) * width * 3, &s.band[size_t(start - from) * width * 3]);
+        s.top = start;
+        if (start == from) done(s.band.data(), row, row + 1);
+    }
+}
+
+Image NegativeWriter::finish(const fs::path& file, int small, bool settled) {
+    Inside& s = *in_;
+    if (s.top) throw std::invalid_argument("The negative has no size, or not the size it says");
+    const NegativeInfo& info = s.info;
     std::error_code ec;
     if (fs::exists(file, ec)) throw std::runtime_error(disk::name(file) + " already exists.");
 
@@ -244,57 +306,70 @@ void writeNegative(const fs::path& file, const Image& density, const NegativeInf
     fs::path part = file;
     part += "." + std::to_string(std::random_device{}()) + ".part";
     std::ofstream out(part, std::ios::binary | std::ios::trunc);
+    Image look;
     try {
         Bytes head = serialise(h);  // its place; the real one follows when the tiles are known
         auto put = [&](const Bytes& b) {
             if (!out.write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size()))) disk::failed(file, "This negative could not be kept in Density's own folder.");
             h.fileSize += b.size();
         };
-        put(head);
-        Image light, small;
         size_t t = 0;
-        for (int l = 0; l < levels(info); ++l) {
-            if (l) light = smaller(l > 1 ? light : density, l == 1, info.shot.recipe.film), small = toDensity(light, info.width, info.height, l, info.shot.recipe.film);
-            const Image& level = l ? small : density;
-            const int nx = across(info.width, l, side), ny = across(info.height, l, side);
-            constexpr int rows = 2;  // of tiles at a time: work for every core, little memory
-            for (int y0 = 0; y0 < ny; y0 += rows) {
-                const int n = nx * std::min(rows, ny - y0);
-                std::vector<Bytes> packed(n);
-                bool ok = true;
-#pragma omp parallel num_threads(team(size_t(n)))
-                {
-                    Coder coder;
-#pragma omp for schedule(dynamic)
-                    for (int i = 0; i < n; ++i) try {
-                            const int x = i % nx * int(side), y = (y0 + i / nx) * int(side);
-                            coder.pack(&level.data[(size_t(y) * level.width + x) * 3], level.width, std::min(int(side), level.width - x),
-                                       std::min(int(side), level.height - y), packed[i]);
-                        } catch (...) {
-#pragma omp atomic write
-                            ok = false;
-                        }
-                }
-                if (!ok) throw std::bad_alloc();
-                for (const Bytes& b : packed) {
-                    h.tiles[t].bytes = uint32_t(b.size()), h.tiles[t++].crc = crc(b.data(), b.size());
-                    put(b);
-                }
+        const auto keep = [&](std::vector<Bytes>& tiles) {
+            for (Bytes& b : tiles) {
+                h.tiles[t].bytes = uint32_t(b.size()), h.tiles[t++].crc = crc(b.data(), b.size());
+                put(b);
+                b = {};
             }
+        };
+        put(head);
+        keep(s.tiles);
+        Image light = std::move(s.light);
+        for (int l = 1; l < levels(info); ++l) {
+            if (l > 1) {
+                Image next(levelSide(light.width, 1), levelSide(light.height, 1));
+                addSmaller(light.data.data(), light.width, light.height, false, info.shot.recipe.film, next, 0);
+                light = std::move(next);
+            }
+            Image level = toDensity(light, info.width, info.height, l, info.shot.recipe.film);
+            std::vector<Bytes> tiles(size_t(across(level.width, 0, side)) * across(level.height, 0, side));
+            packTiles(level.data.data(), level.width, level.height, 0, across(level.height, 0, side), tiles.data());
+            keep(tiles);
+            if (std::max(level.width, level.height) >= small) look = std::move(level);
         }
         head = serialise(h);
         out.seekp(0);
         out.write(reinterpret_cast<const char*>(head.data()), std::streamsize(head.size()));
         out.close();
         if (!out) disk::failed(file, "This negative could not be kept in Density's own folder.");
-        disk::flush(part);
+        if (settled) disk::flush(part);
         disk::moveNew(part, file);
         part = file;
-        disk::flushFolder(file.parent_path());
+        if (settled) disk::flushFolder(file.parent_path());
     } catch (...) {
         out.close();
         fs::remove(part, ec);
         throw;
+    }
+    return look;
+}
+
+void writeNegative(const fs::path& file, const Image& density, const NegativeInfo& info, bool settled) {
+    if (info.height != density.height) throw std::invalid_argument("The negative has no size, or not the size it says");
+    std::error_code ec;
+    if (fs::exists(file, ec)) throw std::runtime_error(disk::name(file) + " already exists.");
+    NegativeWriter w(info);
+    w.rows(0, density);
+    w.finish(file, 1 << 30, settled);
+}
+
+void verifyNegative(const fs::path& file) {
+    std::ifstream in;
+    const Header h = open(in, file);
+    Bytes b;
+    for (const Entry& e : h.tiles) {
+        b.resize(e.bytes);
+        read(in, file, e.at, b.data(), b.size());
+        if (crc(b.data(), b.size()) != e.crc) damaged(file, "part of the picture has changed");
     }
 }
 

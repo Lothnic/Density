@@ -1,0 +1,44 @@
+#version 450
+// Adds all small copies, enlarged to full size, to the light, then applies the exposure, once. A group of 64 lanes does 64 pixels of a row.
+// The processor worked out the weights of the enlarging; here they are only used, in its order (transport.cpp). `precise`: see halve.comp.
+layout(local_size_x = 64) in;
+layout(push_constant) uniform Part { ivec2 from, size; int stride, levels, neverBelowZero, wantBlue; float exposure; } part;
+layout(std430, binding = 0) readonly buffer Copies { vec4 copy[]; };
+// First for each copy: where it starts, its width, where the mixes of the columns start and those of the rows. A mix: first pixel, four weights.
+layout(std430, binding = 1) readonly buffer Table { uint table[]; };
+layout(std430, binding = 2) writeonly buffer Blue { float blue[]; };    // for the glow: all of the light that goes back to the processor
+layout(std430, binding = 3) buffer Result { vec4 result[]; };
+shared vec3 line[36];                                                   // of a copy half as large 64 pixels need 32 and 4
+vec3 mixed(vec3 a, vec3 b, vec3 c, vec3 d, uint mix_) {
+    precise vec3 sum = b * uintBitsToFloat(table[mix_ + 2]);
+    sum = fma(a, vec3(uintBitsToFloat(table[mix_ + 1])), sum);
+    sum = fma(c, vec3(uintBitsToFloat(table[mix_ + 3])), sum);
+    sum = fma(d, vec3(uintBitsToFloat(table[mix_ + 4])), sum);
+    return sum;
+}
+void main() {
+    int lane = int(gl_LocalInvocationIndex), left = int(gl_WorkGroupID.x) * 64, right = min(left + 63, part.size.x - 1);
+    ivec2 id = part.from + ivec2(gl_GlobalInvocationID.xy);
+    bool inside = left + lane <= right;
+    int at = id.y * part.stride + id.x;
+    precise vec3 sum = inside ? result[at].xyz : vec3(0);
+    for (int i = 0; i < part.levels; i++) {
+        uint start = table[4 * i], width = table[4 * i + 1], columns = table[4 * i + 2], row = table[4 * i + 3] + 5 * id.y;
+        uint first = table[columns + 5 * (part.from.x + left)], last = table[columns + 5 * (part.from.x + right)] + 3;
+        if (first + lane <= last) {
+            uint p = start + table[row] * width + first + lane;
+            line[lane] = mixed(copy[p].xyz, copy[p + width].xyz, copy[p + 2 * width].xyz, copy[p + 3 * width].xyz, row);
+        }
+        barrier();
+        if (inside) {
+            uint column = columns + 5 * id.x, k = table[column] - first;
+            sum += mixed(line[k], line[k + 1], line[k + 2], line[k + 3], column);
+            if (part.neverBelowZero != 0) sum = mix(vec3(0), sum, greaterThan(sum, vec3(0)));
+        }
+        barrier();
+    }
+    if (!inside) return;
+    sum *= part.exposure;
+    result[at] = vec4(sum, 1);
+    if (part.wantBlue != 0) blue[at] = sum.z;
+}

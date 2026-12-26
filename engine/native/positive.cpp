@@ -2,6 +2,7 @@
 #include "rows.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 using film::Rgb;
 namespace {
@@ -30,21 +31,35 @@ Rgb stained(Rgb d) {
 Positive::Positive(const film::Profile &p, float scanStops, bool glow) : film(p), glow(glow) {
     const Rgb b{p.base[0], p.base[1], p.base[2]}, seen = p.silver ? b : stained(b); base[0] = seen.r; base[1] = seen.g; base[2] = seen.b;
     const float white[3] = {1, 1, 1}; balance = 1 / dot(white, luminance); scan = std::exp2(scanStops); usualScan = std::exp2(p.lift);
+    for (int c = 0; c < 3; c++) steps.emplace_back([&](float dye) { return displayByte(light(dye, c)); });
 }
 
-Rgb Positive::operator()(Rgb d, float strength) const {
-    const float density[3] = {d.r - base[0], d.g - base[1], d.b - base[2]};
-    float v[3], y[3];
-    if (film.silver) v[0] = v[1] = v[2] = corrected(film, density[0], 0);
-    else {
-        for (int c = 0; c < 3; c++) y[c] = corrected(film, density[c], c);
-        for (int c = 0; c < 3; c++) v[c] = dot(y, unmix[c]) / unmixScale;
-    }
-    for (int c = 0; c < 3; c++) v[c] = std::pow(unit((1 - std::exp(-.7f * v[c])) / film.norm[c]), film.gamma[c]) * (balance * scan);
-    if (!glow || !(strength > 0)) return {v[0], v[1], v[2]};
+Steps::Steps(const std::function<uint8_t(float)> &f) {
+    constexpr uint32_t infinity = 0x7f800000; begin.fill(std::bit_cast<float>(infinity)); begin[256] = std::numeric_limits<float>::quiet_NaN();        // nothing is beyond the last
+    const auto at = [&](uint32_t bits) { return f(std::bit_cast<float>(bits)); }; const int most = at(infinity); uint32_t low = 0;
+    for (int v = 1; v <= most; v++) { uint32_t high = infinity; while (high - low > 1) { const uint32_t middle = low + (high - low) / 2; (at(middle) >= v ? high : low) = middle; } begin[v] = std::bit_cast<float>(high); low = high - 1; }
+    if (most < 255) begin[most + 1] = begin[256];
+    first = std::bit_cast<uint32_t>(begin[1]) >> 15; const uint32_t last = std::bit_cast<uint32_t>(begin[most]) >> 15;
+    for (uint32_t k = first; k <= last + 1; k++) { int v = 0; while (v < most && std::bit_cast<float>(k << 15) >= begin[v + 1]) v++; near.push_back((uint8_t)v); }
+}
 
-    // The glow may fill a pixel up to its brightest channel or 1; what still sticks out is mixed towards grey.
-    float add[3]; for (int c = 0; c < 3; c++) add[c] = glowColour[c] * strength / glowColourLuminance * balance * scan / usualScan;
+void Positive::dyes(Rgb d, float (&v)[3]) const {
+    const float density[3] = {d.r - base[0], d.g - base[1], d.b - base[2]}; float y[3];
+    if (film.silver) { v[0] = v[1] = v[2] = corrected(film, density[0], 0); return; }
+    for (int c = 0; c < 3; c++) y[c] = corrected(film, density[c], c);
+    for (int c = 0; c < 3; c++) v[c] = dot(y, unmix[c]) / unmixScale;
+}
+
+float Positive::light(float dye, int c) const { return std::pow(unit((1 - std::exp(-.7f * dye)) / film.norm[c]), film.gamma[c]) * (balance * scan); }
+
+Rgb Positive::operator()(Rgb d, float strength) const {
+    float v[3]; dyes(d, v); for (int c = 0; c < 3; c++) v[c] = light(v[c], c);
+    return glow && strength > 0 ? glowing(v, strength) : Rgb{v[0], v[1], v[2]};
+}
+
+// The glow may fill a pixel up to its brightest channel or 1; what still sticks out is mixed towards grey.
+Rgb Positive::glowing(const float (&from)[3], float strength) const {
+    float v[3] = {from[0], from[1], from[2]}, add[3]; for (int c = 0; c < 3; c++) add[c] = glowColour[c] * strength / glowColourLuminance * balance * scan / usualScan;
     const float top = std::max({1.f, v[0], v[1], v[2]}), room = unit((top - dot(v, luminance)) / dot(add, luminance));
     for (int c = 0; c < 3; c++) v[c] = std::fma(add[c], room, v[c]);
     if (const float most = std::max({v[0], v[1], v[2]}); most > top) {
@@ -54,11 +69,22 @@ Rgb Positive::operator()(Rgb d, float strength) const {
     return {v[0], v[1], v[2]};
 }
 
+void Positive::row(const Rgb *d, const float *strength, int width, uint8_t *out) const {
+    static const Steps display(displayByte);
+    for (int x = 0; x < width; x++, out += 3) {
+        float v[3]; dyes(d[x], v);
+        if (!glow || !strength || !(strength[x] > 0)) { for (int c = 0; c < 3; c++) out[c] = steps[c](v[c]); continue; }
+        for (int c = 0; c < 3; c++) v[c] = light(v[c], c);
+        const Rgb p = glowing(v, strength[x]); out[0] = display(p.r); out[1] = display(p.g); out[2] = display(p.b);
+    }
+}
+
 float glowStrength(const Rgb &scene, float blue, float exposure) {
     // What an even area of light 1 puts into the blue record; only blue beyond that has come from elsewhere.
     static const Rgb even = [] { Rgb s; for (const auto &r : film::profile(1).rings) s.r += r.row[2].r, s.g += r.row[2].g, s.b += r.row[2].b; return s; }();
     const float r = scene.r * exposure, g = scene.g * exposure, b = scene.b * exposure;
     const float extra = std::max(0.f, std::fma(-1.0005f, r * even.r + g * even.g + b * even.b, blue));
+    if (extra == 0) return 0;                               // most of a picture; the rest below would also give 0
     const float x = extra * extra / (extra + .068f), here = std::max({r, g, b}) / .08f;
     return (1 - std::exp(-3.25f * std::pow(x, .82f))) * .132f / std::fma(here, here, 1.f);
 }

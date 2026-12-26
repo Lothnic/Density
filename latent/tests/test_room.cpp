@@ -55,12 +55,13 @@ static PhotoRecord about(const std::string& name = "a.jpg") {
     p.name = name, p.width = 40, p.height = 30, p.captured = "2026-10-26T18:17:11", p.meter = 1.25, p.kelvin = 3187.5;
     return p;
 }
-static void develop(Room& r, Id negative) {
+static void develop(Room& r, Id negative, bool waits = true) {
+    if (!waits) r.startNegative(negative);
     Image d(40, 30);
     std::fill(d.data.begin(), d.data.end(), .5f);
     NegativeInfo i;
     i.width = 40, i.height = 30, i.shot = r.negative(negative)->shot, i.emulsion = 1;
-    writeNegative(r.negativePath(negative), d, i);
+    writeNegative(r.negativePath(negative), d, i, waits);
     save(r.lookPath(negative), "look");
     r.finishNegative(negative, 40, 30, 3, 72000000001ull, 41000000003ull);
 }
@@ -325,6 +326,43 @@ static void threeYears(const fs::path& photo) {
     CHECK(lines < 20 && large < 5 && usual < 5);
 }
 
+// The power went before the disk had a negative that already counted.
+static void powerCut(const fs::path& photo) {
+    const fs::path dir = base / "cut";
+    const auto path = [&](Id id, const char* end) { return dir / "negatives" / (std::to_string(id) + end); };
+    std::vector<Id> n;
+    std::vector<Clip> clips;
+    {
+        Room r(dir);
+        for (int i = 0; i < 7; ++i) clips.push_back(r.hang(photo, about(), monday)), n.push_back(clips.back().negative);
+        for (int i = 0; i < 6; ++i) {
+            develop(r, n[size_t(i)], false);
+            CHECK(r.negative(n[size_t(i)])->stage == Stage::Ready && fs::exists(path(n[size_t(i)], ".fresh")));
+        }
+        r.startNegative(n[6]);                                                              // and this one was still developing
+        r.settle(n[0]), r.settle(n[0]), r.settle(999);
+        CHECK(!fs::exists(path(n[0], ".fresh")) && r.negative(n[0])->stage == Stage::Ready);
+        print(r, clips[1].id, monday);                                                      // settles it first
+        CHECK(!fs::exists(path(n[1], ".fresh")));
+        r.takeDown(clips[5].id), r.emptyBin(0), r.settle(n[5]);                             // nothing left to settle
+        CHECK(!fs::exists(path(n[5], ".fresh")) && !fs::exists(path(n[5], ".negative")));
+    }
+    save(path(n[2], ".negative"), "");                                                      // what a file system may leave: nothing,
+    const std::string whole = load(path(n[3], ".negative"));
+    save(path(n[3], ".negative"), whole.substr(0, whole.size() - 9) + std::string(9, '\0'));  // or zeros at the end
+    const uint32_t seed = [&] {
+        Room r(dir);
+        CHECK(r.negative(n[0])->stage == Stage::Ready && r.negative(n[1])->stage == Stage::Ready && r.negative(n[4])->stage == Stage::Ready);
+        for (int i : {2, 3, 6}) CHECK(r.negative(n[size_t(i)])->stage == Stage::Waiting && r.clip(clips[size_t(i)].id)->look.empty());
+        CHECK(files(dir / "negatives").size() == 6 && r.missing().empty());
+        return r.negative(n[2])->shot.seed;
+    }();
+    Room r(dir);
+    CHECK(r.negative(n[2])->shot.seed == seed);
+    r.choose(n[2], {Film::Silver, 1}), develop(r, n[2]), develop(r, n[3], false), r.settle(n[3]);
+    CHECK(r.negative(n[2])->stage == Stage::Ready && r.negative(n[3])->stage == Stage::Ready && files(dir / "negatives").size() == 10);
+}
+
 #ifdef __linux__
 // A child works in the room until it is killed; `go` says it has started.
 static int worker(const fs::path& dir) {
@@ -332,7 +370,8 @@ static int worker(const fs::path& dir) {
     save(fs::path(dir) += ".go", "");
     for (;;) {
         const Clip c = r.hang(base / "big.jpg", about(), monday);
-        develop(r, c.negative);
+        develop(r, c.negative, c.id % 2);
+        if (c.id % 4 == 0) r.settle(c.negative);
         const Clip d = print(r, c.id, monday), e = print(r, d.id, tuesday);
         r.hangBeside(c.id, {});
         r.takeDown(e.id);
@@ -427,6 +466,7 @@ int main(int argc, char** argv) {
     part("threads", [&] { threads(photo); });
     part("three years", [&] { threeYears(photo); });
 #ifdef __linux__
+    part("power cut", [&] { powerCut(photo); });
     part("kills", [&] { kills(); });
     part("full disk", [&] { fullDisk(photo); });
 #endif

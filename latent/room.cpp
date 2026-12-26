@@ -1,6 +1,7 @@
 // Rows and files agree because files come first: a new file is flushed to the disk before the transaction that names it
 // commits, and a file is deleted only after the transaction that forgets it has. A crash can therefore only leave files
-// without a row, and sweep() removes those on open.
+// without a row, and sweep() removes those on open. The one exception are negatives, which may count before the disk has all of them:
+// a file ID.fresh stands beside them that long, flushed before the transaction, and recover() looks at those on open.
 //
 // SQLite writes a WAL: a commit then waits for the disk once instead of three times (10 ms against 32 on a busy laptop),
 // and choices are committed as they are made. The exclusive lock spares WAL its shared memory, so it works on any disk.
@@ -14,6 +15,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <random>
@@ -146,6 +148,7 @@ struct Room::State {
     mutable std::mutex lock;  // around every use of db
 
     fs::path negative(Id id) const { return negatives / (std::to_string(id) + ".negative"); }
+    fs::path fresh(Id id) const { return negatives / (std::to_string(id) + ".fresh"); }  // Density 0.2.0 leaves such a file alone
     fs::path look(Id id) const { return negatives / (std::to_string(id) + ".jpg"); }
     fs::path print(Id id) const { return prints / (std::to_string(id) + ".jpg"); }
     fs::path small(Id id) const { return prints / (std::to_string(id) + "-small.jpg"); }
@@ -204,7 +207,9 @@ struct Room::State {
     }
 
     void open();
+    void recover();
     void sweep();
+    void settle(Id id) const;  // `lock` isn't needed
 };
 
 void Room::State::open() {
@@ -231,7 +236,39 @@ void Room::State::open() {
     db.exec("commit; pragma journal_mode = wal; pragma synchronous = full");
     for (const fs::path& d : {originals, negatives, prints}) fs::create_directory(d);
     if (fresh) disk::flushFolder(folder);
+    recover();
     sweep();
+}
+
+void Room::State::settle(Id id) const {
+    std::error_code ec;
+    if (!fs::exists(fresh(id), ec)) return;
+    try {
+        disk::flush(negative(id));
+        disk::flushFolder(negatives);
+    } catch (const std::runtime_error&) {
+        if (fs::exists(negative(id), ec)) throw;  // it left the bin meanwhile
+    }
+    fs::remove(fresh(id), ec);
+}
+
+// The program or the power ended before a negative was settled.
+void Room::State::recover() {
+    std::vector<Id> found;
+    for (const auto& e : fs::directory_iterator(negatives)) {
+        const std::string name = disk::name(e.path());
+        Id id = 0;
+        const auto [rest, wrong] = std::from_chars(name.data(), name.data() + name.size(), id);
+        if (wrong == std::errc{} && id > 0 && name == disk::name(fresh(id))) found.push_back(id);
+    }
+    for (const Id id : found) {
+        if (db.number("select ready from negatives where id = ?", {id})) try {
+                verifyNegative(negative(id));
+            } catch (const std::runtime_error&) {  // sweep() takes the files. One with a print was settled, so it can't be this
+                db.run("update negatives set ready = 0 where id = ? and not exists (select 1 from prints where negative = negatives.id)", {id});
+            }
+        try { settle(id); } catch (const std::runtime_error&) {}  // the next time
+    }
 }
 
 // Removes files no row knows, and only those with names the room gives (or the darkroom, on their way in).
@@ -363,6 +400,7 @@ void Room::finishNegative(Id negative, int width, int height, int emulsion, uint
     if (info.width != width || info.height != height) throw std::invalid_argument("The negative's file has another size");
     std::error_code ec;
     if (const auto n = fs::file_size(s_->look(negative), ec); ec || !n) throw std::runtime_error("The negative's small picture is missing.");
+    if (!fs::exists(s_->fresh(negative), ec)) disk::flush(s_->negative(negative));
     disk::flush(s_->look(negative));
     disk::flushFolder(s_->negatives);
     std::lock_guard g(s_->lock);
@@ -373,6 +411,13 @@ void Room::finishNegative(Id negative, int width, int height, int emulsion, uint
     change.commit();
 }
 
+void Room::startNegative(Id negative) {
+    std::ofstream(s_->fresh(negative)).close();
+    disk::flush(s_->fresh(negative));
+    disk::flushFolder(s_->negatives);
+}
+void Room::settle(Id negative) { s_->settle(negative); }
+
 Clip Room::addPrint(Id clip, const Adjust& a, int paper, int width, int height, const fs::path& full, const fs::path& small, const Day& today) {
     checkDay(today);
     std::error_code ec;
@@ -380,6 +425,7 @@ Clip Room::addPrint(Id clip, const Adjust& a, int paper, int width, int height, 
         if (const auto n = fs::file_size(p, ec); ec || !n) throw std::runtime_error("The print " + disk::name(p) + " is missing.");
         disk::flush(p);
     }
+    if (const auto c = this->clip(clip)) s_->settle(c->negative);
     std::lock_guard g(s_->lock);
     Change change(s_->db);
     const Clip c = s_->need(clip);

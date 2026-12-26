@@ -5,13 +5,14 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
-#include <iterator>
 #include <libraw/libraw.h>
 #include <memory>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <vector>
 
 namespace {
-using Bytes = std::vector<uint8_t>;
+using film::Bytes, film::eachRow;
 
 bool save(const std::string &path, const std::vector<const Bytes *> &parts) {
     FILE *f = fopen(path.c_str(), "wb"); if (!f) return false;
@@ -20,6 +21,12 @@ bool save(const std::string &path, const std::vector<const Bytes *> &parts) {
 }
 
 // ---- writing
+
+// One piece after the other, and room for the picture behind them.
+void join(Bytes &out, const std::vector<const Bytes *> &parts, size_t picture) {
+    size_t n = picture, at = 0; for (auto *p : parts) n += p->size();
+    out.resize(n); for (auto *p : parts) memcpy(&out[at], p->data(), p->size()), at += p->size();
+}
 
 struct Tags {
     struct Tag { uint16_t id, type; uint32_t count; Bytes data; };
@@ -42,7 +49,7 @@ struct Tags {
         uint16_t n = all.size(); add(d, &n, 2);
         for (auto &t : all) {
             add(d, &t.id, 2); add(d, &t.type, 2); add(d, &t.count, 4);
-            if (t.data.size() <= 4) { Bytes v = t.data; v.resize(4); add(d, v.data(), 4); }
+            if (t.data.size() <= 4) { Bytes v = t.data; v.resize(4, 0); add(d, v.data(), 4); }
             else { uint32_t o = far + more.size(); add(d, &o, 4); add(more, t.data.data(), t.data.size()); if (more.size() & 1) more.push_back(0); }
         }
         uint32_t none = 0; add(d, &none, 4); add(d, more.data(), more.size()); return d;
@@ -57,7 +64,7 @@ struct Dng {
     void set(size_t o, uint32_t v) { for (int k = 0; k < 4; k++) b[o + k] = v >> 8 * (big ? 3 - k : k); }
     bool load(const std::string &path, size_t most = 0) {
         std::ifstream f(path, std::ios::binary); if (!f) return false;
-        if (most) { b.resize(most); f.read((char *)b.data(), most); b.resize(f.gcount()); } else b.assign(std::istreambuf_iterator<char>(f), {});
+        if (most) { b.resize(most); f.read((char *)b.data(), most); b.resize(f.gcount()); } else { f.seekg(0, std::ios::end); b.resize(std::max<std::streamoff>(f.tellg(), 0)); f.seekg(0); f.read((char *)b.data(), b.size()); b.resize(f.gcount()); }
         if (b.size() < 8 || (memcmp(b.data(), "II*\0", 4) && memcmp(b.data(), "MM\0*", 4))) return false;
         big = b[0] == 'M'; return true;
     }
@@ -98,14 +105,14 @@ Original lookAt(const std::string &path) {
     Dng d; double m[9], w[3]; return d.load(path, 4 << 20) && d.wrong(m, w) ? Original::wrongColour : Original::dng;
 }
 
-std::string repairColour(const std::string &dng, const std::string &out) {
+std::string repairColour(const std::string &dng, Bytes &out) {
     Dng d; double m[9], w[3]; if (!d.load(dng) || !d.wrong(m, w)) return "This DNG's colour tags need no repair.";
     for (int id : {50721, 50722}) if (size_t o = d.find(id))      // both the same: the as-shot white belongs to one light only
         for (int k = 0; k < 9; k++) { d.set(o + 8 * k, (uint32_t)(int32_t)std::lround(m[k] * w[k / 3] * 1e5)); d.set(o + 8 * k + 4, 100000); }
-    return save(out, {&d.b}) ? "" : "Cannot write " + out;
+    out = std::move(d.b); return "";
 }
 
-std::string wrapAsDng(const std::string &path, const std::string &out) {
+std::string wrapAsDng(const std::string &path, Bytes &out) {
     auto raw = std::make_unique<LibRaw>(); int e = raw->open_file(path.c_str()); if (!e) e = raw->unpack();
     if (e) return std::string("Cannot read this RAW file: ") + libraw_strerror(e);
     auto &d = raw->imgdata; auto &c = d.color; auto &s = d.sizes;
@@ -131,20 +138,22 @@ std::string wrapAsDng(const std::string &path, const std::string &out) {
     // header, directory, Exif directory, picture; the sizes don't depend on the offsets, so a first pass finds those
     Bytes head = {'I', 'I', 42, 0, 8, 0, 0, 0}, dir = t.at(8); const uint32_t exif = 8 + dir.size(); Bytes ex = x.at(exif); const uint32_t data = (exif + ex.size() + 15) / 16 * 16;
     for (auto &g : t.all) { if (g.id == 273) memcpy(g.data.data(), &data, 4); if (g.id == 34665) memcpy(g.data.data(), &exif, 4); }
-    dir = t.at(8); ex.resize(data - exif);
-    Bytes px((size_t)w * h * 2);
-    for (uint32_t y = 0; y < h; y++) memcpy(&px[(size_t)y * w * 2], (const char *)d.rawdata.raw_image + (size_t)(y + s.top_margin) * s.raw_pitch + s.left_margin * 2, w * 2);
-    return save(out, {&head, &dir, &ex, &px}) ? "" : "Cannot write " + out;
+    dir = t.at(8); ex.resize(data - exif, 0);
+    join(out, {&head, &dir, &ex}, (size_t)w * h * 2);
+    eachRow(h, [&](int y, int) { memcpy(&out[data + (size_t)y * w * 2], (const char *)d.rawdata.raw_image + (size_t)(y + s.top_margin) * s.raw_pitch + s.left_margin * 2, w * 2); });
+    return "";
 }
 
 // A picture without a sensor: linear sRGB as the camera's colours, each pixel keeping the one a Bayer sensor would. `kelvin`
-// is the light that reads as white in it, `most` the value where the sensor is full.
-std::string lightAsDng(const std::string &light, const std::string &out) {
+// is the light that reads as white in it, `most` the value where the sensor is full. A "LIGHT2" has those numbers already.
+std::string lightAsDng(const std::string &light, Bytes &out) {
     FILE *f = fopen(light.c_str(), "rb"); if (!f) return "Cannot open " + light;
-    int w = 0, h = 0; double kelvin = 0, most = 0; char line[128] = {};
-    bool ok = fgets(line, sizeof line, f) && sscanf(line, "LIGHT1 %d %d %lf %lf", &w, &h, &kelvin, &most) == 4 && w > 0 && h > 0 && (int64_t)w * h <= 400000000 && most > 0;
-    std::vector<float> v; if (ok) { v.resize((size_t)w * h * 3); ok = fread(v.data(), 4, v.size(), f) == v.size(); } fclose(f);
-    if (!ok) return "This is not a picture of light.";
+    int kind = 0, w = 0, h = 0; double kelvin = 0, most = 0; char line[128] = {}; struct stat about{};
+    bool ok = fgets(line, sizeof line, f) && sscanf(line, "LIGHT%d %d %d %lf %lf", &kind, &w, &h, &kelvin, &most) == 5 && (kind == 1 || kind == 2) && w > 0 && h > 0 && (int64_t)w * h <= 400000000 && most > 0 && !fstat(fileno(f), &about);
+    const size_t start = ok ? ftello(f) : 0, size = start + (size_t)w * h * (kind == 1 ? 12 : 2); ok = ok && (uint64_t)about.st_size >= size;
+    void *const file = ok ? mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fileno(f), 0) : MAP_FAILED; fclose(f);
+    if (file == MAP_FAILED) return "This is not a picture of light.";
+    const auto close = [size](void *p) { munmap(p, size); }; const std::unique_ptr<void, decltype(close)> open(file, close); const char *const v = (const char *)file + start;
     if (!(kelvin >= 1667 && kelvin <= 25000)) kelvin = 4300;
     // white of that light on the Planckian locus (Kim et al. 2002), then Bradford from there to D65 and to linear sRGB
     const double t = 1000 / kelvin, x = kelvin <= 4000 ? ((-.2661239 * t - .2343589) * t + .8776956) * t + .179910 : ((-3.0258469 * t + 2.1070379) * t + .2226347) * t + .240390;
@@ -164,15 +173,19 @@ std::string lightAsDng(const std::string &light, const std::string &out) {
     d.fractions(50721, m, true); d.fractions(50728, {1, 1, 1}); d.shorts(50778, {21});
     Bytes head = {'I', 'I', 42, 0, 8, 0, 0, 0}, dir = d.at(8); const uint32_t data = (8 + dir.size() + 15) / 16 * 16;
     for (auto &g : d.all) if (g.id == 273) memcpy(g.data.data(), &data, 4);
-    dir = d.at(8); dir.resize(data - 8); Bytes px((size_t)w * h * 2);
-    for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
-        const uint16_t q = (uint16_t)(std::clamp(v[((size_t)j * w + i) * 3 + (j & 1) + (i & 1)] / most, 0., 1.) * 65535 + .5); memcpy(&px[((size_t)j * w + i) * 2], &q, 2);
-    }
-    return save(out, {&head, &dir, &px}) ? "" : "Cannot write " + out;
+    dir = d.at(8); dir.resize(data - 8, 0); join(out, {&head, &dir}, (size_t)w * h * 2);
+    eachRow(h, [&](int j, int) {
+        if (kind == 2) { memcpy(&out[data + (size_t)j * w * 2], v + (size_t)j * w * 2, (size_t)w * 2); return; }
+        for (int i = 0; i < w; i++) {
+            float x; memcpy(&x, v + (((size_t)j * w + i) * 3 + (j & 1) + (i & 1)) * 4, 4);
+            const uint16_t q = lightNumber(x, most); memcpy(&out[data + ((size_t)j * w + i) * 2], &q, 2);
+        }
+    });
+    return "";
 }
 
-std::string smallDng(const std::string &path, const std::string &out) {
-    auto raw = std::make_unique<LibRaw>(); int e = raw->open_file(path.c_str()); if (!e) e = raw->unpack();
+std::string smallDng(const Raw &from, const std::string &out) {
+    auto raw = std::make_unique<LibRaw>(); int e = from.made.empty() ? raw->open_file(from.path.c_str()) : raw->open_buffer(from.made.data(), from.made.size()); if (!e) e = raw->unpack();
     if (e) return std::string("Cannot read this RAW file: ") + libraw_strerror(e);
     auto &d = raw->imgdata; auto &c = d.color; auto &s = d.sizes;
     if (!d.rawdata.raw_image || d.idata.colors != 3 || d.idata.filters < 1000) return "Choose a sensor RAW original with a Bayer sensor.";
@@ -208,6 +221,6 @@ std::string smallDng(const std::string &path, const std::string &out) {
     x.shorts(34855, {(uint16_t)std::clamp(d.other.iso_speed, 0.f, 65535.f)});
     Bytes head = {'I', 'I', 42, 0, 8, 0, 0, 0}, dir = t.at(8); const uint32_t exif = 8 + dir.size(); Bytes ex = x.at(exif); const uint32_t data = (exif + ex.size() + 15) / 16 * 16;
     for (auto &g : t.all) { if (g.id == 273) memcpy(g.data.data(), &data, 4); if (g.id == 34665) memcpy(g.data.data(), &exif, 4); }
-    dir = t.at(8); ex.resize(data - exif); Bytes all(px.size() * 2); memcpy(all.data(), px.data(), all.size());
+    dir = t.at(8); ex.resize(data - exif, 0); Bytes all(px.size() * 2); memcpy(all.data(), px.data(), all.size());
     return save(out, {&head, &dir, &ex, &all}) ? "" : "Cannot write " + out;
 }

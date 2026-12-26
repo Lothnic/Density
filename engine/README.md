@@ -18,9 +18,39 @@ make -C engine/native -j4 check     # engine/build/native/density-engine
 On Linux x86-64, the CMake target `density-engine` invokes the same Makefile. Building `density_bridge` copies the
 executable to `godot/bin`. Godot exports it beside `libdensity.so` for both the Debian package and Linux archive.
 
+`check` first compares the table that turns film density into 8-bit values with the functions it stands for ([test_tone.cpp](test_tone.cpp)).
+
 The smoke test runs the executable alone in a temporary folder and checks previews, all three renders and progressive row
 delivery. The [comparison](compare/README.md) runs two renderers side by side: its pictures are those of v0.1.1 to the byte on
 the PC it was made on (RTX 4060, driver 580.196.07).
+
+[density-lab](lab/README.md) develops one photo with any renderers and shows how long they take and how the pictures differ.
+Where the time goes, and what could make it faster: [performance.md](performance.md).
+
+## Grain
+
+`DENSITY_ENGINE_GRAIN` chooses how `develop` makes the grain. An unknown value ends with code 2.
+
+| Value | |
+|---|---|
+| `exact`, or not set | Every crystal. The bytes of v0.1.1 |
+| `fast` | Only the crystals that develop, from the same distributions ([developed.h](native/developed.h)): the same film, other grains. A cell's crystals also depend on its light, so two exposures of one photo have similar crystals, not the same |
+| `statistics` | No crystals: what they give on average, and noise as strong, as coarse and as uneven as theirs, worked out from the film's coatings ([statistics.cpp](native/statistics.cpp)). For quick results, weak cards, and computers without one |
+
+`density-engine pace` prints `pace SECONDS`, an estimate of how long this card needs for the crystals of a 36 x 24 mm frame. It takes
+half a second. How long a photo really takes depends on its light too: crystals that develop take longer. Without a card it ends with code 1.
+
+`make -C engine/native light-test` builds `engine/build/native/light-test`. It compares, bit by bit, the light that the card spreads with the whole
+picture in its memory ([light_card.cpp](native/light_card.cpp)) with the light in blocks, which a card without room for that uses.
+`DENSITY_ENGINE_LIGHT=blocks` forces the blocks; the smoke test develops every film both ways.
+
+## Opened before it is asked for
+
+`density-engine ready FILM PHOTO` opens the photo, starts the card, prints `ready` and waits for a line on stdin: `FILM STOPS SEED OUT`. Then it goes on
+like `develop`, with the same bytes. The film may be another one than it was started with. It leaves after a minute, when stdin ends, or at once if the computer has less
+than 600 MB free. The light of the scene waits in memory too if there is room for it: 900 MB and 16 bytes a pixel, 1.3 GB for 24 MP. While it waits, the
+kernel ends it before other programs when memory runs out. Density starts one when a photo's strips are shown for choosing, and for the next photo in the queue
+([guest.cpp](../latent/guest.cpp)). Of a JPEG, which the engine can't open, Density then writes the light first.
 
 ## Use in Density
 

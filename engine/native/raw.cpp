@@ -2,11 +2,14 @@
 // LibRaw opens and unpacks the file. Everything after that is written out here, because the last bit depends on the order of
 // operations and on where a multiplication and an addition are rounded once (std::fma).
 #include "film.h"
+#include "memory.h"
 #include "rows.h"
 #include <array>
 #include <bit>
+#include <climits>
 #include <cmath>
 #include <cstring>
+#include <fcntl.h>
 #include <libraw/libraw.h>
 #include <memory>
 #include <optional>
@@ -21,7 +24,7 @@ const char *const notBayer = "Choose a sensor RAW original in Bayer DNG format."
 
 // ---- the file's own directories
 
-struct Bytes {
+struct Contents {
     const uint8_t *p = nullptr; size_t n = 0; bool big = false;
     uint32_t get(uint64_t o, int size) const {
         if (o > n || n - o < (size_t)size) throw Error(damaged);
@@ -31,7 +34,7 @@ struct Bytes {
 };
 
 struct Directory {
-    Bytes file; int seen = 0; uint32_t width = 0, height = 0; bool pixels = false;      // pixels: the main picture is already RGB
+    Contents file; int seen = 0; uint32_t width = 0, height = 0; bool pixels = false;      // pixels: the main picture is already RGB
     uint64_t lens = 0;                                                                  // OpcodeList3 of the main picture's directory; the first directory's does not count
     bool planes = false;                                                                // CFAPlaneColor gives the numbers in CFAPattern another meaning than red, green, blue or blue, green, red
     uint32_t picture = 0;                                                               // where the main picture's directory begins
@@ -103,9 +106,9 @@ struct Directory {
 // on deltas (0.21 wraps around below zero, 0.22 on ARM stops at zero), so a file with deltas is read here. Without deltas LibRaw's numbers stay.
 struct Levels {
     struct Own { uint32_t at = 0, black = 0, rows = 0, columns = 0; bool given = false, deltas = false; std::vector<uint32_t> cell; };
-    Bytes file; std::vector<Own> each; uint32_t rows = 0, columns = 0;      // one per directory, in the order LibRaw meets them; the size of the cells carries over to the next directory
+    Contents file; std::vector<Own> each; uint32_t rows = 0, columns = 0;      // one per directory, in the order LibRaw meets them; the size of the cells carries over to the next directory
 
-    explicit Levels(const Bytes &b) : file(b) { for (uint32_t at = file.get(4, 4); at;) { visit(at); at = file.get(uint64_t(at) + 2 + 12ull * file.get(at, 2), 4); } }
+    explicit Levels(const Contents &b) : file(b) { for (uint32_t at = file.get(4, 4); at;) { visit(at); at = file.get(uint64_t(at) + 2 + 12ull * file.get(at, 2), 4); } }
 
     static uint32_t level(double v) { return !(v > 0) ? 0 : v >= 4294967295. ? 4294967295u : (uint32_t)v; }        // never below zero
     // One number of a tag, whatever its type. Behind the end of the file every bit is one, and a single byte is -1.
@@ -158,11 +161,42 @@ struct Mapped {
     Mapped(const Mapped &) = delete;
 };
 
+// LibRaw takes the numbers of an uncompressed DNG one by one. If they lie there as 16 bits each, several threads copy them instead.
+class Reader : public LibRaw {
+    Contents file;
+    void copy() { const size_t row = 2 * size_t(imgdata.sizes.raw_width); eachRow(imgdata.sizes.raw_height, [&](int y, int) { memcpy((uint8_t *)imgdata.rawdata.raw_image + y * row, file.p + libraw_internal_data.unpacker_data.data_offset + y * row, row); }); }
+public:
+    int open(const Contents &f) { file = f; return open_buffer(f.p, f.n); }
+    int unpack() {
+        libraw_decoder_info_t how{}; const auto &u = libraw_internal_data.unpacker_data; const uint64_t size = 2 * uint64_t(imgdata.sizes.raw_width) * imgdata.sizes.raw_height; bool plain = true;
+        if (std::endian::native == std::endian::little && !get_decoder_info(&how) && how.decoder_name && !strcmp(how.decoder_name, "packed_dng_load_raw()") && u.tile_length >= INT_MAX && u.tiff_bps == 16 && u.tiff_samples == 1 && u.order == 0x4949
+            && imgdata.sizes.raw_width >= imgdata.sizes.width + imgdata.sizes.left_margin && imgdata.idata.filters && u.data_offset > 0 && (uint64_t)u.data_offset <= file.n && size <= file.n - (uint64_t)u.data_offset) {
+            for (int i = 0; i < 65536; i++) plain &= imgdata.color.curve[i] == i;
+            if (plain) load_raw = static_cast<void (LibRaw::*)()>(&Reader::copy);
+        }
+        return LibRaw::unpack();
+    }
+    bool wrong() const { return libraw_internal_data.unpacker_data.data_error; }
+    bool rawColour() const { return libraw_internal_data.internal_output_params.raw_color; }
+};
+}
+
+// A DNG that is open and unpacked. The test and the light share it: both steps take longer than what they do with the numbers.
+struct Opened { std::optional<Mapped> map; Contents file; std::unique_ptr<Reader> raw; std::optional<Directory> list; };
+
+namespace {
+// The file's bytes, wherever they are.
+void find(const Raw &from, Opened &o) {
+    if (!from.made.empty()) { o.file = {from.made.data(), from.made.size()}; return; }
+    const int fd = open(from.path.c_str(), O_RDONLY); if (fd < 0) return;
+    struct stat about{}; if (!fstat(fd, &about) && about.st_size > 0) { o.map.emplace(fd, about.st_size); if (o.map->p) o.file = {o.map->p, o.map->n}; }
+    close(fd);
+}
+
 // ---- colour
 
 struct V3 { float x, y, z; float operator[](int k) const { return k == 0 ? x : k == 1 ? y : z; } };
 struct M3 { V3 row[3]; float at(int i, int j) const { return row[i][j]; } };
-V3 operator*(V3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
 V3 operator/(V3 a, float s) { return {a.x / s, a.y / s, a.z / s}; }
 float dot(V3 a, V3 b) { return a.z * b.z + (a.x * b.x + a.y * b.y); }
 V3 cross(V3 a, V3 b) { return {std::fma(-a.z, b.y, a.y * b.z), std::fma(-a.x, b.z, a.z * b.x), std::fma(-a.y, b.x, a.x * b.y)}; }
@@ -245,8 +279,10 @@ Vignette vignetteOf(const uint8_t *p, size_t n, int w, int h, int flip) {
 
 uint16_t clip(int v) { return (uint16_t)std::clamp(v, 0, 65535); }
 
+using Numbers = std::vector<uint16_t, Uncleared<uint16_t>>;
+
 struct Sensor {
-    int w = 0, h = 0; uint32_t filters = 0; std::vector<uint16_t> px;   // one number per pixel, 0 = black, 65535 = white
+    int w = 0, h = 0; uint32_t filters = 0; Numbers px;   // one number per pixel, 0 = black, 65535 = white
     int colour(int y, int x) const { return filters >> (((y << 1 & 14) | (x & 1)) << 1) & 3; }      // 0 red, 1 green, 2 blue, 3 the green of the blue rows
 };
 
@@ -295,14 +331,15 @@ void levelled(std::array<float, 4> &weight) {
 
 // `weight`: white balance, changed to the one used; `grey` asks for the grey world's. `trim`: take the picture's own largest number for white if it is not below this part of white.
 Sensor sensorOf(const libraw_data_t &d, std::array<float, 4> &weight, bool grey, float trim) {
-    const auto &z = d.sizes; Sensor s{z.width, z.height, d.idata.filters, std::vector<uint16_t>(size_t(z.width) * z.height)};
+    const auto &z = d.sizes; Sensor s{z.width, z.height, d.idata.filters, Numbers(size_t(z.width) * z.height)};
     const Black black(d.color, s.filters); const uint16_t *raw = d.rawdata.raw_image; const size_t pitch = z.raw_pitch / 2;
     const int rows = std::min<int>(z.raw_height - z.top_margin, s.h), columns = std::min<int>(z.raw_width - z.left_margin, s.w);
     std::vector<uint16_t> largest(std::max(s.h, 1));
-    eachRow(rows, [&](int y, int) {
-        const uint16_t *in = raw + pitch * (y + z.top_margin) + z.left_margin; uint16_t *out = &s.px[size_t(y) * s.w], most = 0;
-        const uint16_t b[2] = {(uint16_t)black.channel[s.colour(y, 0)], (uint16_t)black.channel[s.colour(y, 1)]};
-        for (int x = 0; x < columns; x++) { out[x] = in[x] > b[x & 1] ? in[x] - b[x & 1] : 0; most = std::max(most, out[x]); }
+    eachRow(s.h, [&](int y, int) {
+        uint16_t *__restrict out = &s.px[size_t(y) * s.w], most = 0; if (y >= rows) { std::fill(out, out + s.w, 0); return; }
+        const uint16_t *in = raw + pitch * (y + z.top_margin) + z.left_margin, even = (uint16_t)black.channel[s.colour(y, 0)], odd = (uint16_t)black.channel[s.colour(y, 1)];
+        for (int x = 0; x < columns; x++) { const uint16_t b = x & 1 ? odd : even; out[x] = in[x] > b ? in[x] - b : 0; most = std::max(most, out[x]); }
+        for (int x = columns; x < s.w; x++) out[x] = 0;
         largest[y] = most; });
     uint32_t white = d.color.maximum - (uint32_t)black.common; const uint16_t most = *std::max_element(largest.begin(), largest.end());
     if (trim > 0 && most && most < white && !(trim * (float)white >= (float)most)) white = most;
@@ -313,7 +350,8 @@ Sensor sensorOf(const libraw_data_t &d, std::array<float, 4> &weight, bool grey,
     if (white) for (int k = 0; k < 4; k++) scale[k] = weight[k] * 65535.f / (float)white;
     eachRow(s.h, [&](int y, int) {
         uint16_t *p = &s.px[size_t(y) * s.w]; const float f[2] = {scale[s.colour(y, 0)], scale[s.colour(y, 1)]};
-        for (int x = 0; x < s.w; x++) if (p[x]) p[x] = clip((int)((float)(p[x] - (black.rows ? black.cell[y % black.rows * black.columns + x % black.columns] : 0)) * f[x & 1])); });
+        if (!black.rows) { for (int x = 0; x < s.w; x++) p[x] = clip((int)((float)p[x] * (x & 1 ? f[1] : f[0]))); return; }
+        for (int x = 0; x < s.w; x++) if (p[x]) p[x] = clip((int)((float)(p[x] - black.cell[y % black.rows * black.columns + x % black.columns]) * f[x & 1])); });
     s.filters &= ~((s.filters & 0x55555555) << 1);                      // from here on both greens are 1
     return s;
 }
@@ -328,83 +366,124 @@ struct Lab {
         for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) { xyz[i][j] = 0; for (int k = 0; k < 3; k++) xyz[i][j] += (float)(toXyz[i][k] * camera[k][j] / (double)white[i]); }
         for (int i = 0; i < 65536; i++) { const float r = (float)i / 65535.f; root[i] = r > .008856f ? std::pow(r, 1 / 3.f) : std::fma(r, 7.787f, 16 / 116.f); }
     }
-    void of(const uint16_t *rgb, int16_t *lab) const {
-        float f[3]; for (int i = 0; i < 3; i++) f[i] = root[clip((int)std::fma(xyz[i][2], (float)rgb[2], std::fma(xyz[i][1], (float)rgb[1], std::fma(xyz[i][0], (float)rgb[0], .5f))))];
-        lab[0] = (int16_t)(int)(64 * std::fma(116.f, f[1], -16.f)); lab[1] = (int16_t)(int)((f[0] - f[1]) * 32000.f); lab[2] = (int16_t)(int)((f[1] - f[2]) * 12800.f);
+    // Pixels from..to of one row, plane by plane. `work` has room for a row.
+    void of(const uint16_t *const (&rgb)[3], int16_t *const (&lab)[3], int from, int to, std::vector<float> (&work)[3]) const {
+        for (int i = 0; i < 3; i++) {
+            const uint16_t *r = rgb[0], *g = rgb[1], *b = rgb[2]; float *__restrict f = work[i].data(); const float *m = xyz[i], x = m[0], y = m[1], z = m[2]; int at[64];
+            for (int s = from; s < to; s += 64) {
+                const int n = std::min(64, to - s);
+                for (int k = 0; k < n; k++) at[k] = std::clamp((int)std::fma(z, (float)b[s + k], std::fma(y, (float)g[s + k], std::fma(x, (float)r[s + k], .5f))), 0, 65535);
+                for (int k = 0; k < n; k++) f[s + k] = root[at[k]];
+            }
+        }
+        const float *x = work[0].data(), *y = work[1].data(), *z = work[2].data(); int16_t *__restrict l = lab[0], *__restrict a = lab[1], *__restrict b = lab[2];
+        for (int k = from; k < to; k++) { l[k] = (int16_t)(int)(64 * std::fma(116.f, y[k], -16.f)); a[k] = (int16_t)(int)((x[k] - y[k]) * 32000.f); b[k] = (int16_t)(int)((y[k] - z[k]) * 12800.f); }
     }
 };
 
 constexpr int EDGE = 5, BAND = 64;      // the outer 5 pixels take the mean of their neighbours
 
-void border(const Sensor &s, int y, int x, uint16_t *out) {
-    unsigned sum[3] = {}, n[3] = {};
+struct Picture16 { int w, h; Numbers px[3]; };     // red, green and blue apart, so that a row of one of them is worked on many pixels at a time
+
+void border(const Sensor &s, int y, int x, Picture16 &o) {
+    unsigned sum[3] = {}, n[3] = {}; const size_t at = size_t(y) * s.w + x;
     for (int j = std::max(y - 1, 0); j <= std::min(y + 1, s.h - 1); j++) for (int i = std::max(x - 1, 0); i <= std::min(x + 1, s.w - 1); i++) { const int c = s.colour(j, i); sum[c] += s.px[size_t(j) * s.w + i]; n[c]++; }
-    for (int c = 0; c < 3; c++) out[c] = n[c] ? sum[c] / n[c] : 0;
-    out[s.colour(y, x)] = s.px[size_t(y) * s.w + x];
+    for (int c = 0; c < 3; c++) o.px[c][at] = n[c] ? sum[c] / n[c] : 0;
+    o.px[s.colour(y, x)][at] = s.px[at];
 }
 
-struct Guess {                          // one band of rows, both directions
-    std::vector<uint16_t> green[2], rgb[2]; std::vector<int16_t> lab[2]; std::vector<uint8_t> alike[2];
-    void make(int w) { const size_t n = size_t(BAND + 6) * w; if (green[0].size() != n) for (int d = 0; d < 2; d++) { green[d].resize(n); rgb[d].resize(3 * n); lab[d].resize(3 * n); alike[d].resize(n); } }
+// The last rows of both guesses, 0 along the row and 1 along the column: no more than the steps below look back, so that they stay in the cache.
+struct Guess {
+    static constexpr int kept = 8; int w = 0; std::vector<uint16_t> rgb[2][3]; std::vector<int16_t> lab[2][3]; std::vector<uint8_t> alike[2]; std::vector<float> work[3];
+    void make(int width) {
+        if (w == width) return;
+        w = width; const size_t n = size_t(kept) * w; for (auto &v : work) v.resize(w);
+        for (int d = 0; d < 2; d++) { alike[d].resize(n); for (int c = 0; c < 3; c++) rgb[d][c].resize(n), lab[d][c].resize(n); }
+    }
+    size_t at(int y) const { return size_t(y & kept - 1) * w; }
 };
 
-std::vector<uint16_t> demosaic(const Sensor &s, const Lab &toLab) {
-    const int w = s.w, h = s.h; std::vector<uint16_t> out(3 * size_t(w) * h); std::vector<Guess> guesses(threadsFor((h + BAND - 1) / BAND));
+// The guesses of green in a row of the sensor; its own green stands at `green`, 0 or 1, and every second pixel from there.
+void greenRow(const uint16_t *p, int w, int green, uint16_t *__restrict across, uint16_t *__restrict down) {
+    const uint16_t *up = p - w, *up2 = up - w, *below = p + w, *below2 = below + w;
+    const auto guess = [](int a, int own, int b, int far) { return (uint16_t)std::clamp(((a + own + b) * 2 - far) >> 2, std::min(a, b), std::max(a, b)); };
+    #pragma clang loop vectorize(enable)
+    for (int x = 2; x < w - 2; x++) {
+        const int own = p[x]; const bool is = (x & 1) == green; const uint16_t a = guess(p[x - 1], own, p[x + 1], p[x - 2] + p[x + 2]), d = guess(up[x], own, below[x], up2[x] + below2[x]);
+        across[x] = is ? p[x] : a; down[x] = is ? p[x] : d;
+    }
+}
+
+// The two other colours: `mine` is the one that shares the row with green. up, q and below are the guessed greens of three rows.
+void colourRow(const uint16_t *p, int w, int green, const uint16_t *up, const uint16_t *q, const uint16_t *below, uint16_t *__restrict mine, uint16_t *__restrict other) {
+    const uint16_t *a = p - w, *b = p + w;
+    for (int x = 3; x < w - 3; x++) {
+        const bool is = (x & 1) == green; const int own = p[x];
+        const uint16_t side = clip(own + ((p[x - 1] + p[x + 1] - q[x - 1] - q[x + 1]) >> 1)), tall = clip(own + ((a[x] + b[x] - up[x] - below[x]) >> 1));
+        const uint16_t corners = clip(q[x] + ((a[x - 1] + a[x + 1] + b[x - 1] + b[x + 1] - up[x - 1] - up[x + 1] - below[x - 1] - below[x + 1] + 1) >> 2));
+        mine[x] = is ? side : p[x]; other[x] = is ? tall : corners;
+    }
+}
+
+// How many of the four neighbours look like the pixel, for both guesses.
+void alikeRow(Guess &g, int y) {
+    const int w = g.w; const int16_t *l[2][3], *a[2][3], *b[2][3]; for (int d = 0; d < 2; d++) for (int k = 0; k < 3; k++) { const size_t at = g.at(y - 1 + k); l[d][k] = &g.lab[d][0][at]; a[d][k] = &g.lab[d][1][at]; b[d][k] = &g.lab[d][2][at]; }
+    uint8_t *__restrict across = &g.alike[0][g.at(y)], *__restrict down = &g.alike[1][g.at(y)];
+    for (int x = 4; x < w - 4; x++) {
+        unsigned light[2][4], hue[2][4];
+        for (int d = 0; d < 2; d++) {
+            const auto differ = [&](int k, int row, int at) { const unsigned u = unsigned(a[d][1][x] - a[d][row][at]), v = unsigned(b[d][1][x] - b[d][row][at]); light[d][k] = std::abs(l[d][1][x] - l[d][row][at]); hue[d][k] = u * u + v * v; };
+            differ(0, 1, x - 1); differ(1, 1, x + 1); differ(2, 0, x); differ(3, 2, x);
+        }
+        const unsigned mostLight = std::min(std::max(light[0][0], light[0][1]), std::max(light[1][2], light[1][3])), mostHue = std::min(std::max(hue[0][0], hue[0][1]), std::max(hue[1][2], hue[1][3]));
+        const auto count = [&](int d) { int n = 0; for (int k = 0; k < 4; k++) n += (light[d][k] <= mostLight) & (hue[d][k] <= mostHue); return (uint8_t)n; };
+        across[x] = count(0); down[x] = count(1);
+    }
+}
+
+void chooseRow(const Guess &g, int y, Picture16 &out) {
+    const uint8_t *v[2][3]; for (int d = 0; d < 2; d++) for (int k = 0; k < 3; k++) v[d][k] = &g.alike[d][g.at(y - 1 + k)];
+    const auto votes = [&](int d, int x) { int n = 0; for (int k = 0; k < 3; k++) n += v[d][k][x - 1] + v[d][k][x] + v[d][k][x + 1]; return n; };
+    for (int c = 0; c < 3; c++) {
+        const uint16_t *a = &g.rgb[0][c][g.at(y)], *b = &g.rgb[1][c][g.at(y)]; uint16_t *__restrict o = &out.px[c][size_t(y) * g.w];
+        for (int x = EDGE; x < g.w - EDGE; x++) { const int across = votes(0, x), down = votes(1, x); const uint16_t mean = (a[x] + b[x]) >> 1; o[x] = across > down ? a[x] : down > across ? b[x] : mean; }
+    }
+}
+
+Picture16 demosaic(const Sensor &s, const Lab &toLab) {
+    const int w = s.w, h = s.h; Picture16 out{w, h, {}}; for (auto &c : out.px) c.resize(size_t(w) * h);
+    std::vector<Guess> guesses(threadsFor((h + BAND - 1) / BAND));
     eachRow((h + BAND - 1) / BAND, [&](int band, int thread) {
         const int first = band * BAND, last = std::min(first + BAND, h);
-        for (int y = first; y < last; y++) for (int x = 0; x < w; x++) { if (x == EDGE && y >= EDGE && y < h - EDGE && w > 2 * EDGE) x = w - EDGE; border(s, y, x, &out[3 * (size_t(y) * w + x)]); }
+        for (int y = first; y < last; y++) for (int x = 0; x < w; x++) { if (x == EDGE && y >= EDGE && y < h - EDGE && w > 2 * EDGE) x = w - EDGE; border(s, y, x, out); }
         const int from = std::max(first, EDGE), to = std::min(last, h - EDGE); if (from >= to || w <= 2 * EDGE) return;
-        Guess &g = guesses[thread]; g.make(w); const auto at = [&](int y, int x) { return size_t(y - from + 3) * w + x; };
-
-        for (int y = from - 3; y < to + 3; y++) {
-            const uint16_t *p = &s.px[size_t(y) * w]; uint16_t *across = &g.green[0][at(y, 0)], *down = &g.green[1][at(y, 0)];
-            for (int x = 2; x < w - 2; x++) {
-                if (s.colour(y, x) == 1) { across[x] = down[x] = p[x]; continue; }
-                auto guess = [&](int step) { const int a = p[x - step], b = p[x + step]; return (uint16_t)std::clamp(((a + p[x] + b) * 2 - p[x - 2 * step] - p[x + 2 * step]) >> 2, std::min(a, b), std::max(a, b)); };
-                across[x] = guess(1); down[x] = guess(w);
+        Guess &g = guesses[thread]; g.make(w);
+        const auto green = [&](int y) { return s.colour(y, 0) == 1 ? 0 : 1; };
+        for (int y = from - 3; y < to + 3; y++) {               // each step follows the one before as closely as it can: it needs that one's next row
+            greenRow(&s.px[size_t(y) * w], w, green(y), &g.rgb[0][1][g.at(y)], &g.rgb[1][1][g.at(y)]);
+            if (const int r = y - 1; r >= from - 2) for (int d = 0; d < 2; d++) {
+                const size_t at = g.at(r); const int mine = s.colour(r, 1 - green(r)); auto &c = g.rgb[d];
+                colourRow(&s.px[size_t(r) * w], w, green(r), &c[1][g.at(r - 1)], &c[1][at], &c[1][g.at(r + 1)], &c[mine][at], &c[2 - mine][at]);
+                toLab.of({&c[0][at], &c[1][at], &c[2][at]}, {&g.lab[d][0][at], &g.lab[d][1][at], &g.lab[d][2][at]}, 3, w - 3, g.work);
             }
-        }
-        for (int d = 0; d < 2; d++) for (int y = from - 2; y < to + 2; y++) {
-            const uint16_t *p = &s.px[size_t(y) * w], *q = &g.green[d][at(y, 0)]; uint16_t *o = &g.rgb[d][3 * at(y, 0)]; int16_t *lab = &g.lab[d][3 * at(y, 0)];
-            for (int x = 3; x < w - 3; x++) {
-                uint16_t *c = o + 3 * x; const int own = s.colour(y, x); c[1] = q[x];
-                if (own == 1) {
-                    const int side = s.colour(y, x + 1);
-                    c[side] = clip(p[x] + ((p[x - 1] + p[x + 1] - q[x - 1] - q[x + 1]) >> 1));
-                    c[2 - side] = clip(p[x] + ((p[x - w] + p[x + w] - q[x - w] - q[x + w]) >> 1));
-                } else {
-                    c[own] = p[x];
-                    c[2 - own] = clip(q[x] + ((p[x - w - 1] + p[x - w + 1] + p[x + w - 1] + p[x + w + 1] - q[x - w - 1] - q[x - w + 1] - q[x + w - 1] - q[x + w + 1] + 1) >> 2));
-                }
-                toLab.of(c, lab + 3 * x);
-            }
-        }
-        for (int y = from - 1; y < to + 1; y++) for (int x = 4; x < w - 4; x++) {
-            const int step[4] = {-1, 1, -w, w}; unsigned light[2][4], hue[2][4];
-            for (int d = 0; d < 2; d++) { const int16_t *c = &g.lab[d][3 * at(y, x)];
-                for (int k = 0; k < 4; k++) { const int16_t *n = c + 3 * step[k]; const unsigned a = unsigned(c[1] - n[1]), b = unsigned(c[2] - n[2]); light[d][k] = std::abs(c[0] - n[0]); hue[d][k] = a * a + b * b; } }
-            const unsigned mostLight = std::min(std::max(light[0][0], light[0][1]), std::max(light[1][2], light[1][3])), mostHue = std::min(std::max(hue[0][0], hue[0][1]), std::max(hue[1][2], hue[1][3]));
-            for (int d = 0; d < 2; d++) { int n = 0; for (int k = 0; k < 4; k++) n += light[d][k] <= mostLight && hue[d][k] <= mostHue; g.alike[d][at(y, x)] = (uint8_t)n; }
-        }
-        for (int y = from; y < to; y++) for (int x = EDGE; x < w - EDGE; x++) {
-            int votes[2] = {}; for (int d = 0; d < 2; d++) for (int j = -1; j <= 1; j++) { const uint8_t *a = &g.alike[d][at(y + j, x)]; votes[d] += a[-1] + a[0] + a[1]; }
-            const uint16_t *a = &g.rgb[0][3 * at(y, x)], *b = &g.rgb[1][3 * at(y, x)]; uint16_t *o = &out[3 * (size_t(y) * w + x)];
-            for (int c = 0; c < 3; c++) o[c] = votes[0] > votes[1] ? a[c] : votes[1] > votes[0] ? b[c] : (a[c] + b[c]) >> 1;
+            if (y - 2 >= from - 1) alikeRow(g, y - 2);
+            if (y - 3 >= from) chooseRow(g, y - 3, out);
         }
     });
     return out;
 }
-
-struct Picture16 { int w, h; std::vector<uint16_t> px; };
 
 // DNG DefaultScale: rows or columns are repeated, not blended.
 void widen(Picture16 &p, double aspect) {
     if (aspect == 1 || !(aspect > 0)) return;
     const bool tall = aspect < 1; const int w = tall ? p.w : (int)std::fma((double)p.w, aspect, .5), h = tall ? (int)((double)p.h / aspect + .5) : p.h; const double step = tall ? aspect : 1 / aspect;
     std::vector<int> from(tall ? h : w); double at = 0; for (int &f : from) { f = (int)at; at += step; }
-    std::vector<uint16_t> o(3 * size_t(w) * h);
-    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) memcpy(&o[3 * (size_t(y) * w + x)], &p.px[3 * (tall ? size_t(from[y]) * p.w + x : size_t(y) * p.w + from[x])], 6);
-    p = {w, h, std::move(o)};
+    for (auto &c : p.px) {
+        Numbers o(size_t(w) * h);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) o[size_t(y) * w + x] = c[tall ? size_t(from[y]) * p.w + x : size_t(y) * p.w + from[x]];
+        c = std::move(o);
+    }
+    p.w = w; p.h = h;
 }
 
 // Where the upright pixel (x, y) stands in the sensor's own rows.
@@ -418,59 +497,90 @@ struct Upright {
 
 struct Look { Colour colour; Vignette lens; float noise, exposure; float whitest; };
 
-V3 lightOf(const uint16_t *p, const Look &k, int x, int y) {
-    const V3 s = {p[0] / 65535.f, p[1] / 65535.f, p[2] / 65535.f}, g = k.colour.gain; float b[3] = {s.x * g.x, s.y * g.y, s.z * g.z};
-    const float least = std::min({b[0], b[1], b[2]}), most = std::max({b[0], b[1], b[2]}), middle = b[2] + (b[0] + b[1]) - least - most;
-    for (int c = 0; c < 3; c++) b[c] = std::fma(std::clamp((s[c] + -.9f) * 12.5f, 0.f, 1.f), std::max(middle - b[c], 0.f), b[c]);        // a clipped channel follows the others
-    V3 c = k.colour.out * V3{b[0] / g.x, b[1] / g.y, b[2] / g.z}; float lens = 1;
-    if (k.lens.scale != 0) {
-        const float dx = (float)x + .5f - k.lens.cx, dy = (float)y + .5f - k.lens.cy, r = k.lens.scale * std::fma(dx, dx, dy * dy); float v = k.lens.k[4];
-        for (int i = 3; i >= 0; i--) v = std::fma(r, v, k.lens.k[i]);
-        lens = std::max(std::fmin(std::fma(r, v, 1.f), 8.f), .25f); c = c * lens;
+// The light of one row. These loops do the same for every pixel and keep the colours apart, so that the compiler can take eight at a time;
+// that changes no bit, since every number is still rounded by itself.
+void lightRow(const uint16_t *const (&p)[3], const Look &look, int w, int y, float *const (&o)[3]) {
+    const V3 g = look.colour.gain; const M3 m = look.colour.out; const Vignette v = look.lens; const bool shaded = v.scale != 0; const float whitest = look.whitest;
+    const uint16_t *red = p[0], *green = p[1], *blue = p[2]; float *__restrict o0 = o[0], *__restrict o1 = o[1], *__restrict o2 = o[2];
+    for (int x = 0; x < w; x++) {
+        const float s0 = red[x] / 65535.f, s1 = green[x] / 65535.f, s2 = blue[x] / 65535.f, b0 = s0 * g.x, b1 = s1 * g.y, b2 = s2 * g.z;
+        const float least = std::min(std::min(b0, b1), b2), most = std::max(std::max(b0, b1), b2), middle = b2 + (b0 + b1) - least - most;
+        const auto follow = [&](float s, float b) { return std::fma(std::clamp((s + -.9f) * 12.5f, 0.f, 1.f), std::max(middle - b, 0.f), b); };       // a clipped channel follows the others
+        const V3 c = {follow(s0, b0) / g.x, follow(s1, b1) / g.y, follow(s2, b2) / g.z}; V3 l; l.x = dot(m.row[0], c); l.y = dot(m.row[1], c); l.z = dot(m.row[2], c); float lens = 1;
+        if (shaded) {
+            const float dx = (float)x + .5f - v.cx, dy = (float)y + .5f - v.cy, r = v.scale * std::fma(dx, dx, dy * dy);
+            const float k = std::fma(r, std::fma(r, std::fma(r, std::fma(r, v.k[4], v.k[3]), v.k[2]), v.k[1]), v.k[0]);
+            lens = std::max(std::min(std::fma(r, k, 1.f), 8.f), .25f); l.x *= lens; l.y *= lens; l.z *= lens;
+        }
+        const float neutral = std::min(lens * most, whitest), burnt = std::clamp((std::min(std::min(s0, s1), s2) + -.75f) * 5, 0.f, 1.f);      // and where all are clipped the light is white
+        o0[x] = std::fma(neutral - l.x, burnt, l.x); o1[x] = std::fma(neutral - l.y, burnt, l.y); o2[x] = std::fma(neutral - l.z, burnt, l.z);
     }
-    const float neutral = std::min(lens * most, k.whitest), burnt = std::clamp((std::min({s.x, s.y, s.z}) + -.75f) * 5, 0.f, 1.f);              // and where all are clipped the light is white
-    return {std::fma(neutral - c.x, burnt, c.x), std::fma(neutral - c.y, burnt, c.y), std::fma(neutral - c.z, burnt, c.z)};
 }
 
 // One direction of the noise filter: neighbours count by how close their colour is, measured against the noise expected at this brightness.
-V3 smooth(const V3 *const (&n)[5], int x, float noise) {
-    const V3 c = n[2][x]; const float s2 = noise * (std::max(dot(c, LUMA), 0.f) + .006f); float weight[5]; V3 sum = c;
-    for (int k : {0, 1, 3, 4}) {
-        const V3 v = n[k][x], d = {v.x - c.x, v.y - c.y, v.z - c.z}; const float t = weight[k] = s2 / (s2 + dot({d.x * d.x, d.y * d.y, d.z * d.z}, LUMA));
-        sum = {std::fma(t, v.x, sum.x), std::fma(t, v.y, sum.y), std::fma(t, v.z, sum.z)};
+// n: the five pixels of a row's first one, the pixel itself in the middle.
+void smoothRow(const float *const (&n)[5][3], int w, float noise, float *const (&o)[3]) {
+    float *__restrict o0 = o[0], *__restrict o1 = o[1], *__restrict o2 = o[2];
+    for (int x = 0; x < w; x++) {
+        const V3 c = {n[2][0][x], n[2][1][x], n[2][2][x]}; const float s2 = noise * (std::max(dot(c, LUMA), 0.f) + .006f); float weight[5]; V3 sum = c;
+        const auto add = [&](int k) {
+            const V3 v = {n[k][0][x], n[k][1][x], n[k][2][x]}, d = {v.x - c.x, v.y - c.y, v.z - c.z}; const float t = weight[k] = s2 / (s2 + dot({d.x * d.x, d.y * d.y, d.z * d.z}, LUMA));
+            sum = {std::fma(t, v.x, sum.x), std::fma(t, v.y, sum.y), std::fma(t, v.z, sum.z)};
+        };
+        add(0); add(1); add(3); add(4);
+        const V3 f = sum / (weight[0] + 1.f + weight[1] + weight[3] + weight[4]), d = {f.x - c.x, f.y - c.y, f.z - c.z}; const float keep = dot(d, LUMA) * .45f;
+        o0[x] = c.x + d.x - keep; o1[x] = c.y + d.y - keep; o2[x] = c.z + d.z - keep;
     }
-    const V3 f = sum / (weight[0] + 1.f + weight[1] + weight[3] + weight[4]), d = {f.x - c.x, f.y - c.y, f.z - c.z}; const float keep = dot(d, LUMA) * .45f;
-    return {c.x + d.x - keep, c.y + d.y - keep, c.z + d.z - keep};
+}
+
+void liftRow(const float *const (&p)[3], int w, float exposure, Rgb *__restrict o) {
+    const float *r = p[0], *g = p[1], *b = p[2]; const auto lift = [&](float v) { return std::max(v + -.005f, 0.f) * exposure; };
+    for (int x = 0; x < w; x++) { o[x].r = lift(r[x]); o[x].g = lift(g[x]); o[x].b = lift(b[x]); o[x].a = 0; }
 }
 
 Field lightField(const Picture16 &p, const Upright &u, const Look &k) {
-    const int w = u.w, h = u.h, bands = (h + BAND - 1) / BAND; Field out{w, h, {}}; out.px.resize(size_t(w) * h); std::vector<std::vector<V3>> stores(threadsFor(bands));
+    const int w = u.w, h = u.h, bands = (h + BAND - 1) / BAND; Field out{w, h, cleared<Rgb>(size_t(w) * h)};
+    constexpr int kept = 8; const size_t wide = w + 4;          // rows that are smoothed along; two pixels to spare at both ends
+    struct Store { std::vector<float> rows, one; Numbers turned; }; std::vector<Store> stores(threadsFor(bands));
     eachRow(bands, [&](int band, int thread) {
-        const int first = band * BAND, last = std::min(first + BAND, h), from = std::max(first - 2, 0), to = std::min(last + 2, h); auto &store = stores[thread]; store.resize(size_t(BAND + 5) * w);
-        V3 *plain = &store[size_t(BAND + 4) * w]; const auto row = [&](int y) { return &store[size_t(std::clamp(y, 0, h - 1) - from) * w]; };
-        for (int y = from; y < to; y++) {
-            V3 *o = row(y), *line = k.noise != 0 ? plain : o; for (int x = 0; x < w; x++) line[x] = lightOf(&p.px[3 * u.from(x, y)], k, x, y);
-            if (k.noise != 0) for (int x = 0; x < w; x++) {
-                const V3 near[5] = {plain[std::max(x - 2, 0)], plain[std::max(x - 1, 0)], plain[x], plain[std::min(x + 1, w - 1)], plain[std::min(x + 2, w - 1)]}; o[x] = smooth({near, near + 1, near + 2, near + 3, near + 4}, 0, k.noise); }
+        const int first = band * BAND, last = std::min(first + BAND, h), from = std::max(first - 2, 0), to = std::min(last + 2, h); auto &[rows, one, turned] = stores[thread]; rows.resize(3 * kept * wide); one.resize(6 * wide);
+        if (u.flip) {                                           // upright rows; across the sensor's rows a few columns at a time, or each number would come from another line of memory
+            turned.resize(3 * size_t(BAND + 4) * w); constexpr int step = 64;
+            for (int c = 0; c < 3; c++) for (int left = 0; left < w; left += step) for (int y = from; y < to; y++) { uint16_t *o = &turned[(size_t(c) * (BAND + 4) + y - from) * w]; for (int x = left; x < std::min(left + step, w); x++) o[x] = p.px[c][u.from(x, y)]; }
         }
-        for (int y = first; y < last; y++) {
-            const V3 *const near[5] = {row(y - 2), row(y - 1), row(y), row(y + 1), row(y + 2)}; Rgb *o = &out.px[size_t(y) * w];
-            for (int x = 0; x < w; x++) { const V3 c = k.noise != 0 ? smooth(near, x, k.noise) : near[2][x]; auto lift = [&](float v) { return std::max(v + -.005f, 0.f) * k.exposure; }; o[x] = {lift(c.x), lift(c.y), lift(c.z), 0}; }
+        const auto row = [&](int y, int c) { return &rows[(size_t(y & kept - 1) * 3 + c) * wide]; };
+        for (int y = first, ready = from; y < last; y++) {
+            for (; ready < std::min(y + 3, h); ready++) {
+                const uint16_t *in[3]; for (int c = 0; c < 3; c++) in[c] = u.flip ? &turned[(size_t(c) * (BAND + 4) + ready - from) * w] : &p.px[c][size_t(ready) * w];
+                float *const smoothed[3] = {row(ready, 0), row(ready, 1), row(ready, 2)}, *const plain[3] = {&one[2], &one[wide + 2], &one[2 * wide + 2]};
+                if (k.noise == 0) { lightRow(in, k, w, ready, smoothed); continue; }
+                lightRow(in, k, w, ready, plain); const float *near[5][3];
+                for (int c = 0; c < 3; c++) { float *q = plain[c]; q[-2] = q[-1] = q[0]; q[w] = q[w + 1] = q[w - 1]; for (int i = 0; i < 5; i++) near[i][c] = q + i - 2; }
+                smoothRow(near, w, k.noise, smoothed);
+            }
+            const float *near[5][3]; for (int i = 0; i < 5; i++) for (int c = 0; c < 3; c++) near[i][c] = row(std::clamp(y + i - 2, 0, h - 1), c);
+            float *const line[3] = {&one[3 * wide], &one[4 * wide], &one[5 * wide]}; Rgb *o = &out.px[size_t(y) * w];
+            if (k.noise != 0) smoothRow(near, w, k.noise, line), liftRow({line[0], line[1], line[2]}, w, k.exposure, o);
+            else liftRow(near[2], w, k.exposure, o);
         }
     });
     return out;
 }
 }
 
-Field loadScene(const std::string &path, bool tungsten, int cap) {
-    auto raw = std::make_unique<LibRaw>(); auto &d = raw->imgdata; auto &c = d.color; d.rawparams.max_raw_memory_mb = 512;
-    if (raw->open_file(path.c_str())) throw Error("Unsupported RAW file");
-    if (size_t(d.sizes.raw_width) * d.sizes.raw_height > std::min<uint64_t>(2ull * (uint32_t)cap, 64000000)) throw Error("RAW original exceeds the memory limit");
-    if (raw->unpack()) throw Error("Cannot unpack this RAW negative");
-    if (!d.rawdata.raw_image || d.idata.colors != 3 || d.idata.filters < 1000) throw Error("Unsupported RAW color format");
-    std::optional<Mapped> file; std::optional<Directory> list;             // what the file itself says, where that decides
-    if (FILE *f = fopen(path.c_str(), "rb")) { struct stat about{}; fstat(fileno(f), &about); file.emplace(fileno(f), about.st_size); fclose(f); }
-    if (file && file->p) try { list.emplace(file->p, file->n); list->read(); Levels(list->file).apply(list->picture, c); } catch (const Error &) { list.reset(); }
+Field loadScene(const Raw &from, bool tungsten, int cap, std::shared_ptr<Opened> ready) {
+    auto o = ready ? std::move(ready) : std::make_shared<Opened>(); auto &list = o->list;      // the list: what the file itself says, where that decides
+    if (!o->raw) {
+        find(from, *o); o->raw = std::make_unique<Reader>(); auto &z = o->raw->imgdata.sizes; o->raw->imgdata.rawparams.max_raw_memory_mb = 512;
+        if (from.made.empty()) o->raw->set_dataerror_handler([](void *name, const char *, auto at) {       // LibRaw's own words, which can't name the file here
+            if (at < 0) fprintf(stderr, "%s: Unexpected end of file\n", (const char *)name); else fprintf(stderr, "%s: data corrupted at %lld\n", (const char *)name, (long long)at); }, (void *)from.path.c_str());
+        if (!o->file.p || o->raw->open(o->file)) throw Error("Unsupported RAW file");
+        if (size_t(z.raw_width) * z.raw_height > std::min<uint64_t>(2ull * (uint32_t)cap, 64000000)) throw Error("RAW original exceeds the memory limit");
+        if (o->raw->unpack()) throw Error("Cannot unpack this RAW negative");
+        if (!o->raw->imgdata.rawdata.raw_image || o->raw->imgdata.idata.colors != 3 || o->raw->imgdata.idata.filters < 1000) throw Error("Unsupported RAW color format");
+        try { list.emplace(o->file.p, o->file.n); list->read(); Levels(list->file).apply(list->picture, o->raw->imgdata.color); } catch (const Error &) { list.reset(); }
+    }
+    auto &raw = o->raw; auto &d = raw->imgdata; auto &c = d.color;
     if (!bayer(d.idata.filters) || (list && list->planes)) throw Error(oddPattern);
 
     const auto colour = d.idata.dng_version ? colourOf(c, tungsten) : std::nullopt; std::array<float, 4> weight = {1, 1, 1, 1}; bool grey = false;
@@ -482,40 +592,43 @@ Field loadScene(const std::string &path, bool tungsten, int cap) {
     }
     const int flip = d.sizes.flip; const double aspect = d.sizes.pixel_aspect; const float iso = d.other.iso_speed, baseline = c.dng_levels.baseline_exposure;
     const float exposure = std::exp2(std::isfinite(baseline) && std::fabs(baseline) <= 10 ? baseline : 0.f);
-    float camera[3][4]; memcpy(camera, c.rgb_cam, sizeof camera); const bool mix = !colour && !raw->get_internal_data_pointer()->internal_output_params.raw_color;
+    float camera[3][4]; memcpy(camera, c.rgb_cam, sizeof camera); const bool mix = !colour && !raw->rawColour();
     Picture16 p{d.sizes.width, d.sizes.height, {}};
-    { Sensor s = sensorOf(d, weight, grey, colour ? 0 : .75f); raw.reset(); p.px = demosaic(s, Lab(camera)); }
-    if (mix) eachRow(p.h, [&](int y, int) { for (int x = 0; x < p.w; x++) { uint16_t *o = &p.px[3 * (size_t(y) * p.w + x)]; const float r = o[0], g = o[1], b = o[2]; for (int i = 0; i < 3; i++) o[i] = clip((int)std::fma(camera[i][2], b, std::fma(camera[i][0], r, camera[i][1] * g))); } });
+    { Sensor s = sensorOf(d, weight, grey, colour ? 0 : .75f); raw.reset(); p = demosaic(s, Lab(camera)); }
+    if (mix) eachRow(p.h, [&](int y, int) { for (size_t at = size_t(y) * p.w, end = at + p.w; at < end; at++) { const float r = p.px[0][at], g = p.px[1][at], b = p.px[2][at]; for (int i = 0; i < 3; i++) p.px[i][at] = clip((int)std::fma(camera[i][2], b, std::fma(camera[i][0], r, camera[i][1] * g))); } });
     widen(p, aspect);
 
     const Upright u(p.w, p.h, flip);
     if (std::min(u.w, u.h) < 32 || std::max(u.w, u.h) > 32768 || int64_t(u.w) * u.h > cap) throw Error("Frame exceeds the development limit. Select a smaller resolution or enable large frames.");
     if (!colour) {
-        const float least = std::min({weight[0], weight[1], weight[2]}), scale = (least >= .0625f && least <= 1 ? 1 / least : 1) * exposure / 65535.f; Field out{u.w, u.h, {}}; out.px.resize(size_t(u.w) * u.h);
-        eachRow(u.h, [&](int y, int) { for (int x = 0; x < u.w; x++) { const uint16_t *i = &p.px[3 * u.from(x, y)]; out.px[size_t(y) * u.w + x] = {i[0] * scale, i[1] * scale, i[2] * scale, 0}; } });
+        const float least = std::min({weight[0], weight[1], weight[2]}), scale = (least >= .0625f && least <= 1 ? 1 / least : 1) * exposure / 65535.f; Field out{u.w, u.h, cleared<Rgb>(size_t(u.w) * u.h)};
+        eachRow(u.h, [&](int y, int) { for (int x = 0; x < u.w; x++) { const size_t i = u.from(x, y); out.px[size_t(y) * u.w + x] = {p.px[0][i] * scale, p.px[1][i] * scale, p.px[2][i] * scale, 0}; } });
         return out;
     }
     Look look{*colour, {}, std::isfinite(iso) && iso > 0 ? std::min(iso, 3200.f) * 2.5e-6f : 0, exposure, std::max({colour->gain.x, colour->gain.y, colour->gain.z})};
-    if (list && list->lens) try { const uint64_t e = list->lens; const uint32_t n = list->count(e), at = n > 4 ? list->file.get(e + 8, 4) : uint32_t(e + 8); if (uint64_t(at) + n <= file->n) look.lens = vignetteOf(file->p + at, n, u.w, u.h, flip); } catch (const Error &) {}
+    if (list && list->lens) try { const uint64_t e = list->lens; const uint32_t n = list->count(e), at = n > 4 ? list->file.get(e + 8, 4) : uint32_t(e + 8); if (uint64_t(at) + n <= o->file.n) look.lens = vignetteOf(o->file.p + at, n, u.w, u.h, flip); } catch (const Error &) {}
     return lightField(p, u, look);
 }
 
-std::string checkRaw(int fd, int cap) {
+std::string checkRaw(const Raw &from, int cap, std::shared_ptr<Opened> &keep) {
+    if (from.made.empty() && access(from.path.c_str(), R_OK)) return "cannot open the file";
     try {
-        struct stat about; if (fstat(fd, &about) || about.st_size < 1 || about.st_size > 536870912) throw Error("Empty or oversized RAW file.");
-        const Mapped m(fd, about.st_size); if (!m.p) throw Error("Unable to read this original.");
-        Directory list(m.p, m.n); list.read(); const uint64_t pixels = uint64_t(list.width) * list.height;
+        auto o = std::make_shared<Opened>(); struct stat about{}; const uint64_t size = from.made.empty() ? stat(from.path.c_str(), &about) ? 0 : about.st_size : from.made.size();
+        if (size < 1 || size > 536870912) throw Error("Empty or oversized RAW file.");
+        find(from, *o); if (!o->file.p) throw Error("Unable to read this original.");
+        Directory &list = o->list.emplace(o->file.p, o->file.n); list.read(); const uint64_t pixels = uint64_t(list.width) * list.height;
         if (pixels > 52000000) throw Error("This RAW exceeds the 52 MP limit.");
         if ((int64_t)pixels > cap) throw Error(cap < 17000000 ? "Low memory. Close other apps and retry this RAW." : "Large RAW. Check Allow large frames and available memory.");
-        auto raw = std::make_unique<LibRaw>(); auto &d = raw->imgdata; auto &z = d.sizes; d.rawparams.max_raw_memory_mb = 512;
-        if (raw->open_buffer(m.p, m.n) || !d.idata.dng_version) throw Error(notBayer);
+        o->raw = std::make_unique<Reader>(); auto &raw = o->raw; auto &d = raw->imgdata; auto &z = d.sizes; d.rawparams.max_raw_memory_mb = 512;
+        if (raw->open(o->file) || !d.idata.dng_version) throw Error(notBayer);
         if (d.idata.raw_count != 1 || d.idata.colors != 3 || !d.idata.filters || d.idata.filters == 9 || z.raw_width != list.width || z.raw_height != list.height || z.width < 32 || z.height < 32
             || z.left_margin + z.width > z.raw_width || z.top_margin + z.height > z.raw_height || (unsigned)z.flip > 7) throw Error("Unsupported RAW layout or active area.");
         for (int i = 0; i < 3; i++) { const auto &r = d.color.dng_color[0].colormatrix[i]; const float sum = std::fabs(r[0]) + std::fabs(r[1]) + std::fabs(r[2]); if (!std::isfinite(sum) || !(sum >= .001f)) throw Error("Missing RAW color calibration."); }
-        if (raw->unpack() || raw->get_internal_data_pointer()->unpacker_data.data_error || !d.rawdata.raw_image) throw Error(damaged);
+        if (raw->unpack() || raw->wrong() || !d.rawdata.raw_image) throw Error(damaged);
         Levels(list.file).apply(list.picture, d.color);
         if (!d.color.maximum || d.color.black >= d.color.maximum) throw Error("Invalid sensor black or white level.");
         if (!bayer(d.idata.filters) || list.planes) throw Error(oddPattern);
+        if (d.idata.filters >= 1000) keep = std::move(o);           // otherwise it is opened again, and refused in the words of that step
         return std::to_string(pixels);
     } catch (const Error &e) { return e.what(); } catch (...) { return "Unable to validate the RAW data."; }
 }

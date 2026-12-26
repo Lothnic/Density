@@ -1,0 +1,23 @@
+#version 450
+// Adds up twelve pixels in a row or a column, to halve a picture in that direction. Every step is a fused product, rounded once,
+// in the processor's order (transport.cpp); `precise` keeps a compiler from regrouping them.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(push_constant) uniform Part {
+    ivec2 from, size;
+    ivec2 inner;                    // size of the result; around it `border` pixels of darkness are written
+    int border, resultStride;
+    int start, right, down, step;   // light[start + x * right + y * down + k * step]: the twelve of result (x, y)
+} part;
+layout(std430, binding = 0) readonly buffer Light { vec4 light[]; };
+layout(std430, binding = 1) readonly buffer Weights { float weight[12]; };
+layout(std430, binding = 3) writeonly buffer Result { vec4 result[]; };
+void main() {
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= part.size.x || id.y >= part.size.y) return;
+    id += part.from;
+    ivec2 at = id - part.border;
+    precise vec3 sum = vec3(0);
+    if (all(greaterThanEqual(at, ivec2(0))) && all(lessThan(at, part.inner)))
+        for (int k = 0; k < 12; k++) sum = fma(vec3(weight[k]), light[part.start + at.x * part.right + at.y * part.down + k * part.step].xyz, sum);
+    result[id.y * part.resultStride + id.x] = vec4(sum, 0);
+}

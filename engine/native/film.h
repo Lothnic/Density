@@ -3,6 +3,7 @@
 #include "engine.h"          // Settings, Render, Study and the five functions the command line calls
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -33,15 +34,13 @@ struct Error : std::runtime_error { using runtime_error::runtime_error; };      
 struct Interrupted : std::runtime_error { Interrupted() : runtime_error("Interrupted") {} };
 
 // raw.cpp: a DNG's light, upright, developed for 3200 K (tungsten) or 5500 K. Throws Error.
-Field loadScene(const std::string &path, bool tungsten, int cap);
-std::string checkRaw(int fd, int cap);                      // number of pixels, or why the file is refused
+struct Opened;                                              // a DNG that the test below has opened and unpacked; loadScene takes it over and gives its memory back
+Field loadScene(const Raw &, bool tungsten, int cap, std::shared_ptr<Opened> = {});
+std::string checkRaw(const Raw &, int cap, std::shared_ptr<Opened> &keep);      // number of pixels, or why the file is refused
 Field shrink(const Field &, int longSide);                  // the reference's 0x910e0
 
 // transport.cpp: exposure x (direct + returned light). `rows` replaces the plain weighted sum with a graphics card's. 
 struct Tap { int dx, dy, unused[2]; Rgb row[3]; };          // 64 bytes, as the shader reads it
 struct Convolver { virtual ~Convolver() = default; virtual bool convolve(const Field &in, std::span<const Tap>, Field &out) = 0; };   // out has in's size plus/minus nothing; false: use the processor
 Field transport(const Field &scene, const Profile &, float pitch, float exposure, const std::function<void()> &pulse, Convolver * = nullptr);
-
-// develop.cpp: crystals, scan and positive, bottom row of the scene first.
-Render develop(Field scene, const std::string &folder, const Settings &, const std::function<bool(int)> &progress, const std::function<void(int, int)> &size);
 }

@@ -11,5 +11,8 @@ layout(push_constant) uniform Tile {
     int resultWidth, resultAt;      // a batch's tiles lie side by side in the result
 } tile;
 
-layout(std430, binding = 2) buffer Density { uint density[]; };         // whole numbers, so the order of additions is free
+// Whole numbers, so the order of additions is free. First all samples of the red record, then green, then blue: a cloud adds to
+// neighbours of one record, and the card puts additions side by side in memory together.
+layout(std430, binding = 2) buffer Density { uint density[]; };
+int plane() { return tile.samples.x * tile.samples.y; }
 const float ONE = 1048576.0;                                            // density 1.0

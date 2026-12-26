@@ -12,10 +12,13 @@ def check(source, work):
     # Run only the executable from a fresh location, away from the build tree.
     engine = shutil.copy2(source, work / "density-engine")
 
-    def run(*args):
+    environment = dict(os.environ, XDG_CACHE_HOME=str(work / "cache"))
+    environment.pop("DENSITY_ENGINE_GRAIN", None)
+
+    def run(*args, **settings):
         return subprocess.check_output(
             [engine, *map(str, args)], cwd=work, text=True, timeout=120,
-            env=dict(os.environ, XDG_CACHE_HOME=str(work / "cache")),
+            env=environment | settings,
         ).splitlines()
 
     labels = [line.split("\t", 1) for line in run("films")]
@@ -30,6 +33,15 @@ def check(source, work):
         for y in range(height):
             for x in range(width):
                 output.write(struct.pack("<fff", x / width, y / height, 0.15))
+
+    # The same light as the numbers a sensor would give: a sixth of the size.
+    short = work / "short light"
+    with short.open("wb") as output:
+        output.write(f"LIGHT2 {width} {height} 5000 1\n".encode())
+        for y in range(height):
+            for x in range(width):
+                rgb = struct.unpack("<fff", struct.pack("<fff", x / width, y / height, 0.15))
+                output.write(struct.pack("<H", int(rgb[y % 2 + x % 2] * 65535 + 0.5)))
 
     rgb = work / "picture"
     [size] = run("proof", light, rgb, "0:0", "1:0", "2:0")
@@ -51,7 +63,38 @@ def check(source, work):
         assert len(data) == 3 * width * height and max(data) > min(data)
         assert data not in images
         images.add(data)
+
+        # Without crystals: other grain, the same tones.
+        run("develop", stock, 0, 42, light, rgb, DENSITY_ENGINE_GRAIN="statistics")
+        other = rgb.read_bytes()
+        assert len(other) == len(data) and other != data
+        for channel in range(3):
+            tint = (sum(other[channel::3]) - sum(data[channel::3])) / (width * height)
+            assert abs(tint) < 0.5, tint
+        # A card without room for the whole picture spreads the light in blocks: the same picture.
+        rgb.unlink()
+        run("develop", stock, 0, 42, light, rgb, DENSITY_ENGINE_LIGHT="blocks")
+        assert rgb.read_bytes() == data, "light in blocks"
+
+        rgb.unlink()
+        run("develop", stock, 0, 42, short, rgb)
+        assert rgb.read_bytes() == data, "short light"
+
+        # The photo opened first, the rest said later, with a space in the file's name.
+        early = work / "opened early"
+        for order in (f"{stock} 0 42 {early}\n", ""):
+            waited = subprocess.run([engine, "ready", str(stock), light], input=order, cwd=work, text=True, env=environment,
+                                    capture_output=True, timeout=120)
+            assert waited.returncode == 0, waited.stderr
+            if waited.stdout: assert waited.stdout.startswith("ready\n")       # nothing at all: memory is short
+        if early.exists():
+            assert early.read_bytes() == data, "opened early"
+            early.unlink()
         print(name, "OK")
+
+    wrong = subprocess.run([engine, "develop", "0", "0", "42", light, rgb], env=environment | {"DENSITY_ENGINE_GRAIN": "none"},
+                           stderr=subprocess.DEVNULL)
+    assert wrong.returncode == 2
 
 
 if __name__ == "__main__":

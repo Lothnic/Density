@@ -1,0 +1,86 @@
+#version 450
+// Grain without crystals: the density an even area of this light has on average, and noise like the crystals'. ../statistics.cpp
+// says where the numbers come from and does the same on the processor.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(push_constant) uniform Batch {
+    ivec2 pixel, pixels;            // first output pixel and how many
+    ivec2 picture, windowAt;        // size of the light field and where its uploaded window starts
+    vec4 points;                    // where a pixel samples the light along a side, from its centre
+    int windowWidth, records;       // records: 1 for Silver
+    uint seed;
+    float rim, thinned;             // an outermost pixel: this share of it has that share less dye
+} batch;
+
+struct Level { vec4 mean, grain; };                                     // .w: side weight; skew
+layout(std430, binding = 0) readonly buffer Light { vec4 light[]; };
+layout(std430, binding = 1) readonly buffer Levels { Level levels[]; };
+layout(std430, binding = 3) writeonly buffer Result { vec4 result[]; };
+const int LEVELS = 193;                                                 // from 2^-14 on, eight a stop
+
+// Jarzynski and Olano, Hash Functions for GPU Rendering, 2020. A pixel's noise depends on its place and the seed only, so batches agree.
+uvec4 pcg4d(uvec4 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;
+    v ^= v >> 16u;
+    v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;
+    return v;
+}
+vec3 dice(ivec2 at) {                                                   // three normal numbers, one for each record
+    vec4 u = (vec4(pcg4d(uvec4(uvec2(at), batch.seed, 0x6772616eu)) >> 8u) + 0.5) / 16777216.0;
+    vec2 far = sqrt(-2.0 * log(u.xz));
+    return vec3(far.x * cos(6.2831853 * u.y), far.x * sin(6.2831853 * u.y), far.y * cos(6.2831853 * u.w));
+}
+vec3 levelOf(vec3 light) { return clamp((log2(max(light, vec3(1e-20))) + 14.0) * 8.0, vec3(0), vec3(LEVELS - 1)); }
+
+void main() {
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(id, batch.pixels))) return;
+    ivec2 at = batch.pixel + id;
+    vec3 near[9];
+    for (int i = 0; i < 9; i++) {
+        ivec2 p = clamp(at + ivec2(i % 3, i / 3) - 1, ivec2(0), batch.picture - 1) - batch.windowAt;
+        near[i] = light[p.y * batch.windowWidth + p.x].xyz;
+    }
+
+    // Crystals see the light mixed between pixel centres, and the scanner averages the light behind them, not their density.
+    vec3 through = vec3(0), middle = vec3(0);
+    for (int k = 0; k < 16; k++) {
+        vec2 off = vec2(batch.points[k & 3], batch.points[k >> 2]), part = abs(off);
+        int i = off.x > 0.0 ? 1 : -1, j = off.y > 0.0 ? 3 : -3;
+        vec3 seen = mix(mix(near[4], near[4 + i], part.x), mix(near[4 + j], near[4 + j + i], part.x), part.y), level = levelOf(seen), density = vec3(0);
+        for (int r = 0; r < batch.records; r++) {
+            int from = min(int(level[r]), LEVELS - 2);
+            density += mix(levels[r * LEVELS + from].mean.xyz, levels[r * LEVELS + from + 1].mean.xyz, level[r] - float(from));
+        }
+        through += exp(-2.30258509 * density) / 16.0; middle += seen / 16.0;
+    }
+    for (int sides = int(at.x == 0 || at.x == batch.picture.x - 1) + int(at.y == 0 || at.y == batch.picture.y - 1); sides > 0; sides--)
+        through = mix(through, pow(through, vec3(1.0 - batch.thinned)), batch.rim);
+    vec3 density = -0.434294482 * log(through);
+
+    vec3 rolls[9];
+    for (int i = 0; i < 9; i++) rolls[i] = dice(at + ivec2(i % 3, i / 3) - 1);
+    vec3 level = levelOf(middle), noise = vec3(0), lift = vec3(0);
+    for (int r = 0; r < batch.records; r++) {
+        int from = min(int(level[r]), LEVELS - 2);
+        float part = level[r] - float(from);
+        vec4 grain = mix(levels[r * LEVELS + from].grain, levels[r * LEVELS + from + 1].grain, part);
+        float side = mix(levels[r * LEVELS + from].mean.w, levels[r * LEVELS + from + 1].mean.w, part), skew = max(grain.w, 0.02);
+        // Neighbours share noise as they share clouds.
+        vec3 weight = vec3(side, sqrt(1.0 - 2.0 * side * side), side);
+        float n = 0.0;
+        for (int i = 0; i < 9; i++) n += weight[i % 3] * weight[i / 3] * rolls[i][r];
+        // Few crystals: seldom much, often a little less. That is a gamma distribution of this shape (Wilson and Hilferty's way to it);
+        // where that fails, because most pixels have no crystal at all, the one of shape + 1 times a random number's root (Marsaglia and Tsang).
+        // The random number is the pixel's own, so neighbours agree less there than they should: no sooner than needed.
+        float shape = 4.0 / (skew * skew), more = shape < 0.3 ? shape + 1.0 : shape;
+        float root = max(0.0, 1.0 - 1.0 / (9.0 * more) + n / (3.0 * sqrt(more)));
+        n = more * root * root * root;
+        if (shape < 0.3) n *= exp(log((float(pcg4d(uvec4(uvec2(at), batch.seed, 0x73706563u))[r] >> 8u) + 0.5) / 16777216.0) / shape);
+        n = (n - shape) / sqrt(shape);
+        noise += grain.xyz * n; lift += grain.xyz * grain.xyz * (1.15129255 - 0.88365 * skew * grain.xyz);
+    }
+    // The mean is one of light, and an even density lets more of it through than one with noise: `lift` makes up for that.
+    result[id.y * batch.pixels.x + id.x] = vec4(density + lift + noise, 1);
+}

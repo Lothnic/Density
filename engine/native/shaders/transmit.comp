@@ -8,5 +8,5 @@ void main() {
     if (at >= tile.samples.x * tile.samples.y) return;
     uvec3 bits = floatBitsToUint(transmission(at));
     if (tile.silver != 0) density[at] = bits.x;
-    else for (int k = 0; k < 3; k++) density[3 * at + k] = bits[k];
+    else for (int k = 0; k < 3; k++) density[k * plane() + at] = bits[k];
 }

@@ -4,7 +4,7 @@
 #include "film.h"
 namespace film {
 // The light the film receives with the exposure slider at 0 (half the scene's), halation included. At most 640 pixels a side.
-Field study(const std::string &raw, const Settings &);
+Field study(const Raw &raw, const Settings &);
 Field lightOnFilm(const Field &smallScene, int stock);          // the part after loading and shrinking
 // field: width, height, then r, g, b of each pixel, as Study keeps it. Throws Error "Invalid preview" when that does not fit.
 Picture proof(const std::vector<float> &field, const Settings &);

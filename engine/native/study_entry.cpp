@@ -1,7 +1,7 @@
 // The command line's entries to the proof.
 #include "study.h"
 
-Study engineStudy(const std::string &raw, const Settings &s) {
+Study engineStudy(const Raw &raw, const Settings &s) {
     Study out;
     try {
         const film::Field light = film::study(raw, s); out.field.reserve(2 + 3 * light.px.size()); out.field = {(float)light.w, (float)light.h};

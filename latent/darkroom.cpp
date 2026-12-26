@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <fstream>
 #include <new>
 #include "closer.h"
 #include "disk.h"
@@ -20,6 +21,13 @@ struct Stopped {};  // not a std::exception, which the engine takes for a failed
 constexpr int smallest = 200;   // long side of a photo: below it one pixel holds so much film that looking closer takes minutes
 constexpr int shownSide = 1400;  // long side of the negative on screen while it develops
 
+double freeMemory() {  // bytes; plenty where the system doesn't say
+    std::ifstream in("/proc/meminfo");
+    std::string word;
+    for (double kB; in >> word;)
+        if (word == "MemAvailable:" && in >> kB) return kB * 1024;
+    return 1e12;
+}
 int64_t now() { return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count(); }
 bool grey(Film film) { return films()[size_t(film)].grey; }  // its base
 
@@ -116,6 +124,7 @@ Darkroom::~Darkroom() {
     }
     wake_.notify_all();
     thread_.join();
+    guestForget();
 }
 
 NegativeRecord Darkroom::need(Id id, bool ready) const {
@@ -227,6 +236,18 @@ void Darkroom::develop(Id negative) {
     wake_.notify_all();
 }
 
+void Darkroom::expect(Id negative) {
+    const auto n = room_.negative(negative);
+    if (!n || n->stage == Stage::Ready || !guest(n->shot.recipe.film)) return;
+    const auto photo = room_.photo(n->photo);
+    if (!photo) return;
+    guestExpect(photo->file, n->shot.recipe.film, [file = photo->file, pixels = double(photo->width) * photo->height] {
+        // 12 bytes a pixel, twice while it is turned upright, and something for everybody else.
+        if (freeMemory() < pixels * 24 + 700e6) throw std::bad_alloc();
+        return openPhoto(file);
+    });
+}
+
 void Darkroom::stop(Id negative) {
     std::lock_guard g(lock_);
     for (size_t i = queue_.size(); i-- > 0;) {
@@ -315,6 +336,17 @@ void Darkroom::developOne(Job& job) {
     if (!e && space.available < uint64_t(photo->width) * photo->height * 6 + (64u << 20))
         throw std::runtime_error("The disk is too full to keep this negative.");
     const auto stopping = [&] { if (job.stop) throw Stopped{}; };
+    struct Mark {  // of a negative that the disk may not have yet, see Room::settle. Made beside the work, because it waits for the disk a little
+        Room& room;
+        const Id id;
+        bool counts = false;
+        std::future<void> made = std::async(std::launch::async, [this] { room.startNegative(id); });
+        ~Mark() {
+            if (counts) return;
+            if (made.valid()) made.wait();
+            try { room.settle(id); } catch (const std::exception&) {}  // nothing came of it
+        }
+    } mark{room_, n.id};
     const Film film = n.shot.recipe.film;
     Image linear;
     Shot shot = n.shot;
@@ -335,6 +367,7 @@ void Darkroom::developOne(Job& job) {
         v.width = std::max(1, int(info.width * k + .5)), v.height = std::max(1, int(info.height * k + .5));
         const size_t p = size_t(v.width) * v.height;
         v.rgba.assign(p * 4, 0), job.sums.assign(p * 3, 0), job.counts.assign(p, 0);
+        job.pace.clear();
         job.last = Clock::now();
     };
     const CrystalWatch watch = [&](const CrystalProgress& t) {
@@ -351,22 +384,32 @@ void Darkroom::developOne(Job& job) {
         }
         job.last = Clock::now();
     };
+    std::unique_ptr<NegativeWriter> writer;  // packs what is there while the rest develops
     const auto guestFilm = [&] {
         GuestWatch w;
-        w.size = begin;
+        w.size = [&](int width, int height) {
+            begin(width, height);
+            writer = std::make_unique<NegativeWriter>(info);
+            Id next = 0;  // this one has its photo open; the one after it can begin with that
+            {
+                std::lock_guard g(lock_);
+                if (queue_.size() > 1) next = queue_[1]->negative;
+            }
+            if (next) expect(next);
+        };
         w.stop = [&] { return job.stop.load(); };
         w.rows = [&](int y, int rows, const Image& part) {
             CrystalProgress t;
             t.done = double(info.height - y) / std::max(info.height, 1);  // from the bottom up
             t.x = 0, t.y = y, t.width = info.width, t.height = rows, t.fullWidth = info.width, t.fullHeight = info.height, t.dye = part.data.data();
             watch(t);
+            writer->rows(y, part);
         };
-        Image d = guestDevelop(photo->file, [&] { return openPhoto(photo->file); }, shot, w);
-        stopping();
-        return d;
+        guestDevelop(photo->file, [&] { return openPhoto(photo->file); }, shot, w);
     };
-    if (!guest(film)) begin(linear.width, linear.height);
-    const Image dye = guest(film) ? guestFilm() : latent::develop(std::move(linear), shot, watch, cpu_);
+    Image dye;
+    if (guest(film)) guestFilm();
+    else begin(linear.width, linear.height), dye = latent::develop(std::move(linear), shot, watch, cpu_);
     stopping();
     {
         std::lock_guard g(lock_);
@@ -374,15 +417,30 @@ void Darkroom::developOne(Job& job) {
     }
     if (changed_) changed_();
     fs::remove(room_.negativePath(n.id), e);  // left by a run that failed or was stopped before the last line here
-    writeNegative(room_.negativePath(n.id), dye, info);
-    const Image look = smaller(dye, 640, film);
+    Image look;
+    if (writer) {
+        look = writer->finish(room_.negativePath(n.id), 640, false);
+        if (look.data.empty()) look = readNegative(room_.negativePath(n.id));  // a small one
+        writer.reset();
+    } else {
+        writeNegative(room_.negativePath(n.id), dye, info, false);
+        look = smaller(std::move(dye), 640, film);
+    }
     fs::remove(room_.lookPath(n.id), e);
     keepPicture(room_.lookPath(n.id), negativePicture(look, film, grey(film)), 90, "negative");
+    mark.made.get();
     disk::flush(room_.lookPath(n.id));  // the slow part of finishNegative, before the lock
     disk::flushFolder(room_.negativePath(n.id).parent_path());
-    std::lock_guard g(lock_);  // a stop() from here on comes too late, and so does the choose() it would allow
-    stopping();
-    room_.finishNegative(n.id, info.width, info.height, info.emulsion, info.crystals, info.developed);
+    {
+        std::lock_guard g(lock_);  // a stop() from here on comes too late, and so does the choose() it would allow
+        stopping();
+        room_.finishNegative(n.id, info.width, info.height, info.emulsion, info.crystals, info.developed);
+        mark.counts = true;
+    }
+    settling_ = std::async(std::launch::async, [this, id = n.id, before = std::make_shared<std::future<void>>(std::move(settling_))] {
+        if (before->valid()) before->wait();
+        try { room_.settle(id); } catch (const std::exception&) {}  // the mark stays, and the room looks at it when it opens
+    });
 }
 
 // Adds a tile to the shown negative.

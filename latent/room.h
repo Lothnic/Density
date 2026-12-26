@@ -77,6 +77,12 @@ public:
     std::filesystem::path negativePath(Id negative) const;
     std::filesystem::path lookPath(Id negative) const;
     void finishNegative(Id negative, int width, int height, int emulsion, uint64_t crystals, uint64_t developed);
+    // A large negative takes the disk about a second. To go on meanwhile: startNegative() some time before finishNegative(), which
+    // then doesn't wait, and settle() afterwards, on a thread that has time. Between them the negative is ready like any other.
+    // If the power goes just then and its file didn't make it, it is blank film again on open; its shot gives the same once more.
+    // A print waits until its negative is settled.
+    void startNegative(Id negative);
+    void settle(Id negative);
 
     // A print and its two files (moved in). The first print of the clip's negative hangs on that clip; with a clip that
     // already holds a print or is in the bin, a new clip goes to the end of `today`'s line. Prints never change
