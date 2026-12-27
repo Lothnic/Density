@@ -16,7 +16,14 @@
 #include <sstream>
 #include <thread>
 #include <tuple>
-#ifndef _WIN32
+#ifdef _WIN32
+#include <random>
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <csignal>
 #include <fcntl.h>
 #include <poll.h>
@@ -32,11 +39,24 @@ int guestPatience = 20;
 namespace {
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
+#ifdef _WIN32
+constexpr int filmsPatience = 20;  // the first time, Windows looks through the program for viruses before it runs
+#else
+constexpr int filmsPatience = 5;
+#endif
 constexpr const char* missing = "The program this film comes from isn't there any more.";
 
 fs::path program() {
 #ifdef _WIN32
-    return {};
+    // Beside the bridge, and nowhere else.
+    static const char anchor = 0;
+    HMODULE module = nullptr;
+    std::wstring name(32768, 0);
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&anchor), &module)) return {};
+    name.resize(GetModuleFileNameW(module, name.data(), DWORD(name.size())));
+    const fs::path bundled = fs::path(name).parent_path() / "density-engine.exe";
+    std::error_code e;
+    return fs::is_regular_file(bundled, e) ? bundled : fs::path();
 #else
     if (const char* p = std::getenv("DENSITY_GUEST")) return p;  // empty: none
 #ifdef __linux__
@@ -60,7 +80,132 @@ fs::path program() {
 #endif
 }
 
-#ifndef _WIN32
+#ifdef _WIN32
+// The program at work. However this is left, it is over and the pipes are closed.
+struct Program {
+    HANDLE out = nullptr, err = nullptr, in = nullptr, process = nullptr, job = nullptr;  // in: only if it was asked for
+    ~Program() {
+        if (process) TerminateProcess(process, 1), WaitForSingleObject(process, 2000);  // it leaves nothing behind: its files are ours
+        for (HANDLE h : {in, out, err, process, job})
+            if (h) CloseHandle(h);
+    }
+    bool running() { return WaitForSingleObject(process, 0) == WAIT_TIMEOUT; }
+    // Bytes that wait there; -1: it has closed that end
+    static int waiting(HANDLE pipe) {
+        DWORD n = 0;
+        return PeekNamedPipe(pipe, nullptr, 0, nullptr, &n, nullptr) ? int(n) : -1;
+    }
+    // 1: it has printed something, 0: nothing within `ms`, -1: it has closed its output
+    int prints(int ms) {
+        for (;; Sleep(5), ms -= 5)
+            if (const int n = waiting(out); n || ms <= 0) return n > 0 ? 1 : n;
+    }
+    int end() {  // waits for it. Its exit code
+        DWORD code = 255;
+        WaitForSingleObject(process, INFINITE);
+        GetExitCodeProcess(process, &code);
+        CloseHandle(std::exchange(process, nullptr));
+        return code > 255 ? 255 : int(code);  // above: it crashed
+    }
+    bool tell(const std::string& line) {
+        DWORD n = 0;
+        return WriteFile(in, line.data(), DWORD(line.size()), &n, nullptr) && n == line.size();
+    }
+};
+// An argument as the program's own runtime takes it apart again.
+std::wstring quoted(const std::wstring& a) {
+    std::wstring s = L"\"";
+    size_t slashes = 0;
+    for (const wchar_t c : a) {
+        if (c == L'"') s.append(slashes + 1, L'\\');  // twice as many, and one for the quote
+        slashes = c == L'\\' ? slashes + 1 : 0;
+        s += c;
+    }
+    return s.append(slashes, L'\\') + L'"';
+}
+std::unique_ptr<Program> start(const std::vector<std::string>& args, bool listens = false) {
+    const fs::path path = program();
+    if (path.empty()) throw std::runtime_error(missing);
+    auto p = std::make_unique<Program>();
+    HANDLE theirs[3] = {};  // its stdin, stdout and stderr
+    struct Closed {
+        HANDLE (&all)[3];
+        ~Closed() {
+            for (HANDLE h : all)
+                if (h) CloseHandle(h);
+        }
+    } const closed{theirs};
+    SECURITY_ATTRIBUTES passed{sizeof passed, nullptr, TRUE};
+    bool ok = CreatePipe(&p->out, &theirs[1], &passed, 1 << 16) && CreatePipe(&p->err, &theirs[2], &passed, 1 << 16);
+    if (listens) ok = ok && CreatePipe(&theirs[0], &p->in, &passed, 1 << 16);
+    else if (ok) {
+        theirs[0] = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &passed, OPEN_EXISTING, 0, nullptr);
+        if (theirs[0] == INVALID_HANDLE_VALUE) theirs[0] = nullptr, ok = false;
+    }
+    for (HANDLE h : {p->out, p->err, p->in})
+        if (h) SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+    // It gets these three and nothing else of what this program or another thread has open.
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    std::vector<char> room(size);
+    STARTUPINFOEXW how{};
+    how.StartupInfo.cb = sizeof how, how.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    how.StartupInfo.hStdInput = theirs[0], how.StartupInfo.hStdOutput = theirs[1], how.StartupInfo.hStdError = theirs[2];
+    how.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(room.data());
+    ok = ok && InitializeProcThreadAttributeList(how.lpAttributeList, 1, 0, &size) &&
+         UpdateProcThreadAttribute(how.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, theirs, sizeof theirs, nullptr, nullptr);
+    if (!ok) throw std::runtime_error("This film could not be started.");
+    std::wstring line = quoted(path.wstring());
+    for (const auto& a : args) line += L' ' + quoted(fs::path(std::u8string(a.begin(), a.end())).wstring());
+    // Gone with Density, however that ends.
+    p->job = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};
+    limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (p->job) SetInformationJobObject(p->job, JobObjectExtendedLimitInformation, &limit, sizeof limit);
+    PROCESS_INFORMATION made{};
+    const BOOL begun = CreateProcessW(path.c_str(), line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &how.StartupInfo, &made);
+    DeleteProcThreadAttributeList(how.lpAttributeList);
+    if (!begun) throw std::runtime_error(missing);
+    p->process = made.hProcess;
+    if (p->job) AssignProcessToJobObject(p->job, p->process);
+    ResumeThread(made.hThread);
+    CloseHandle(made.hThread);
+    return p;
+}
+// line() hears what it prints as it comes; `stop` ends it. Returns its exit code, -1 when stopped.
+int follow(Program& p, const std::function<void(const std::string&)>& line, const std::function<bool()>& stop, std::string& why) {
+    std::string text[2];
+    HANDLE pipes[2] = {p.out, p.err};
+    for (auto asked = Clock::now(); pipes[0] || pipes[1];) {
+        if (const auto t = Clock::now(); stop && t - asked > std::chrono::milliseconds(100)) {
+            asked = t;
+            if (stop()) return -1;  // ~Program ends it
+        }
+        bool news = false;
+        for (int i = 0; i < 2; ++i) {
+            if (!pipes[i]) continue;
+            const int n = Program::waiting(pipes[i]);
+            if (!n) continue;
+            char part[4096];
+            DWORD got = 0;
+            news = true;
+            if (n < 0 || !ReadFile(pipes[i], part, DWORD(std::min<size_t>(size_t(n), sizeof part)), &got, nullptr)) {
+                pipes[i] = nullptr;
+                continue;
+            }
+            text[i].append(part, got);
+            if (i) continue;
+            for (size_t at; (at = text[0].find('\n')) != std::string::npos; text[0].erase(0, at + 1))
+                if (line) line(text[0].substr(0, at));
+        }
+        if (!news) Sleep(5);
+    }
+    const int code = p.end();
+    while (!text[1].empty() && (text[1].back() == '\n' || text[1].back() == '\r' || text[1].back() == ' ')) text[1].pop_back();
+    why = text[1].substr(text[1].find_last_of("\r\n") + 1);  // npos + 1 is 0
+    return code;
+}
+#else
 // The program at work. However this is left, it is over and the pipes are closed.
 struct Program {
     int out = -1, err = -1, in = -1;  // in: -1 unless it was asked for
@@ -74,6 +219,23 @@ struct Program {
             if (waitpid(pid, nullptr, WNOHANG) == pid) return;
         kill(pid, SIGKILL), waitpid(pid, nullptr, 0);
     }
+    bool running() {
+        if (waitpid(pid, nullptr, WNOHANG) == 0) return true;
+        pid = 0;  // it was over, and that has now been heard
+        return false;
+    }
+    // 1: it has printed something, 0: nothing within `ms`, -1: it has closed its output
+    int prints(int ms) {
+        pollfd said{out, POLLIN, 0};
+        return poll(&said, 1, ms) <= 0 ? 0 : said.revents & POLLIN ? 1 : -1;
+    }
+    int end() {  // waits for it. Its exit code
+        int status = 0;
+        waitpid(pid, &status, 0);
+        pid = 0;
+        return WIFEXITED(status) ? WEXITSTATUS(status) : 255;
+    }
+    bool tell(const std::string& line) { return send(in, line.data(), line.size(), MSG_NOSIGNAL) == ssize_t(line.size()); }
 };
 std::unique_ptr<Program> start(const std::vector<std::string>& args, bool listens = false) {
     const std::string path = program().string();
@@ -130,23 +292,16 @@ int follow(Program& p, const std::function<void(const std::string&)>& line, cons
                 if (line && !stopped) line(text[0].substr(0, at));
         }
     }
-    int status = 0;
-    waitpid(p.pid, &status, 0);
-    p.pid = 0;
+    const int code = p.end();
     while (!text[1].empty() && (text[1].back() == '\n' || text[1].back() == ' ')) text[1].pop_back();
     why = text[1].substr(text[1].find_last_of("\r\n") + 1);  // npos + 1 is 0
     if (stopped) return -1;
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 255;
+    return code;
 }
 #endif
 
 int run(const std::vector<std::string>& args, const std::function<void(const std::string&)>& line, const std::function<bool()>& stop, std::string& why) {
-#ifdef _WIN32
-    (void)args, (void)line, (void)stop, (void)why;
-    throw std::runtime_error(missing);
-#else
     return follow(*start(args), line, stop, why);
-#endif
 }
 // The same, and once more after a failure that comes before any of the picture: now and then NVIDIA's driver refuses a
 // program that comes to the card just as another one leaves it.
@@ -175,7 +330,22 @@ std::function<bool()> patience(int seconds) {
 struct Folder {
     fs::path path;
     Folder() {
-#ifndef _WIN32
+#ifdef _WIN32
+        std::error_code e;
+        const fs::path base = fs::temp_directory_path(e) / "Density";  // the user's own
+        fs::create_directories(base, e);
+        for (const auto& old : fs::directory_iterator(base, e)) {  // left by one that was killed
+            const std::string name = old.path().filename().string();
+            const int pid = name.starts_with("guest-") ? std::atoi(name.c_str() + 6) : 0;
+            const HANDLE other = pid > 0 ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(pid)) : nullptr;
+            if (pid > 0 && !other && GetLastError() == ERROR_INVALID_PARAMETER) fs::remove_all(old.path(), e);
+            if (other) CloseHandle(other);
+        }
+        std::random_device random;
+        const fs::path made = base / ("guest-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(random()));
+        if (!fs::create_directory(made, e)) throw std::runtime_error("There is no place for this film's working files.");
+        path = made;
+#else
         const char *cache = std::getenv("XDG_CACHE_HOME"), *home = std::getenv("HOME");  // on the disk: a photo as light is 300 MB
         const fs::path base = (cache && *cache ? fs::path(cache) : fs::path(home ? home : "/tmp") / ".cache") / "density";
         std::error_code e;
@@ -265,7 +435,6 @@ std::string number(double v) {
 }
 std::string filmNumber(Film f) { return std::to_string(int(f) - int(Film::Guest1)); }
 
-#ifndef _WIN32
 // A photo that was opened before anybody asked for it.
 struct Opened {
     std::unique_ptr<Program> program;  // waits with it. Null: it has left, or never came
@@ -304,10 +473,7 @@ public:
 private:
     struct Wish { fs::path photo; Film film; std::function<Photo()> open; };
     bool alive() {
-        if (!opened_.program) return bool(opened_.light);
-        if (waitpid(opened_.program->pid, nullptr, WNOHANG) == 0) return true;
-        opened_.program->pid = 0;  // it was over, and that has now been heard
-        return false;
+        return opened_.program ? opened_.program->running() : bool(opened_.light);
     }
     bool unwanted() {
         const std::lock_guard g(lock_);
@@ -345,13 +511,13 @@ private:
         o.program = start({"ready", filmNumber(w.film), from.string()}, true);
         Program& p = *o.program;
         const auto late = patience(guestPatience);
-        for (pollfd said{p.out, POLLIN, 0}; !unwanted() && !late();) {
-            if (poll(&said, 1, 50) <= 0) continue;
-            if (said.revents & POLLIN) return -1;
-            int status = 0;
-            waitpid(p.pid, &status, 0);
-            p.pid = 0, o.program.reset();
-            return WIFEXITED(status) ? WEXITSTATUS(status) : 255;
+        while (!unwanted() && !late()) {
+            const int said = p.prints(50);
+            if (!said) continue;
+            if (said > 0) return -1;
+            const int code = p.end();
+            o.program.reset();
+            return code;
         }
         o.program.reset();
         return 255;
@@ -371,24 +537,25 @@ Opener& opener() {
     static Opener o;
     return o;
 }
-#endif
 }  // namespace
 
+constexpr size_t guestCount = size_t(filmCount) - std::size(filmLabels);
 const std::vector<FilmLabel>& films() {
     static std::vector<std::pair<std::string, std::string>> said;  // what the names point to
     static const std::vector<FilmLabel> all = [] {
         if (std::string why; !program().empty()) try {
                 const int code = run({"films"}, [](const std::string& l) {
                     const auto tab = l.find('\t');
-                    if (tab != std::string::npos && tab && said.size() < 3) said.emplace_back(l.substr(0, tab), l.substr(tab + 1));
-                }, patience(5), why);
+                    if (tab != std::string::npos && tab && said.size() < guestCount) said.emplace_back(l.substr(0, tab), l.substr(tab + 1));
+                }, patience(filmsPatience), why);
                 if (code) said.clear();
             } catch (const std::exception&) { said.clear(); }
         std::vector<FilmLabel> out(std::begin(filmLabels), std::end(filmLabels));
         for (auto& l : out) l.offered = said.empty();  // while there are guests, they are the films
         const size_t guests = said.size();
-        while (said.size() < 3) said.emplace_back("Guest film", "Its program isn't on this computer");
-        for (size_t i = 0; i < 3; ++i) out.push_back({Film(int(Film::Guest1) + int(i)), said[i].first.c_str(), said[i].second.c_str(), i < guests, said[i].second.starts_with("Black and white")});
+        while (said.size() < guestCount) said.emplace_back("Guest film", "Its program isn't on this computer");
+        for (size_t i = 0; i < guestCount; ++i) out.push_back({Film(int(Film::Guest1) + int(i)), said[i].first.c_str(), said[i].second.c_str(), i < guests,
+                                                                            said[i].second.starts_with("Black and white")});
         return out;
     }();
     return all;
@@ -459,21 +626,15 @@ Image guestProof(const fs::path& photo, const std::function<std::shared_ptr<cons
 }
 
 void guestExpect(const fs::path& photo, Film film, std::function<Photo()> open) {
-#ifdef _WIN32
-    (void)photo, (void)film, (void)open;
-#else
     try {
         everOpened = true;
         opener().expect(photo, film, std::move(open));
     } catch (const std::exception&) {}  // no folder or no thread: it takes as long as it always did
-#endif
 }
 void guestForget() {
-#ifndef _WIN32
     if (everOpened) try {
             opener().forget();
         } catch (const std::exception&) {}
-#endif
 }
 
 bool guestDevelop(const fs::path& photo, const std::function<Photo()>& open, const Shot& shot, const GuestWatch& watch) {
@@ -509,17 +670,15 @@ bool guestDevelop(const fs::path& photo, const std::function<Photo()>& open, con
     };
     int code = 1;
     std::unique_ptr<Gone> light;
-#ifndef _WIN32
     Opened ready = opener().take(photo, stopped);
     light = std::move(ready.light);
     if (ready.program) {  // whatever goes wrong with it, the usual way is still there
         const std::string order = film + ' ' + stops + ' ' + seed + ' ' + out.path.string() + '\n';
-        if (send(ready.program->in, order.data(), order.size(), MSG_NOSIGNAL) == ssize_t(order.size())) code = follow(*ready.program, line, enough, why);
+        if (ready.program->tell(order)) code = follow(*ready.program, line, enough, why);
         if (!w && !code) code = 1;  // it had left already
         if (code == 3) code = 1;
         ready.program.reset();
     }
-#endif
     if (code > 0) code = light ? 3 : develop(photo);
     if (code == 3) {  // not a RAW it knows: the photo as Density sees it
         if (stopped()) return false;

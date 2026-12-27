@@ -11,7 +11,7 @@ change, or old rooms stop opening.
 |---|---|---|
 | Choices | `recipe.h` | The four choices, and the `Shot` that decides a negative crystal for crystal |
 | Emulsion | `emulsion.h` | Light to dye density (every crystal), the proof, density back to light |
-| Guests | `guest.h` | The [bundled Linux renderer](../engine/README.md) offers Neon 640T, Helium 640T and Silver BW. Set `DENSITY_GUEST` to override it. |
+| Guests | `guest.h` | The [bundled Linux renderer](../engine/README.md) offers Neon 640T, Helium 640T, Silver BW, Copper 200D and Xenon 100D. Set `DENSITY_GUEST` to override it. |
 | Photo | `photo.h` | Pictures and camera RAW to the light of the scene; automatic exposure |
 | Negative | `negativefile.h` | The density of every pixel, on disk for good |
 | Printing | `printing.h` | Negative and adjustments to a picture; JPEG and TIFF |

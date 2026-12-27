@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Density
+Comment=Develop photographs and make prints
+Exec=density
+Icon=density-darkroom
+Categories=Graphics;Photography;
+StartupWMClass=Density
+Terminal=false

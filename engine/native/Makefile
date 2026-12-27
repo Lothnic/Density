@@ -13,9 +13,9 @@ all: $(B)/density-engine $(B)/density-lab
 check: all $(B)/test_tone
 	$(B)/test_tone
 	python3 ../test_engine.py $(B)/density-engine
-$(B)/test_tone: ../test_tone.cpp positive.cpp positive.h film.h rows.h film_data.cpp Makefile
+$(B)/test_tone: ../test_tone.cpp positive.cpp positive.h film.h rows.h film_data.cpp copper_data.cpp xenon_data.cpp Makefile
 	@mkdir -p $(B)
-	$(CXX) $(FLAGS) -I.. $< film_data.cpp -o $@ -lpthread
+	$(CXX) $(FLAGS) -I.. $< film_data.cpp copper_data.cpp xenon_data.cpp -o $@ -lpthread
 $(B)/density-engine: $(OBJECTS)
 	$(CXX) $^ -o $@.next $(LIBS)
 	mv -f $@.next $@

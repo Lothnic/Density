@@ -119,11 +119,11 @@ def cases():
     wrong("no-arguments", "", 2)
     wrong("unknown-word", "print {in} {out}", 2, "grey")
     wrong("proof-without-film", "proof {in} {out}", 2, "grey")
-    wrong("proof-film-3", "proof {in} {out} 3:0", 2, "grey")
+    wrong("proof-film-9", "proof {in} {out} 9:0", 2, "grey")
     wrong("proof-bad-setting", "proof {in} {out} 0:0 neon", 2, "grey")
     wrong("small-too-many", "small {in} {out} 1", 2, "rggb")
     wrong("develop-too-few", "develop 0 0 42 {in}", 2, "grey")
-    wrong("develop-film-3", "develop 3 0 42 {in} {out}", 2, "grey")
+    wrong("develop-film-9", "develop 9 0 42 {in} {out}", 2, "grey")
     wrong("develop-film-minus-1", "develop -1 0 42 {in} {out}", 2, "grey")
     wrong("develop-stops-over", "develop 0 2.01 42 {in} {out}", 2, "grey")
     wrong("develop-stops-under", "develop 0 -4.01 42 {in} {out}", 2, "grey")
@@ -341,7 +341,7 @@ def judge(case, a, b, pa, pb):
             images.append({"rows_compared": both, "difference": difference(pa, pb, width) if len(pa) == len(pb) else {"bytes": [len(pa), len(pb)]}})
             if images[0]["difference"]:
                 say("pixels", f"in the rows announced before the stop: {images[0]['difference']}")
-    elif not (case.progress and a["stdout"]) and a["stdout"] != b["stdout"]:
+    elif not (case.progress and a["stdout"]) and a["stdout"] != (b["stdout"][:len(a["stdout"])] if case.name == "films" else b["stdout"]):    # newer films come after its own
         say("message", f"stdout {b['stdout'][:4]}, not {a['stdout'][:4]}")
     if case.expect and a["stderr"] != b["stderr"]:
         say("message", f"stderr {b['stderr'][-200:]!r}, not {a['stderr'][-200:]!r}")

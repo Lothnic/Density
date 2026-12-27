@@ -1,0 +1,21 @@
+#!/bin/sh
+# Starts Density out of its AppImage. No library folder of ours is put in the environment (each library finds the others beside
+# itself), so that the driver of the graphics card and the programs Density opens get this computer's own.
+here=$(dirname "$(readlink -f "$0")")
+app=$here/usr/lib/density
+
+# The Vulkan loader is this computer's: it belongs with the drivers. Without one nothing of Density would load, so then ours.
+"$app/density-engine" films > /dev/null 2>&1
+if [ $? = 127 ]; then
+    LD_LIBRARY_PATH=$app/loader${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+    export LD_LIBRARY_PATH
+fi
+
+# Mounted, the image stays until the last program out of it ends. Unpacked by --appimage-extract-and-run it is deleted when this script
+# ends, under a Density that has just started itself again ("Start again"). So here wait for that one too: it holds the pipe.
+if [ -n "${APPDIR:-}" ] && [ -n "${APPIMAGE:-}" ] && ! grep -qsF " $APPDIR " /proc/self/mountinfo; then
+    exec 3>&1
+    code=$(exec 9>&1; "$app/density" "$@" >&3 3>&-; echo $?)
+    exit "$code"
+fi
+exec "$app/density" "$@"

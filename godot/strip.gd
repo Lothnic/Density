@@ -22,7 +22,6 @@ var value := 0.0:
 var say := Callable()              # value -> text, when there are no names
 var looks: Texture2D:              # `count` pictures side by side
 	set(t): looks = t; queue_redraw()
-var which := 0                     # .. for SIZES: the one to show
 var part := Rect2(0, 0, 1, 1)      # what is shown of each
 var aspect := 1.5                  # of the photograph
 var frame := 126.0                 # width of one frame
@@ -139,12 +138,12 @@ func _draw() -> void:
 	if has_focus() and not _by_hand: draw_rect(Rect2(0, size.y - 2, size.x, 2), Look.TEXT)
 
 func _picture(i: int, r: Rect2, k: float) -> void:
-	var n := 2 if kind == Kind.SIZES else count
+	var n := 1 if kind == Kind.SIZES else count          # one picture on every size
 	var one := Vector2(looks.get_width() / float(n), looks.get_height())
 	var from := part
 	if kind == Kind.BANDS and aspect >= 1.0: from = Rect2(part.position.x + part.size.x * i / count, part.position.y, part.size.x / count, part.size.y)
 	elif kind == Kind.SIZES: from = Rect2(0, 0, 1, 1)
-	var j := which if kind == Kind.SIZES else i
+	var j := 0 if kind == Kind.SIZES else i
 	draw_texture_rect_region(looks, r, Rect2(from.position * one + Vector2(j * one.x, 0), from.size * one), Color(k, k, k))
 
 func _notification(what: int) -> void:

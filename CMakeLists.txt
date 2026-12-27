@@ -11,7 +11,9 @@ option(LUMEN_VULKAN "Build Vulkan compute" ON)
 option(DENSITY_APP "Build Density's bridge to Godot" OFF)
 if(DENSITY_APP)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+  add_compile_options($<$<CXX_COMPILER_ID:GNU,Clang>:-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.>)   # no folders of the builder's in the app
 endif()
+option(LUMEN_DESK "Build Lumen Desk's libraries, programs and tests too, which need FFmpeg" ON)
 
 # nlohmann-json and SQLite: the system package when present, else fetched (pinned).
 include(FetchContent)
@@ -35,6 +37,7 @@ endif()
 enable_testing()
 add_subdirectory(core)
 
+if(LUMEN_DESK)
 # api/: the lane contracts (docs/2.0.md "Lanes"). Headers only until a lane adds its sources.
 add_library(lumenapi INTERFACE)
 target_include_directories(lumenapi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/api)
@@ -121,6 +124,7 @@ target_link_libraries(lumenapi INTERFACE lumenmedia)
 add_executable(test_media tests/test_media.cpp)
 target_link_libraries(test_media PRIVATE lumenmedia nlohmann_json::nlohmann_json)
 add_test(NAME media COMMAND test_media WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+endif()
 
 # Density: the darkroom (latent/README.md).
 add_subdirectory(latent)

@@ -145,7 +145,7 @@ func without_a_room() -> void:
 	await arrive("saved", 1)
 	check(got.hung[0][0] == "a.jpg" and got.hung[0][1] == {} and got.hung[0][2] != "" and got.printed[0][2] != "" and got.saved[0][2] != "", "jobs in a closed room")
 	await refuses("proof", [1, {}, 100])
-	check(room.films().map(func(f: Dictionary) -> int: return f.film) == [0, 1, 2, 3, 4] and room.films()[1].name != "" and room.films()[1].line != "", "the films")
+	check(room.films().map(func(f: Dictionary) -> int: return f.film) == [0, 1, 2, 3, 4, 5, 6] and room.films()[1].name != "" and room.films()[1].line != "", "the films")
 
 func hanging() -> Array:
 	var file := base.path_join("धूप.jpg")
@@ -178,7 +178,7 @@ func hanging() -> Array:
 	var other := {"film": 1, "exposure": .5, "format": 0, "push": 1}
 	check(room.negative(clip.negative).recipe == {"film": 0, "exposure": 0.0, "format": 0, "push": 0}, "the recipe it was hung with")
 	check(room.choose([clip.negative, clips[1].negative], other) == "" and room.negative(clips[1].negative).recipe == other, "another recipe")
-	for no: Dictionary in [{"film": 5}, {"film": 2, "push": 1}, {"film": 2, "format": 0}, {"film": .5}, {"format": 3}, {"push": 3}, {"push": -1}, {"exposure": 2.1}, {"exposure": NAN}, {"exposure": "bright"}]:
+	for no: Dictionary in [{"film": 7}, {"film": 2, "push": 1}, {"film": 2, "format": 0}, {"film": .5}, {"format": 3}, {"push": 3}, {"push": -1}, {"exposure": 2.1}, {"exposure": NAN}, {"exposure": "bright"}]:
 		check(room.choose([clip.negative], no) != "" and room.hang_beside(clip.id, no).trouble != "", "should be refused: %s" % no)
 	check(room.choose([99], other) != "" and room.negative(clip.negative).recipe == other, "a refused recipe changes nothing")
 	check(room.choose([clip.negative], SUPER8) == "", "and back")

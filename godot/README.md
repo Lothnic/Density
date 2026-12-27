@@ -21,6 +21,7 @@ godot --path godot -- --folder=/some/room   # or to another folder
 | `front.gd` | The piece in front: what can be done with it now, one `Mode` for each moment |
 | `closer.gd` | Going closer to it, down to single crystals |
 | `loupe.gd` `grains.gd` | The magnifier beside film that develops; single crystals, there and in the close-up |
+| `shelf.gd` | The films: the chosen one with the others behind it, or all side by side, in groups by the light they are for (the start of their line in `films`) |
 | `strip.gd` `press.gd` `easel.gd` `years.gd` | A choice as a strip of pictures, a word to press, cropping, the way to another year |
 | `film.gd` `edge.gd` `spectrum.gd` | Shapes of the formats, what is printed on a film's edge, the lines of helium and neon |
 | `look.gd` `motion.gd` | Every colour, typeface and measure; springs, and when to draw |
@@ -45,10 +46,12 @@ Rules it keeps to:
 | Click | brings it in front; on the empty clip: hang photographs | beside it: back to the room; on a neighbour: that one |
 | Double click | | closer and back; on a strip: as it was |
 | Arrows | along and back | the one beside it. While cropping: moves the crop, with Shift its right and lower edge |
+| Click on the film | | shows all films; a click on the chosen one, Done or Escape puts them together again. The wheel goes one film further either way |
 | Tab | to the words | to the strips and words; the arrows then choose on a strip |
-| Enter | brings it in front | the main word: Develop, Print, Hang it, Save. With a frame around a word: that word |
+| Enter | brings it in front | the main word: Develop, Print, Hang it, Save. With a frame around a word: that word; around the film: all films |
 | Delete, Ctrl+Z | takes down, puts back | the same |
 | Space | | print or negative |
+| C | | before and after: the photo as it was taken beside its print, with a line to drag |
 | Escape | leaves the bin | one step back |
 
 Also F11 for the whole screen, Ctrl+O to hang, Ctrl+S to save, Page Up and Page Down for five days, Home for today. "All

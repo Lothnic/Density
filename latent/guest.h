@@ -3,8 +3,8 @@
 // offered, and what was developed with them stays, prints and can be saved.
 //
 // $DENSITY_GUEST overrides the bundled Linux density-engine (empty disables it). Without either,
-// try ~/.config/density/guest, a link to a renderer. No external renderer on Windows. It answers
-//   films                                        a line for each film, three at most: name, tab, what it is for. If that
+// try ~/.config/density/guest, a link to a renderer. On Windows it is density-engine.exe beside the bridge and nothing else. It answers
+//   films                                        a line for each film, five at most (filmCount in recipe.h): name, tab, what it is for. If that
 //                                                begins with "Black and white", its negatives have a grey base
 //   small <photo> <out>                          a small copy of a RAW photo, for proofs. Exit code 3: not this photo
 //   proof <light or small copy> <out> <film>:<stops> ..   the pictures without grain, one below the other; prints "size W H"

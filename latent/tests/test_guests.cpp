@@ -33,7 +33,7 @@ static bool known(const std::string& light) {
 }
 static int guestProgram(int n, char** a) {
     const std::string what = a[1];
-    if (what == "films") return std::puts("One\tthe first\nTwo\tBlack and white, the second"), 0;
+    if (what == "films") return std::puts("One\tthe first\nTwo\tBlack and white, the second\nThree\tFor sun"), 0;
     if (what == "small") return 3;
     if (what == "proof") {
         if (std::string(a[4]).ends_with(":0.3")) std::signal(SIGTERM, SIG_IGN), sleep(60);  // it hangs, and won't be told
@@ -92,8 +92,8 @@ int main(int n, char** a) {
     fs::create_directories(base);
 
     const auto& all = films();
-    CHECK(all.size() == size_t(filmCount) && !all[0].offered && !all[1].offered && all[2].offered && all[3].offered && !all[4].offered);
-    CHECK(std::string(all[3].name) == "Two" && std::string(all[3].line) == "Black and white, the second" && all[3].grey && !all[2].grey && std::string(all[0].name) == "Helium");
+    CHECK(all.size() == size_t(filmCount) && !all[0].offered && !all[1].offered && all[2].offered && all[3].offered && all[4].offered && !all[5].offered && !all[6].offered);
+    CHECK(std::string(all[3].name) == "Two" && std::string(all[3].line) == "Black and white, the second" && all[3].grey && !all[2].grey && !all[4].grey && std::string(all[0].name) == "Helium");
     for (int v = 0; v < 256; ++v) {  // every value comes back, through the light too
         Image one(1, 1);
         one.data = {v / 256.f, v / 256.f, v / 256.f};

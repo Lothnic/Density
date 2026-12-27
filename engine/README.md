@@ -1,6 +1,6 @@
 # Density Engine on Linux
 
-`density-engine` develops photos on Linux for the three films Density offers. It is C++ and GLSL: the renderer is in
+`density-engine` develops photos on Linux for the five films Density offers. It is C++ and GLSL: the renderer is in
 [native](native/), and the [desktop interface](app/density_films.cpp) sends previews and finished rows back to Density.
 
 Where its film data and design come from, and what has to be settled before it is given to anyone outside, is in
@@ -67,3 +67,8 @@ The [film protocol](../latent/guest.h) uses the IDs below. Saved rooms add 2 to 
 | 0 | Neon 640T |
 | 1 | Helium 640T |
 | 2 | Silver BW |
+| 3 | Copper 200D |
+| 4 | Xenon 100D |
+
+Xenon has the colours of a slide film: its dyes come from the crystals that light did *not* reach (`reversal` in [film.h](native/film.h)). A real
+slide shows the picture itself; Density shows Xenon as a negative until it is printed, like its other films. `fast` grain knows only crystals that light has reached, so for Xenon it means `exact`.

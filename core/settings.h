@@ -7,6 +7,7 @@
 // Minimal JSON reader for reference sidecars: objects, strings, numbers, booleans, null.
 // ponytail: no arrays; add them when a sidecar needs one.
 struct Json {
+    Json() {}  // written out: Clang with libstdc++ can't make one up while `members` is still incomplete
     enum Kind { Null, Number, String, Object } kind = Null;
     double number = 0;
     std::string text;

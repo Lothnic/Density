@@ -1023,5 +1023,7 @@ const Profile profiles[3] = {
     {silverRings, silverLayers, {0.00097202f, 0.00097202f, 0.00097202f}, {0.76348805f, 0.76348805f, 0.76348805f}, {1.8659217f, 1.8659217f, 1.8659217f}, 0.0f, silverCorrection, silverMatch, true},
 };
 }
-const Profile &profile(int stock) { return profiles[stock == 0 || stock == 1 ? stock : 2]; }
+const Profile &copper();               // copper_data.cpp
+const Profile &xenon();                // xenon_data.cpp
+const Profile &profile(int stock) { return stock == 3 ? copper() : stock == 4 ? xenon() : profiles[stock == 0 || stock == 1 ? stock : 2]; }
 }

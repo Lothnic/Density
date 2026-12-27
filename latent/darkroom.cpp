@@ -11,6 +11,13 @@
 #include "guest.h"
 #include "negativefile.h"
 #include "pace.h"
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
@@ -22,10 +29,16 @@ constexpr int smallest = 200;   // long side of a photo: below it one pixel hold
 constexpr int shownSide = 1400;  // long side of the negative on screen while it develops
 
 double freeMemory() {  // bytes; plenty where the system doesn't say
+#ifdef _WIN32
+    MEMORYSTATUSEX m{};
+    m.dwLength = sizeof m;
+    if (GlobalMemoryStatusEx(&m)) return double(std::min(m.ullAvailPhys, m.ullAvailPageFile));
+#else
     std::ifstream in("/proc/meminfo");
     std::string word;
     for (double kB; in >> word;)
         if (word == "MemAvailable:" && in >> kB) return kB * 1024;
+#endif
     return 1e12;
 }
 int64_t now() { return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count(); }
@@ -492,6 +505,12 @@ Rgb8 Darkroom::preview(Id negative, const Adjust& a, int side) {
 Rgb8 Darkroom::negativeLook(Id negative, int side) {
     const Film film = need(negative, true).shot.recipe.film;
     return negativePicture(*density(negative, side), film, grey(film));
+}
+
+Rgb8 Darkroom::original(Id photo, int side) const {
+    const auto p = room_.photo(photo);
+    if (!p) throw std::runtime_error("That photo is no longer in the room.");
+    return asTaken(p->file, side);
 }
 
 Clip Darkroom::print(Id clip, const Adjust& a) {

@@ -10,7 +10,7 @@ godot --headless --path godot --import         # once per checkout: Godot takes 
 ```
 
 The first line downloads godot-cpp once (10.0.1-stable, for Godot 4.8). The library is made for the computer it is built on:
-it uses the system's OpenImageIO, LibRaw and so on. See the [renderer requirements](../../engine/README.md) for Linux. A Windows build is prepared and untried.
+it uses the system's OpenImageIO, LibRaw and so on. See the [renderer requirements](../../engine/README.md) for Linux. `scripts/package_windows_density.sh` builds the Windows package from Linux; tried under Wine only.
 
 Tests: `ninja -C build/density density_lanes && build/density/godot/bridge/density_lanes` is the queue by itself (its first
 lines say how to run it under the sanitizers); `godot --headless --path godot --script res://tests/bridge.gd` is everything,
@@ -32,7 +32,7 @@ A `Darkroom` that isn't open answers with empty things and with "No room is open
 
 | | |
 |---|---|
-| recipe | `film`: 0 Helium, 1 Neon, 2 Neon 640T, 3 Helium 640T, 4 Silver BW (`latent/guest.h`: 35 mm, not pushed); `exposure`: -2 to 2 stops; `format`: 0 Super 8, 1 35 mm, 2 medium; `push`: 0 to 2 |
+| recipe | `film`: 0 Helium, 1 Neon, 2 Neon 640T, 3 Helium 640T, 4 Silver BW, 5 Copper 200D, 6 Xenon 100D (`latent/guest.h`: 35 mm, not pushed); `exposure`: -2 to 2 stops; `format`: 0 Super 8, 1 35 mm, 2 medium; `push`: 0 to 2 |
 | adjust | `brightness`, `contrast`, `warmth`: -1 to 1; `crop`: Rect2, 0 to 1 of the picture |
 | clip | `id day place photo negative print ready look width height binned` |
 | photo | `id name file width height captured meter kelvin` |
@@ -87,6 +87,7 @@ ask_preview(channel, negative, adjust, side)            ask_previews(channel, ne
 ask_negative(channel, negative, side)
 ask_closer(channel, negative, x, y, pitch, width, height, adjust_or_null)
 ask_file(channel, path, side)        # a JPEG, upright, never enlarged
+ask_original(channel, photo, side)   # the photo as it was taken, whole, never enlarged
 ask_grains(channel, negative, x, y, width, height, slice)   # comes as grains(channel, crystals, trouble)
 forget(channel)
 ```

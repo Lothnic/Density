@@ -13,20 +13,26 @@ FetchContent_Declare(godot-cpp URL https://github.com/godotengine/godot-cpp/arch
   URL_HASH SHA256=a342b531be78c49af85cbec33103c908821fb12bfff940e80bb4ea1cd57579a0)
 FetchContent_MakeAvailable(godot-cpp)
 
+find_package(JPEG REQUIRED)
+find_package(Threads REQUIRED)
 add_library(density_bridge SHARED bridge.cpp thumbnail.cpp)
 target_link_libraries(density_bridge PRIVATE godot-cpp latent_darkroom JPEG::JPEG $<TARGET_NAME_IF_EXISTS:OpenMP::OpenMP_CXX>)
 target_compile_options(density_bridge PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra>)
 set(app ${PROJECT_SOURCE_DIR}/godot)
+set(DENSITY_BIN ${app}/bin CACHE PATH "Where the library goes")
 if(TARGET density-engine)
   add_custom_target(density_renderer
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${app}/bin"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${DENSITY_BIN}"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      "${PROJECT_SOURCE_DIR}/engine/build/native/density-engine" "${app}/bin/density-engine"
+      "${PROJECT_SOURCE_DIR}/engine/build/native/density-engine" "${DENSITY_BIN}/density-engine"
     DEPENDS density-engine VERBATIM)
   add_dependencies(density_bridge density_renderer)
 endif()
 set_target_properties(density_bridge PROPERTIES OUTPUT_NAME density CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
-  LIBRARY_OUTPUT_DIRECTORY $<1:${app}/bin> RUNTIME_OUTPUT_DIRECTORY $<1:${app}/bin>)
+  LIBRARY_OUTPUT_DIRECTORY $<1:${DENSITY_BIN}> RUNTIME_OUTPUT_DIRECTORY $<1:${DENSITY_BIN}>)
+if(WIN32)
+  set_target_properties(density_bridge PROPERTIES PREFIX "")
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL Linux)
   # Only the entry is seen from outside: nothing of ours can meet what Godot carries inside. And the library stays loaded
   # until the program ends, because Godot lets go of it while OpenMP's and OpenImageIO's threads are still there.

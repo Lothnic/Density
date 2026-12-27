@@ -6,8 +6,8 @@
 
 namespace latent {
 
-enum class Film { Gold, Silver, Guest1, Guest2, Guest3 };  // Helium, Neon, and another program's (guest.h). Saved as a number: new films go at the end
-constexpr int filmCount = 5;
+enum class Film { Gold, Silver, Guest1, Guest2, Guest3, Guest4, Guest5 };  // Helium, Neon, and another program's (guest.h). Saved as a number: new films go at the end
+constexpr int filmCount = 7;
 constexpr bool guest(Film f) { return f >= Film::Guest1; }
 enum class Format { Super8, ThirtyFive, Medium };  // film size
 constexpr double gate(Format f) { return f == Format::Super8 ? 5.8 : f == Format::Medium ? 56 : 36; }  // long side on film, mm

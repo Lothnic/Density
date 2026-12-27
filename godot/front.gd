@@ -25,6 +25,7 @@ var closer := Closer.new()
 var easel := Easel.new()
 var loupe := Loupe.new()
 var strips := {}                     # what it changes -> Strip
+var shelf: Shelf                     # .. the one for the film
 var words := {}                      # name -> Press
 var _shown: Array[Control] = []
 var _come := {}                      # what is still on its way in -> how far, 0..1; below 0 it waits
@@ -59,12 +60,14 @@ func _ready() -> void:
 	add_child(closer.grains)
 	add_child(loupe)
 	add_child(easel)
-	_strip("film", Strip.Kind.FRAMES, "Film", Look.offered().size(), "", 126)
+	var on_shelf := Look.offered()
+	shelf = Shelf.new(on_shelf.map(func(f: int) -> String: return Look.films[f].name), on_shelf.map(Look.use))
+	shelf.turned.connect(func(now: bool) -> void: _choose_shown(0.0 if now else 0.15))   # the row is free again when they are together
+	_add_strip("film", shelf, 126)
 	_strip("exposure", Strip.Kind.BANDS, "Exposure", 9, "Darker or brighter, half a stop each. Double click for automatic", 42)
 	_strip("format", Strip.Kind.SIZES, "Size", 3, "The smaller the film, the larger its grain", 0)
 	_strip("push", Strip.Kind.FRAMES, "Push", 3, "Developed longer: more contrast, more grain", 84)
-	strips.film.names = Look.offered().map(func(f: int) -> String: return Look.films[f].name)
-	strips.film.about = func(i: int) -> String: return Look.films[Look.offered()[i]].line
+	shelf.about = func(i: int) -> String: return String(Look.films[Look.offered()[i]].line) if shelf.open or shelf.count < 2 else "Click for all %d films" % shelf.count
 	strips.format.names = FilmShape.NAMES
 	strips.push.names = ["Normal", "Push +1", "Push +2"]
 	strips.exposure.normal = 4.0
@@ -79,6 +82,7 @@ func _ready() -> void:
 	words.develop.mouse_exited.connect(func() -> void: _help = ""; queue_redraw())
 	_word("all", "All", func() -> void: _all = true; _only = false; _choose_shown())
 	_word("one", "Only this", func() -> void: _all = false; _only = true; _choose_shown())
+	_word("shut", "Done", func() -> void: shelf.turn(false))
 	_word("stop", "Stop", func() -> void: darkroom.stop(negative.id))
 	_word("print", "Print", start_print.bind(false), Look.PAPER)
 	_word("crop", "Crop", toggle_crop)
@@ -86,6 +90,7 @@ func _ready() -> void:
 	_word("save", "Save", save, Look.PAPER)
 	_word("again", "Print again", start_print.bind(true))
 	_word("negative", "Negative", toggle_negative)
+	_word("compare", "Before and after", toggle_compare)
 	_word("another", "Try another film", another)
 	_word("other", "", _go_other)
 	_word("down", "Take down", take_down)
@@ -108,7 +113,8 @@ func _ready() -> void:
 	loupe.hide()
 
 func _strip(name_: String, kind: Strip.Kind, title: String, count: int, help: String, frame: float) -> void:
-	var s := Strip.new(kind, title, count, help)
+	_add_strip(name_, Strip.new(kind, title, count, help), frame)
+func _add_strip(name_: String, s: Strip, frame: float) -> void:
 	s.frame = frame
 	s.full = frame
 	s.picked.connect(_picked.bind(name_))
@@ -132,6 +138,7 @@ func open(p: Piece) -> void:
 	if photo.get("id") != p.clip_data.photo:
 		photo = darkroom.photo(p.clip_data.photo)
 		for s: Strip in strips.values(): s.looks = null
+		shelf.pictures.clear()
 		_strip_asked.clear()
 	mouse_filter = MOUSE_FILTER_STOP
 	room.face(p)
@@ -158,6 +165,8 @@ func close() -> void:
 func go_back() -> void:
 	if easel.visible: toggle_crop()
 	elif closer.zoomed(): closer.back()
+	elif shelf.open: shelf.turn(false)
+	elif _comparing: toggle_compare()
 	else: close()
 
 ## Everything about the piece in front that isn't settled yet is settled.
@@ -165,6 +174,8 @@ func _put_down() -> void:
 	if easel.visible: toggle_crop()
 	if mode == Mode.PRINT: hang_it()
 	_save_choices()
+	_end_compare()
+	shelf.put_away()
 	closer.forget()
 	_up = 1.0
 	if piece:
@@ -183,6 +194,8 @@ func _mode_of(p: Piece) -> Mode:
 
 func _enter(m: Mode) -> void:
 	mode = m
+	_end_compare()
+	if m != Mode.CHOOSE: shelf.put_away()
 	_help = ""
 	closer.forget()
 	closer.adjust = null
@@ -212,7 +225,7 @@ func _enter(m: Mode) -> void:
 			words.other.text = "" if others.is_empty() else "The other print" if others.size() == 1 else "%d other prints" % others.size()
 			words.negative.text = "Negative"
 			if m == Mode.BIN: _show(["put_back"])
-			else: _show((["save", "another", "down"] if p.is_empty() else ["save", "again", "negative", "another", "down"]) + (["other"] if not others.is_empty() else []))
+			else: _show((["save", "another", "down"] if p.is_empty() else ["save", "again", "negative", "compare", "another", "down"]) + (["other"] if not others.is_empty() else []))
 			if piece.state == Piece.State.PRINTED: _show_print(p)
 			elif piece.state == Piece.State.READY: _show_negative()
 	room.edge_print(piece)
@@ -293,6 +306,7 @@ func layout() -> void:
 	if mode == Mode.NONE: return
 	var u := Look.u
 	var y := size.y - 198 * u
+	shelf.room_ = size.x - 128 * u
 	for s: Strip in strips.values(): s.fit()
 	for w: Press in words.values(): w.fit()
 	words.back.position = Vector2(20 * u, 14 * u).round()
@@ -300,12 +314,13 @@ func layout() -> void:
 	if mode in [Mode.CHOOSE, Mode.PRINT]:
 		var row: Array[Control] = []
 		for n: String in (_picks() if mode == Mode.CHOOSE else TUNE): row.append(strips[n])
-		_squeeze(row, size.x - (40 + 3 * 34) * u)
+		if row[0] == shelf and shelf.open: shelf.frame = shelf.full; shelf.fit()
+		else: _squeeze(row, size.x - (40 + 3 * 34) * u)
 		_row(row, gap, y)
 	# The words stand in the bottom right corner, the one that leads on always first.
 	var x := size.x - 36 * u
 	var middle := size.y - 52 * u
-	for n: String in ["save", "hang", "print", "develop", "put_back", "stop", "one", "all", "crop", "again", "negative", "another", "other", "down"]:
+	for n: String in ["save", "hang", "print", "develop", "put_back", "stop", "one", "all", "shut", "crop", "again", "negative", "compare", "another", "other", "down"]:
 		var w: Press = words[n]
 		if not w.visible: continue
 		x -= w.size.x
@@ -338,7 +353,7 @@ func _squeeze(row: Array[Control], room_: float) -> void:
 func _row(row: Array[Control], gap: float, y: float) -> void:
 	var w := 0.0
 	for c in row: w += c.size.x
-	gap = minf(gap, (size.x - 40 * Look.u - w) / (row.size() - 1))
+	gap = minf(gap, (size.x - 40 * Look.u - w) / maxi(1, row.size() - 1))
 	w += gap * (row.size() - 1)
 	var x := (size.x - w) / 2
 	for c in row:
@@ -359,15 +374,8 @@ func _draw() -> void:
 	if closer.zoom() > 1.0: draw_rect(words.back.get_rect(), Color(0, 0, 0, 0.62 * _hidden()))
 	match mode:
 		Mode.CHOOSE:
-			var s: Strip = strips.film
-			var y := s.position.y + s.size.y + Look.px(18) * 1.1
-			Look.text(self, Vector2(s.position.x, y), _help if _help != "" else String(Look.films[Look.offered()[int(s.value)]].line), 18, Look.QUIET)
-			var x := s.position.x
-			for i in s.count:
-				var w := Look.regular.get_string_size(s.names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, Look.px(20)).x
-				var r := s._rect(i)
-				var from := x + r.position.x + w + 8 * u
-				Spectrum.draw(self, Look.offered()[i], Rect2(from, s.position.y + r.size.y + 13 * u, x + r.end.x - from, 13 * u), Color.TRANSPARENT, 1.0 if i == int(s.value) else 0.5)
+			var y := shelf.position.y + shelf.size.y + Look.px(18) * 1.1
+			Look.text(self, Vector2(shelf.position.x, y), _help if _help != "" else String(Look.films[Look.offered()[int(shelf.value)]].line), 18, Look.QUIET)
 		Mode.PRINT:
 			var y: float = strips.warmth.position.y + strips.warmth.size.y + Look.px(18) * 1.1
 			var help := "Drag an edge or a corner. Shift keeps the shape, a double click takes all of it" if easel.visible else _help
@@ -392,6 +400,7 @@ func _draw() -> void:
 			var second := "%s. %s" % [Look.day(piece.clip_data.day), "%s crystals" % Look.number(negative.crystals) if mode == Mode.READY and negative.crystals > 0 else String(photo.name)]
 			if mode == Mode.BIN: second = "Deleted for good " + _gone_in(piece.clip_data.binned)
 			Look.text(self, Vector2(36 * u, low + 21 * u), second, 18, Color(Look.QUIET, k))
+	_draw_line()
 	if closer.zoomed() and closer.zoom() > 1.2:
 		var um := Look.round_number(150 * u * closer.um())
 		var w := um / closer.um()
@@ -419,6 +428,8 @@ func step(dt: float) -> bool:
 	var moving := closer.step(dt)
 	if closer.word() != _about: _about = closer.word(); queue_redraw()
 	moving = _fade(dt) or moving
+	moving = _step_compare(dt) or moving
+	moving = shelf.step(dt) or moving
 	if _up < 1.0:
 		_up = minf(1.0, _up + dt / 1.75) if not Motion.reduced else 1.0
 		piece.paper_look.set_shader_parameter("up", maxf(0.0, _up))
@@ -447,9 +458,10 @@ func group() -> Array[Piece]:
 
 ## The choices this film has.
 func _picks() -> Array:
+	if shelf.open: return ["film"]
 	return ["film", "exposure"] if piece and Look.is_guest(piece.recipe.film) else PICK
 
-func _choose_shown() -> void:
+func _choose_shown(after := 0.0) -> void:
 	var n := group().size()
 	words.all.text = "All %d" % n
 	words.all.chosen = _all
@@ -460,9 +472,9 @@ func _choose_shown() -> void:
 		if Look.suit(p.recipe) != before_: _unsaved[p.clip_data.negative] = p.recipe; p.refilm(); _save_in = 0.4
 	negative.recipe = piece.recipe
 	words.develop.fill = Look.clear(negative.recipe.film)
-	_show(_picks() + ["develop", "down"] + (["all", "one"] if n > 1 else []))
 	var r := piece.recipe
-	strips.film.value = Look.offered().find(int(r.film))
+	shelf.value = Look.offered().find(int(r.film))
+	_show(_picks() + ["develop", "shut" if shelf.open else "down"] + (["all", "one"] if n > 1 else []), after)
 	strips.exposure.value = roundf(r.exposure * 2.0) + 4.0
 	strips.format.value = r.format
 	strips.push.value = r.push
@@ -534,16 +546,25 @@ func _ask_strips() -> void:
 		s.aspect = a
 		var shape: float = wide.call(s) / Strip.TALL
 		if n == "format":
-			s.which = maxi(0, Look.offered().find(int(piece.recipe.film)))
-			s.looks = strips.film.looks
-			s.queue_redraw()
+			s.looks = shelf.looks
 			continue
 		s.part = _part(shape)
+		if n == "film":                                    # one by one, so that there may be any number of them
+			for i: int in shelf.wanted():
+				var on := piece.recipe.duplicate()
+				on.film = Look.offered()[i]
+				Look.suit(on)
+				var asked := [id, side, on]
+				if _strip_asked.get("film/%d" % i) == asked: continue
+				_strip_asked["film/%d" % i] = asked
+				darkroom.ask_proof(StringName("front/film/%d" % i), id, on, side)
+			shelf.looks = shelf.pictures.get(roundi(shelf.value))
+			strips.format.looks = shelf.looks
+			continue
 		var all := []
 		for i in s.count:
 			var r: Dictionary = (piece.recipe if n in PICK else adjust).duplicate()
 			if n == "exposure": r.exposure = (i - 4) / 2.0
-			elif n == "film": r.film = Look.offered()[i]; Look.suit(r)
 			elif n in PICK: r[n] = i
 			else: r[n] = (i - 4) / 4.0
 			r.erase("crop")
@@ -592,11 +613,12 @@ func _on_picture(channel: StringName, image: Image, trouble: String) -> void:
 	if not image:  # said once for every film, not for each of its pictures
 		if trouble == "" or not piece or _told == negative.id: return
 		var look: String = piece.clip_data.look
-		if s == "front/whole" or s.begins_with("front/strip/") or s.begins_with("look/proof/%d/" % negative.id) or (look != "" and s.begins_with("look/file/" + look)):
+		if s == "front/whole" or s.begins_with("front/strip/") or s.begins_with("front/film/") or s.begins_with("look/proof/%d/" % negative.id) or (look != "" and s.begins_with("look/file/" + look)):
 			_told = negative.id
 			say.emit(trouble, "", Callable())
 		return
-	if s.begins_with("front/part/"):
+	if s == "front/before": _wear_before(image)
+	elif s.begins_with("front/part/"):
 		_parts[int(s.get_slice("/", 2))] = _busy_parts(image)
 		if mode == Mode.PRINT: _ask_strips()
 	elif mode == Mode.CHOOSE and not _parts.has(photo.id) and s.begins_with("look/proof/%d/" % negative.id):
@@ -605,7 +627,11 @@ func _on_picture(channel: StringName, image: Image, trouble: String) -> void:
 	elif s.begins_with("front/strip/"):
 		var n := s.get_slice("/", 2)
 		strips[n].looks = ImageTexture.create_from_image(image)
-		if n == "film": strips.format.looks = strips.film.looks
+	elif s.begins_with("front/film/"):
+		var i := int(s.get_slice("/", 2))
+		shelf.pictures[i] = ImageTexture.create_from_image(image)
+		shelf.queue_redraw()
+		if i == roundi(shelf.value): shelf.looks = shelf.pictures[i]; strips.format.looks = shelf.looks
 	Motion.wake()
 
 # ---- developing
@@ -666,6 +692,7 @@ func ended(id: int, how: int) -> void:
 
 ## The negative goes behind a sheet of paper and the picture comes up.
 func start_print(again := false) -> void:
+	_end_compare()
 	_again = again
 	if again: darkroom.busy(1.0)
 	adjust = _full(_tried.get(piece.clip_data.id, adjust if again else {}))
@@ -793,7 +820,92 @@ func _save(c: Dictionary) -> void:
 	var name_ := "%s %s.jpg" % [String(darkroom.photo(c.photo).name).get_basename(), Look.films[darkroom.negative(c.negative).recipe.film].name]
 	Files.save(name_, func(path: String, asked: bool) -> void: _saving += 1; darkroom.save(c.print, path, asked))
 
+# ---- before and after: the photo as it was taken lies over the left of its print, up to a line you drag
+
+var _comparing := false
+var _split := Motion.Follow.new(0.0, 9.0)
+var _before_side := 0
+var _line_held := INF                # where on the line it was taken, in pixels
+
+func toggle_compare() -> void:
+	if _comparing:
+		_comparing = false
+		words.compare.chosen = false
+		_split.goal = 0.0
+	else:
+		_comparing = true
+		words.compare.chosen = true
+		if _before_side > 0: _split.goal = 0.5
+		else: _ask_before()
+	Motion.wake()
+	queue_redraw()
+## As large as it is seen; closer, once as large as the print.
+func _ask_before() -> void:
+	var seen := closer.rest.size / (adjust.crop as Rect2).size
+	var side := roundi(maxf(seen.x, seen.y))
+	if closer.zoomed(): side = maxi(side, maxi(negative.width, negative.height))
+	side = mini(side, 8192)
+	if side <= _before_side: return
+	_before_side = side
+	darkroom.ask_original(&"front/before", photo.id, side)
+func _wear_before(image: Image) -> void:
+	if not _comparing or not piece: return
+	piece.paper_look.set_shader_parameter("before", ImageTexture.create_from_image(image))
+	piece.paper_look.set_shader_parameter("before_part", _vec(adjust.crop))
+	if _split.goal == 0.0: _split.goal = 0.5
+func _end_compare() -> void:
+	darkroom.forget(&"front/before")
+	_comparing = false
+	_before_side = 0
+	_line_held = INF
+	words.compare.chosen = false
+	_split.set_now(0.0)
+	if piece:
+		piece.paper_look.set_shader_parameter("split", 0.0)
+		piece.paper_look.set_shader_parameter("before", null)
+func _step_compare(dt: float) -> bool:
+	if _before_side == 0: return false
+	if _comparing and closer.zoomed(): _ask_before()
+	var moving := _split.step(dt, 5e-4)
+	piece.paper_look.set_shader_parameter("split", _split.x)
+	if moving or room.flying() or closer.zoomed(): queue_redraw()
+	if not _comparing and _split.x == 0.0: _end_compare()
+	return moving
+## Where the line is on the window; empty: nowhere.
+func _line() -> Rect2:
+	if _split.x <= 0.0: return Rect2()
+	var r := room.rect_on_window(piece, piece.paper_picture())
+	var seen := r.intersection(Rect2(Vector2.ZERO, size))
+	return Rect2(r.position.x + r.size.x * _split.x, seen.position.y, 0, seen.size.y)
+func _on_line(at: Vector2) -> bool:
+	var l := _line()
+	return _comparing and l.size.y > 0.0 and absf(at.x - l.position.x) < 16 * Look.u and at.y >= l.position.y and at.y <= l.end.y
+func _move_line(x: float) -> void:
+	var r := room.rect_on_window(piece, piece.paper_picture())
+	_split.set_now(clampf((x - _line_held - r.position.x) / r.size.x, 0.002, 1.0))
+	piece.paper_look.set_shader_parameter("split", _split.x)
+	Motion.wake()
+	queue_redraw()
+func _draw_line() -> void:
+	var l := _line()
+	if l.size.y <= 0.0: return
+	var u := Look.u
+	var x := roundf(l.position.x)
+	draw_rect(Rect2(x - 2, l.position.y, 4, l.size.y), Color(0, 0, 0, 0.25))
+	draw_rect(Rect2(x - 1, l.position.y, 2, l.size.y), Look.PAPER)
+	var grip := Rect2(x - 10 * u, roundf(l.get_center().y - 20 * u), 20 * u, 40 * u)
+	draw_rect(grip.grow(1), Color(0, 0, 0, 0.35))
+	draw_rect(grip, Look.PAPER)
+	for side: float in [-3.0, 2.0]: draw_rect(Rect2(roundf(x + side * u), grip.position.y + 12 * u, maxf(1.0, u), 16 * u), Look.DARK)
+	var y := l.end.y - 42 * u if closer.zoom() < 1.05 else l.position.y + 72 * u      # closer, its length in um stands below
+	for word: String in ["Before", "After"]:
+		var w := Look.regular.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.px(18)).x + 20 * u
+		var r := Rect2(x - 10 * u - w if word == "Before" else x + 10 * u, y, w, 30 * u)
+		draw_rect(r, Color(0, 0, 0, 0.62))
+		Look.text(self, Vector2(r.position.x + 10 * u, r.end.y - 9 * u), word, 18, Look.TEXT)
+
 func toggle_negative() -> void:
+	_end_compare()
 	var up := piece.lift < 0.5
 	words.negative.text = "Print" if up else "Negative"
 	closer.forget()
@@ -813,6 +925,7 @@ func another() -> void:
 	room.refresh(a.clip.day)
 	_only = true
 	open(room.find(a.clip.id))
+	shelf.turn(true)
 
 func _others() -> Array:
 	return darkroom.clips_of_negative(negative.id).filter(func(c: Dictionary) -> bool: return c.id != piece.clip_data.id and c.print != 0 and not c.binned)
@@ -870,6 +983,7 @@ func key(e: InputEventKey) -> bool:
 				for n: String in ["develop", "print", "hang", "save", "put_back"]:
 					if words[n].visible and not words[n].disabled: words[n].pressed.emit(); break
 		KEY_SPACE: if words.negative.visible: toggle_negative()
+		KEY_C: if not e.ctrl_pressed and words.compare.visible: toggle_compare()
 		KEY_DELETE, KEY_BACKSPACE: if words.down.visible: take_down()
 		KEY_S: if e.ctrl_pressed and words.save.visible: save()
 		KEY_PLUS, KEY_EQUAL, KEY_KP_ADD: closer.go(size / 2, 1.0)
@@ -892,7 +1006,9 @@ func _gui_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_UP: if b.pressed and can: closer.go(b.position, 0.5 * (b.factor if b.factor > 0 else 1.0))
 			MOUSE_BUTTON_WHEEL_DOWN: if b.pressed and can: closer.go(b.position, -0.5 * (b.factor if b.factor > 0 else 1.0))
 			MOUSE_BUTTON_LEFT:
-				if b.pressed:
+				if b.pressed and _on_line(b.position): _line_held = b.position.x - _line().position.x
+				elif not b.pressed and _line_held != INF: _line_held = INF
+				elif b.pressed:
 					_press = b.position
 					_moved = false
 					if _up < 1.0:                    # it is there at once, and so is what you do with it
@@ -907,6 +1023,8 @@ func _gui_input(event: InputEvent) -> void:
 					if not _moved and not closer.zoomed(): _click(at)
 	elif event is InputEventMouseMotion:
 		var m := event as InputEventMouseMotion
+		if _line_held != INF: _move_line(m.position.x); return
+		if _press == Vector2.INF and _on_line(m.position): mouse_default_cursor_shape = CURSOR_HSIZE; return
 		if _press != Vector2.INF and (_moved or m.position.distance_to(_press) > 5.0):
 			_moved = true
 			if closer.zoomed(): closer.drag(m.relative)

@@ -19,6 +19,9 @@
 
 #include <jpeglib.h>
 #include <jerror.h>
+#ifdef _WIN32
+#undef near  // from <windows.h>, which LibRaw brings along
+#endif
 
 namespace fs = std::filesystem;
 
@@ -201,14 +204,15 @@ bool colorants(cmsHPROFILE p, Mat& m) {
 }
 
 float srgbToLinear(float v) { return v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f); }
+float linearToSrgb(float v) { return v <= .0031308f ? v * 12.92f : 1.055f * std::pow(std::min(v, 1.f), 1 / 2.4f) - .055f; }
 
 // What the numbers in a file mean: a curve per channel and a matrix to linear sRGB, or for the rare profile made of
 // tables, LittleCMS itself; then the light that a camera made it from.
 class Colour {
 public:
     // `levels`: 256 or 65536 table entries. A profile that does not fit the pixels is ignored, as if absent. `linear`:
-    // the numbers are light, unless a profile says otherwise.
-    Colour(cmsHPROFILE p, int levels, bool linear) : levels_(levels), linear_(linear && !p) {
+    // the numbers are light, unless a profile says otherwise. `finished`: the picture is left as it looks on a screen.
+    Colour(cmsHPROFILE p, int levels, bool linear, bool finished = false) : levels_(levels), linear_(linear && !p), finished_(finished) {
         for (auto& t : curve_) t.resize(levels);
         const cmsColorSpaceSignature space = p ? cmsGetColorSpace(p) : cmsColorSpaceSignature(0);
         const cmsToneCurve* tone[3] = {};
@@ -242,6 +246,7 @@ public:
     }
 
     float white() const { return linear_ ? 1 : cameraWhite; }
+    float paper() const { return finished_ ? 1 : cameraWhite; }  // under what is transparent
     float level(int c, uint8_t v) const { return curve_[c][v]; }
     float level(int c, uint16_t v) const { return curve_[c][v]; }
     float level(int c, float v) const {
@@ -259,7 +264,7 @@ public:
                 for (int c = 0; c < 3; ++c) rgb[c] = m_[c][0] * r + m_[c][1] * g + m_[c][2] * b;
             }
             for (int c = 0; c < 3; ++c) rgb[c] = std::max(rgb[c], 0.f);
-            if (linear_) continue;
+            if (linear_ || finished_) continue;
             const Vec3 light = sceneLight({rgb[0], rgb[1], rgb[2]});
             for (int c = 0; c < 3; ++c) rgb[c] = light[c];
         }
@@ -270,7 +275,7 @@ private:
         void operator()(void* t) const { cmsDeleteTransform(t); }
     };
     int levels_;
-    bool linear_, matrix_ = false;
+    bool linear_, finished_, matrix_ = false;
     std::vector<float> curve_[3];
     float m_[3][3] = {};
     std::unique_ptr<void, Free> tables_;
@@ -294,7 +299,7 @@ void toLinear(const Colour& colour, const T* px, int w, int n, int alpha, bool p
     if (alpha < 0) return;
     for (int i = 0; i < w; ++i) {
         const float a = std::clamp(float(px[size_t(i) * n + alpha]) / full, 0.f, 1.f);
-        for (int c = 0; c < 3; ++c) rgb[i * 3 + c] = rgb[i * 3 + c] * a + cameraWhite * (1 - a);
+        for (int c = 0; c < 3; ++c) rgb[i * 3 + c] = rgb[i * 3 + c] * a + colour.paper() * (1 - a);
     }
 }
 
@@ -546,7 +551,7 @@ void readRows(OIIO::ImageInput& in, const Colour& colour, Frame& frame) {
     }
 }
 
-Photo openStill(const fs::path& file, int side) {
+Photo openStill(const fs::path& file, int side, bool finished = false) {
     OIIO::ImageSpec config;
     config.attribute("oiio:UnassociatedAlpha", 1);
     auto in = OIIO::ImageInput::open(utf8(file), &config);
@@ -565,7 +570,7 @@ Photo openStill(const fs::path& file, int side) {
     if (const auto* icc = s.find_attribute("ICCProfile"))
         profile.reset(cmsOpenProfileFromMem(icc->data(), cmsUInt32Number(icc->type().size())));
     if (!profile && saysAdobeRgb(jpeg)) profile = adobeRgb();
-    const Colour colour(profile.get(), eight ? 256 : 65536, s.format.is_floating_point());
+    const Colour colour(profile.get(), eight ? 256 : 65536, s.format.is_floating_point(), finished);
 
     Photo photo;
     photo.fullWidth = s.width, photo.fullHeight = s.height;
@@ -764,11 +769,29 @@ Photo openRaw(const fs::path& file, int side) {
     return photo;
 }
 
+// shown = light^steep / (light^steep + bend), white = 1
+constexpr float steep = 1.66f, bend = .32f;
+const float top = 1 / (1 + bend * std::pow(cameraWhite, -steep));
+
+// Opens it with `still` or `raw`, and says what is wrong in a sentence.
+template <class Still, class Raw>
+Photo opened(const fs::path& file, Still still, Raw raw) {
+    std::error_code error;
+    const fs::file_status status = fs::status(file, error);
+    if (status.type() == fs::file_type::not_found) fail("This photo isn't there any more.");
+    if (fs::is_directory(status)) fail("This is a folder, not a picture.");
+    if (!fs::is_regular_file(status)) fail(notAPicture);
+    if (!std::ifstream(file, std::ios::binary)) fail("Density isn't allowed to read this file.");
+    try {
+        return among(rawExtensions, extension(file)) ? raw() : still();
+    } catch (const std::bad_alloc&) {
+        fail("There isn't enough free memory to open this picture.");
+    }
+}
+
 }  // namespace
 
 Vec3 sceneLight(const Vec3& shown) {
-    constexpr float steep = 1.66f, bend = .32f;  // shown = light^steep / (light^steep + bend), white = 1
-    static const float top = 1 / (1 + bend * std::pow(cameraWhite, -steep));
     const auto back = [](float v) {
         v = std::min(v, 1.f) * top;
         return std::pow(bend * v / (1 - v), 1 / steep);
@@ -791,17 +814,25 @@ bool looksLikePhoto(const fs::path& file) {
 }
 
 Photo openPhoto(const fs::path& file, int side) {
-    std::error_code error;
-    const fs::file_status status = fs::status(file, error);
-    if (status.type() == fs::file_type::not_found) fail("This photo isn't there any more.");
-    if (fs::is_directory(status)) fail("This is a folder, not a picture.");
-    if (!fs::is_regular_file(status)) fail(notAPicture);
-    if (!std::ifstream(file, std::ios::binary)) fail("Density isn't allowed to read this file.");
-    try {
-        return among(rawExtensions, extension(file)) ? openRaw(file, side) : openStill(file, side);
-    } catch (const std::bad_alloc&) {
-        fail("There isn't enough free memory to open this picture.");
-    }
+    return opened(file, [&] { return openStill(file, side); }, [&] { return openRaw(file, side); });
+}
+
+Rgb8 asTaken(const fs::path& file, int side) {
+    const Photo photo = opened(file, [&] { return openStill(file, side, true); }, [&] { return openRaw(file, side); });
+    const bool light = photo.raw || photo.white == 0;  // of the scene, and it still needs a camera's curve
+    const Image& in = photo.linear;
+    Rgb8 out(in.width, in.height);
+#pragma omp parallel for schedule(static)
+    for (int y = 0; y < in.height; ++y)
+        for (size_t i = size_t(y) * in.width * 3; i < size_t(y + 1) * in.width * 3; ++i) {
+            float v = std::max(in.data[i], 0.f);
+            if (light) {
+                const float k = std::pow(v, steep);
+                v = std::isfinite(k) ? k / (k + bend) / top : 1;
+            }
+            out.data[i] = uint8_t(std::lround(linearToSrgb(v) * 255));
+        }
+    return out;
 }
 
 // The film gives back a picture about as bright as it got it, so 0 keeps what the photographer or the camera chose. What

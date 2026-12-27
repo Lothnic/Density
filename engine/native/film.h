@@ -27,8 +27,9 @@ struct Profile {
     const float (*correction)[3];       // 256 entries, 0.01 density apart
     const float *match;                 // 73 entries, kept for reference: the desktop never asks for matched brightness
     bool silver;
+    bool reversal = false;              // a slide: the dye comes from the crystals that light did not reach
 };
-const Profile &profile(int stock);      // 0 Neon, 1 Helium, every other number Silver
+const Profile &profile(int stock);      // 0 Neon, 1 Helium, 3 Copper, 4 Xenon, every other number Silver
 
 struct Error : std::runtime_error { using runtime_error::runtime_error; };       // try the next backend, or tell the user
 struct Interrupted : std::runtime_error { Interrupted() : runtime_error("Interrupted") {} };

@@ -28,6 +28,10 @@ struct Photo {
 // photographer understands ("This file isn't a picture Density can open.").
 Photo openPhoto(const std::filesystem::path& file, int side = 0);
 
+// The photograph as the camera or its owner finished it, for the screen: what to hold a print against. Upright, at most
+// `side` px long, never enlarged; 0: the full picture. RAW gets the camera's usual curve, at the brightness of its JPEG.
+Rgb8 asTaken(const std::filesystem::path& file, int side = 0);
+
 // Cameras finish a picture for the screen: deeper shadows, and nearly four stops of highlights pressed into two and a
 // half. This takes the usual amount of that back: linear sRGB on the screen, 0..1, to light in the scene.
 Vec3 sceneLight(const Vec3& shown);

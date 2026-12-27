@@ -77,7 +77,7 @@ Statistics::Statistics(const Profile &film, float pitch) : levelsOf((film.silver
         for (size_t j = 0; j < kinds.size(); j++) {
             const Layer &l = film.layers[j / sizes]; if (l.channel != record) continue; const Kind &k = kinds[j];
             double chance = 0; for (const Node &z : speed) { const double x = light * k.catches * std::exp(l.speedSpread * z.at); chance += z.share * (x < .02 ? x * x * x * x / 24 * (1 - .8 * x) : 1 - std::exp(-x) * (1 + x * (1 + x * (.5 + x / 6)))); }      // four photons or more
-            const double developed = k.perUm2 * (l.fog + (1 - l.fog) * chance); third += developed * k.third; fourth += developed * k.fourth;
+            const double hit = l.fog + (1 - l.fog) * chance, developed = k.perUm2 * (film.reversal ? 1 - hit : hit); third += developed * k.third; fourth += developed * k.fourth;
             for (int c = 0; c < (film.silver ? 1 : 3); c++) { mean[c] += developed * k.once[c]; for (size_t d = 0; d < squares.size(); d++) together[c][d] += developed * k.twice[c][d]; }
         }
         double strength[3] = {}, along = 0;
@@ -100,7 +100,7 @@ Statistics::Statistics(const Profile &film, float pitch) : levelsOf((film.silver
     // No light falls beyond the picture, so clouds are missing at its rim: g of them at x um from it, as the scanner sees the outermost pixel.
     const double soft = std::sqrt(cloud / dye); double once = 0, twice = 0;
     for (double x = -8, step = .05; x < pitch + 8; x += step) { const double seen = (below(x) - below(x - pitch)) / pitch * step, g = below(-x / soft); once += seen * g; twice += seen * g * g; }
-    rim = (float)(once * once / twice); thinned = (float)(twice / once);
+    rim = film.reversal ? 0 : (float)(once * once / twice); thinned = (float)(twice / once);
 }
 
 namespace {

@@ -145,11 +145,13 @@ void exposeCell(Coating c, ivec2 cell) {
         bool fogged = drawAt(fog) < c.fog;
         float four = drawAt(photon);                                    // it only gets smaller
         for (int n = 1; n < 4 && four >= dark; n++) four *= drawAt(photon = on(photon, STEP));
-        if (four < dark && !fogged) continue;
+        if (tile.reversal != 0 ? fogged : four < dark && !fogged) continue;
         float x = (float(cell.x) + drawAt(start)) * 2.0;
         float y = (float(cell.y) + drawAt(on(start, STEP))) * 2.0;
         float radius = c.radius * exp(fma(c.sizeSpread, bell(sizeBits, sizeAt), -(0.5 * c.sizeSpread * c.sizeSpread)));
-        if (!fogged) {
+        if (tile.reversal != 0) {                                       // beyond the picture the light of its edge goes on
+            if (four >= dark && lightOn(vec2(x, y) / tile.pitch, c.channel) * c.gain * exp(c.speedSpread * bell(speedBits, speedAt)) * radius * radius >= -log(four)) continue;
+        } else if (!fogged) {
             float gain = c.gain * exp(c.speedSpread * bell(speedBits, speedAt));
             vec2 place = vec2(x, y) / tile.pitch;
             if (any(lessThan(place, vec2(0))) || any(greaterThanEqual(place, vec2(tile.picture)))) continue;

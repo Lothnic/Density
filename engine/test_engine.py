@@ -22,7 +22,7 @@ def check(source, work):
         ).splitlines()
 
     labels = [line.split("\t", 1) for line in run("films")]
-    assert [name for name, _ in labels] == ["Neon 640T", "Helium 640T", "Silver BW"]
+    assert [name for name, _ in labels] == ["Neon 640T", "Helium 640T", "Silver BW", "Copper 200D", "Xenon 100D"]
     assert labels[2][1].startswith("Black and white")
 
     # A synthetic colour ramp in Density's linear-light interchange format.
@@ -91,6 +91,33 @@ def check(source, work):
             assert early.read_bytes() == data, "opened early"
             early.unlink()
         print(name, "OK")
+
+    # A picture that doesn't say what its white was: daylight for the daylight colour films, between lamps and daylight for the others.
+    rest = light.read_bytes().split(b"\n", 1)[1]
+    def white(kelvin):
+        file = work / f"white {kelvin}"
+        file.write_bytes(f"LIGHT1 {width} {height} {kelvin} 1\n".encode() + rest)
+        return file
+    pictures = {}
+    for stock, kelvin in ((0, 4300), (2, 4300), (3, 5500), (4, 5500)):
+        for file in (white(0), white(kelvin)):
+            run("develop", stock, 0, 42, file, rgb)
+            pictures[stock, file.name] = rgb.read_bytes()
+        assert pictures[stock, "white 0"] == pictures[stock, f"white {kelvin}"], f"unknown white, film {stock}"
+    run("proof", white(0), rgb, "0:0", "3:0")
+    mixed = rgb.read_bytes()
+    run("proof", white(4300), rgb, "0:0")
+    night = rgb.read_bytes()
+    run("proof", white(5500), rgb, "3:0")
+    assert mixed == night + rgb.read_bytes(), "unknown white in proofs"
+    for first, then in ((0, 3), (3, 0)):       # opened for one kind of film, developed on the other
+        waited = subprocess.run([engine, "ready", str(first), white(0)], input=f"{then} 0 42 {early}\n", cwd=work, text=True, env=environment,
+                                capture_output=True, timeout=120)
+        assert waited.returncode == 0, waited.stderr
+        if early.exists():
+            assert early.read_bytes() == pictures[then, "white 0"], "opened for another film"
+            early.unlink()
+    print("Unknown white OK")
 
     wrong = subprocess.run([engine, "develop", "0", "0", "42", light, rgb], env=environment | {"DENSITY_ENGINE_GRAIN": "none"},
                            stderr=subprocess.DEVNULL)

@@ -44,11 +44,11 @@ int main(int n, char **a) {
     if (photo) {
         Raw from{photo, {}}; if (lookAt(photo) == Original::otherRaw) if (const std::string why = wrapAsDng(photo, from.made); !why.empty()) { puts(why.c_str()); return 1; }
         const Field scene = loadScene(from, true, 52000000);
-        for (int stock = 0; stock < 3; stock++) test(scene, "photo", stock, std::min(36000.f / (float)std::max(scene.w, scene.h), 24000.f / (float)std::min(scene.w, scene.h)), 0);
+        for (int stock = 0; stock < 5; stock++) test(scene, "photo", stock, std::min(36000.f / (float)std::max(scene.w, scene.h), 24000.f / (float)std::min(scene.w, scene.h)), 0);
         return wrong != 0;
     }
-    if (large) { for (int stock = 0; stock < 3; stock++) test(made(8800, 5900, lamps), "lamps", stock, 36000.f / 8800, 0); return wrong != 0; }
-    for (int stock = 0; stock < 3; stock++) {
+    if (large) { for (int stock = 0; stock < 5; stock++) test(made(8800, 5900, lamps), "lamps", stock, 36000.f / 8800, 0); return wrong != 0; }
+    for (int stock = 0; stock < 5; stock++) {
         for (auto [w, h] : {std::pair{1, 1}, {2, 3}, {1, 70}, {301, 1}, {17, 34}, {97, 95}, {640, 427}, {1025, 33}, {1500, 1001}, {1000, 1501}}) for (Kind k : {noise, points, lamps}) test(made(w, h, k), kinds[k], stock, std::min(36000.f / std::max(w, h), 24000.f / std::min(w, h)) > 384 ? 100.f : 36000.f / std::max(w, h), 0);
         for (float pitch : {4.f, 6.1f, 9.7f, 23.f, 60.f, 384.f}) test(made(801, 603, noise), "noise", stock, pitch, 2), test(made(801, 603, points), "points", stock, pitch, -4);
         test(made(640, 427, tiny), "tiny", stock, 20, 0, true);

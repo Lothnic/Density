@@ -22,11 +22,11 @@ namespace film {
 namespace {
 // What the shaders read. tile.glsl and crystals.glsl name the same fields.
 struct Pair { int x, y; };
-struct TileRecord { Pair pixel, pixels, sampleAt, samples, cell, cells, picture, windowAt; int windowWidth; float pitch; int silver, resultWidth, resultAt; };
+struct TileRecord { Pair pixel, pixels, sampleAt, samples, cell, cells, picture, windowAt; int windowWidth; float pitch; int silver, resultWidth, resultAt, reversal; };
 struct CoatingRecord { float radius, thickness, sizeSpread, emptyCell, gain, mass, fog, cloud; uint32_t channel; float speedSpread; uint32_t key[2]; };
 struct BlockRecord { int from[2], width, height, stride, start, resultStride, taps; };
 struct StatisticsRecord { Pair pixel, pixels, picture, windowAt; float points[4]; int windowWidth, records; uint32_t seed; float rim, thinned; };
-static_assert(sizeof(TileRecord) == 84 && sizeof(CoatingRecord) == 48 && sizeof(Tap) == 64 && sizeof(Rgb) == 16 && sizeof(StatisticsRecord) == 68);
+static_assert(sizeof(TileRecord) == 88 && sizeof(CoatingRecord) == 48 && sizeof(Tap) == 64 && sizeof(Rgb) == 16 && sizeof(StatisticsRecord) == 68);
 
 constexpr int border = 17, blockWidth = 1024, blockHeight = 32, mostTaps = (2 * border + 1) * (2 * border + 1), mostSamples = 800;
 constexpr VkDeviceSize lightBytes = 98304 * sizeof(Rgb), tableBytes = mostTaps * sizeof(Tap), densityBytes = mostSamples * mostSamples * 3 * 4,
@@ -237,7 +237,7 @@ void Card::send(const Field &light, const Profile &film, float pitch, uint32_t s
     for (int k = 0; k < tiles; k++) {
         const int x = b.x + k * b.tile, w = std::min(b.tile, b.x + b.w - x); const Along h = along(x, x + w);
         if ((VkDeviceSize)h.samples * v.samples * (film.silver ? 1 : 3) * 4 > densityBytes) throw Error("density window");
-        records[k] = {{x, b.y}, {w, b.h}, {h.sample, v.sample}, {h.samples, v.samples}, {h.cell, v.cell}, {h.cells, v.cells}, {light.w, light.h}, {}, 0, pitch, film.silver, b.w, x - b.x};
+        records[k] = {{x, b.y}, {w, b.h}, {h.sample, v.sample}, {h.samples, v.samples}, {h.cell, v.cell}, {h.cells, v.cells}, {light.w, light.h}, {}, 0, pitch, film.silver, b.w, x - b.x, film.reversal};
     }
     // The light all these crystals can see, with a pixel to spare for reading between pixels.
     auto start = [&](int cell) { return std::max((int)std::floor((float)(2 * cell) / pitch), 2) - 2; };

@@ -38,7 +38,7 @@ static const char *usage =
     "\n"
     "PHOTO      a RAW, a JPEG or PNG, or `test` for a test picture of 6 MP (`test:24` for 24)\n"
     "RENDERER   a name or a program, with settings for its environment: [LABEL=]native[,KEY=VALUE...]\n"
-    "--film neon|helium|silver|all (default neon)   --stops -4..2 (0)   --seed N (42)\n"
+    "--film neon|helium|silver|copper|xenon|all (default neon)   --stops -4..2 (0)   --seed N (42)\n"
     "-o PLACE   develop: OUT.png or a folder; compare: a folder for the pictures and crops side by side\n"
     "--runs N   bench: 3   --json   bench and compare: one line of JSON for each result\n";
 
@@ -159,12 +159,12 @@ static Photo photo(const std::string &name, const fs::path &folder) {
 
 // --- developing ---
 struct Order { std::string stops = "0", seed = "42"; };
-static const char *filmNames[3] = {"neon", "helium", "silver"};
+static const char *filmNames[5] = {"neon", "helium", "silver", "copper", "xenon"};
 struct Result { Run run; Rgb8 picture; std::map<std::string, double> stages; std::string backend; };
 
 // Density's own films have no program of their own: a room for one photo, and what its print looks like.
 static Result original(const Renderer &r, int film, const Order &o, const std::string &source, const fs::path &folder) {
-    if (film == 2) fail("Density's own films are neon and helium"); if (source.starts_with("test") || source.ends_with(".light")) fail("Density's own films need a photo, not the test picture");
+    if (film >= 2) fail("Density's own films are neon and helium"); if (source.starts_with("test") || source.ends_with(".light")) fail("Density's own films need a photo, not the test picture");
     const std::string room = (folder / "room").string(), tif = (folder / "print.tif").string(); fs::remove_all(room); Strings env = r.env; env.push_back("DENSITY_GUEST="); Result out;
     for (const Strings &a : std::vector<Strings>{{"hang", source}, {"choose", "1", std::string("film=") + filmNames[film], "exposure=" + o.stops}, {"develop"}, {"print", "1"}, {"save", "1", tif}}) {
         Strings all{r.program, room}; all.insert(all.end(), a.begin(), a.end()); const Run s = run(all, env); if (s.code) fail(r.label + ": " + s.err + s.out); if (a[0] == "develop") out.run = s;
@@ -224,7 +224,7 @@ static int work(int n, char **a) {
         if (k == "-r") all.push_back(renderer(v)); else if (k == "--film") film = v; else if (k == "--stops") o.stops = v; else if (k == "--seed") o.seed = v; else if (k == "-o") to = v; else if (k == "--runs") runs = std::max(1, std::stoi(v)); else fail("No option " + k);
     }
     if (all.empty()) all.push_back(renderer("native")); if (what == "compare" && all.size() < 2) fail("compare needs two renderers: -r FIRST -r OTHER"); if (what == "develop" && to.empty()) fail("Where to? -o OUT.png");
-    std::vector<int> films; for (int f = 0; f < 3; f++) if (film == filmNames[f] || film == "all") films.push_back(f); if (films.empty()) fail("film is neon, helium, silver or all");
+    std::vector<int> films; for (int f = 0; f < 5; f++) if (film == filmNames[f] || film == "all") films.push_back(f); if (films.empty()) fail("film is neon, helium, silver, copper, xenon or all");
     const Folder folder; const Photo p = photo(source, folder.path); const double needed = 450 + p.megapixels * 48;      // measured: 1270 MB at 24 MP, and some to spare
     const bool one = what == "develop" && films.size() == 1 && all.size() == 1 && to.ends_with(".png"); if (!to.empty() && !one) fs::create_directories(to);
     auto file = [&](const Renderer &r, int f) { std::string l = r.label; for (char &c : l) if (!isalnum((unsigned char)c) && !strchr("._-", c)) c = '_'; return fs::path(to) / (std::string(filmNames[f]) + "_" + l + ".png"); };

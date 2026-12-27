@@ -127,6 +127,7 @@ func _do(s: Array) -> void:
 		"strip":
 			var b: Strip = app.front.strips[s[1]]
 			if not b.is_visible_in_tree(): print("no strip ", s[1]); return
+			if b is Shelf and not b.open: await _click(b.global_position + b._rect(int(b.value)).get_center()); await _wait(0.6)
 			await _click(b.global_position + b._rect(int(s[2])).get_center())
 		"key":
 			var e := InputEventKey.new()

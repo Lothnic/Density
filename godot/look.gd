@@ -14,7 +14,16 @@ const GREY := Color8(178, 178, 178)  # and black-and-white film
 ## The films as the darkroom names them, by their number. Only the `offered` ones can be chosen.
 static var films: Array = [{"film": 0, "name": "Helium", "line": "For sun and open shade", "offered": true, "guest": false}, {"film": 1, "name": "Neon", "line": "For night and lamps, with a red glow", "offered": true, "guest": false}]
 
-static func offered() -> Array: return films.filter(func(f: Dictionary) -> bool: return f.offered).map(func(f: Dictionary) -> int: return f.film)
+## In the order they lie on the shelf: those for the same light together, black and white last.
+static func offered() -> Array:
+	var all := films.filter(func(f: Dictionary) -> bool: return f.offered)
+	var kinds := []
+	for grey: bool in [false, true]: for f: Dictionary in all: if f.get("grey", false) == grey and use(f.film) not in kinds: kinds.append(use(f.film))
+	var r := []
+	for k: String in kinds: r.append_array(all.filter(func(f: Dictionary) -> bool: return use(f.film) == k).map(func(f: Dictionary) -> int: return f.film))
+	return r
+## "For night and lamps, with a red glow": what it is for, without what is special about it.
+static func use(film: int) -> String: return String(films[film].line).get_slice(",", 0)
 ## The colour of the film itself.
 static func clear(film: int) -> Color: return GREY if films[film].get("grey", false) else FILM[mini(film, 1)]
 ## A film from another program: 35 mm, never pushed, and nothing to see of its crystals.

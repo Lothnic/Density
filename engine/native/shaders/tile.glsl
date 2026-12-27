@@ -9,6 +9,7 @@ layout(push_constant) uniform Tile {
     float pitch;                    // um of film per output pixel
     int silver;                     // one density per sample instead of three
     int resultWidth, resultAt;      // a batch's tiles lie side by side in the result
+    int reversal;                   // a slide: the dye comes from the crystals that light did not reach
 } tile;
 
 // Whole numbers, so the order of additions is free. First all samples of the red record, then green, then blue: a cloud adds to

@@ -21,6 +21,7 @@ using Bytes = std::vector<uint8_t>;
 
 static fs::path folder;
 static float decode(float v) { return v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f); }
+static float srgb(float v) { return v <= .0031308f ? v * 12.92f : 1.055f * std::pow(v, 1 / 2.4f) - .055f; }
 static Vec3 shown(float r, float g, float b) { return sceneLight({decode(r), decode(g), decode(b)}); }
 
 // ---- Writing files ----
@@ -333,6 +334,19 @@ static void colours() {
     }
     CHECK(write(folder / "tables.tif", 64, 64, 3, OIIO::TypeDesc::UINT16, px, {1, "tables", ""}));
     CHECK(near(at(openPhoto(folder / "tables.tif").linear, .5, .5), sceneLight({std::pow(.8f, 1.8f), std::pow(.5f, 1.8f), std::pow(.3f, 1.8f)}), .005));
+    // As it was taken: the colours of the file, whatever their space, and white where it is transparent.
+    for (const char* name : {"p3.jpg", "p3.tif"}) {
+        Image one(1, 1);
+        one.data = stored;
+        const Image flat = convertColour(one, "Display P3", "Linear");
+        CHECK(write(folder / name, 64, 48, 3, name[3] == 'j' ? OIIO::TypeDesc::UINT8 : OIIO::TypeDesc::UINT16, px, {6, "Display P3", ""}));
+        const Rgb8 seen = asTaken(folder / name, 24);
+        CHECK(seen.width == 18 && seen.height == 24);
+        for (size_t c = 0; c < 3; ++c) CHECK(std::abs(seen.data[(12 * 18 + 9) * 3 + c] / 255.f - srgb(flat.data[c])) < (name[3] == 'j' ? .02f : .005f));
+    }
+    CHECK(write(folder / "clear.png", 1, 2, 4, OIIO::TypeDesc::UINT8, {.8f, .4f, .2f, 1, 0, 0, 0, 0}, {1, "", ""}));
+    const Rgb8 clear = asTaken(folder / "clear.png");
+    CHECK(std::vector<uint8_t>(clear.data.begin(), clear.data.end()) == std::vector<uint8_t>({204, 102, 51, 255, 255, 255}));
     // Numbers that a profile calls light are light.
     CHECK(write(folder / "light.tif", 64, 64, 3, OIIO::TypeDesc::UINT16, px, {1, "light", ""}));
     CHECK(near(at(openPhoto(folder / "light.tif").linear, .5, .5), .8, .5, .3, .001) && openPhoto(folder / "light.tif").white == 1);

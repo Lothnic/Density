@@ -12,6 +12,9 @@ uniform float up = 1.0;                       // how far the picture has come up
 uniform sampler2D close : source_color, hint_default_transparent, filter_linear, repeat_disable; // a part of it, magnified
 uniform vec4 close_at = vec4(0.0);            // where that part is on the window, in pixels: x, y, width, height
 uniform float close_k = 0.0;
+uniform sampler2D before : source_color, hint_default_black, filter_linear_mipmap_anisotropic, repeat_disable; // the photo as it was taken ..
+uniform vec4 before_part = vec4(0.0, 0.0, 1.0, 1.0);
+uniform float split = 0.0;                    // .. and how much of the print it covers, from the left
 instance uniform float mine = 0.0;
 instance uniform float show = 1.0;
 varying vec2 p;
@@ -28,6 +31,8 @@ void fragment() {
 		vec2 at = (FRAGCOORD.xy - close_at.xy) / close_at.zw;
 		if (min(at.x, at.y) >= 0.0 && max(at.x, at.y) < 1.0) { vec4 n = textureLod(close, at, 0.0); c = mix(c, n.rgb, n.a * close_k); }
 	}
+	vec3 taken = texture(before, before_part.xy + before_part.zw * (p - border) / picture, room_soft(d)).rgb;
+	if (split > 0.0) c = mix(c, taken, clamp(0.5 + (split * picture.x - p.x + border) / px, 0.0, 1.0));
 	if (up < 1.0) {
 		float light = pow(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0), 0.4545), k = smoothstep(0.0, 1.0, (up - 0.45 * light) / 0.55);
 		c = exp(mix(log(paper + 0.002), log(c + 0.002), k)) - 0.002;

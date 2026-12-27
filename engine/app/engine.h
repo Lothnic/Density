@@ -14,7 +14,7 @@ struct Picture { int w = 0, h = 0; std::vector<uint32_t> px; };         // RGBA,
 
 enum class Grain { exact, fast, statistics };       // every crystal; only those that develop; none, but their averages and matching noise
 struct Settings {           // the app's own values for an imported RAW
-    int stock = 0, seed = 0, cap = 17000000, mode = 0;                  // stock: 0 Neon, 1 Helium, 2 Silver; mode: 0 automatic, 1 Vulkan, 3 processor
+    int stock = 0, seed = 0, cap = 17000000, mode = 0;                  // stock: 0 Neon, 1 Helium, 2 Silver, 3 Copper, 4 Xenon; mode: 0 automatic, 1 Vulkan, 3 processor
     float film = 0, lift = 0, warmth = 0, zoom = 1, restore = 0, gate = 36000;
     bool match = false, classic = false, smoothBlue = true;             // smoothBlue: Helium only
     Grain grain = Grain::exact;

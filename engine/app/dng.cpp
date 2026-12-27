@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <libraw/libraw.h>
 #include <memory>
@@ -13,6 +14,9 @@
 
 namespace {
 using film::Bytes, film::eachRow;
+
+// By the name in Windows' own letters there: LibRaw doesn't find any others by a plain one.
+int openRaw(LibRaw &raw, const std::string &path) { return raw.open_file(std::filesystem::path(path).c_str()); }
 
 bool save(const std::string &path, const std::vector<const Bytes *> &parts) {
     FILE *f = fopen(path.c_str(), "wb"); if (!f) return false;
@@ -100,7 +104,7 @@ struct Dng {
 }
 
 Original lookAt(const std::string &path) {
-    auto raw = std::make_unique<LibRaw>(); if (raw->open_file(path.c_str())) return Original::unreadable;
+    auto raw = std::make_unique<LibRaw>(); if (openRaw(*raw, path)) return Original::unreadable;
     if (!raw->imgdata.idata.dng_version) return Original::otherRaw;
     Dng d; double m[9], w[3]; return d.load(path, 4 << 20) && d.wrong(m, w) ? Original::wrongColour : Original::dng;
 }
@@ -113,7 +117,7 @@ std::string repairColour(const std::string &dng, Bytes &out) {
 }
 
 std::string wrapAsDng(const std::string &path, Bytes &out) {
-    auto raw = std::make_unique<LibRaw>(); int e = raw->open_file(path.c_str()); if (!e) e = raw->unpack();
+    auto raw = std::make_unique<LibRaw>(); int e = openRaw(*raw, path); if (!e) e = raw->unpack();
     if (e) return std::string("Cannot read this RAW file: ") + libraw_strerror(e);
     auto &d = raw->imgdata; auto &c = d.color; auto &s = d.sizes;
     if (!d.rawdata.raw_image || d.idata.colors != 3 || d.idata.filters < 1000) return "Choose a sensor RAW original with a Bayer sensor.";
@@ -146,7 +150,7 @@ std::string wrapAsDng(const std::string &path, Bytes &out) {
 
 // A picture without a sensor: linear sRGB as the camera's colours, each pixel keeping the one a Bayer sensor would. `kelvin`
 // is the light that reads as white in it, `most` the value where the sensor is full. A "LIGHT2" has those numbers already.
-std::string lightAsDng(const std::string &light, Bytes &out) {
+std::string lightAsDng(const std::string &light, Bytes &out, double unknown) {
     FILE *f = fopen(light.c_str(), "rb"); if (!f) return "Cannot open " + light;
     int kind = 0, w = 0, h = 0; double kelvin = 0, most = 0; char line[128] = {}; struct stat about{};
     bool ok = fgets(line, sizeof line, f) && sscanf(line, "LIGHT%d %d %d %lf %lf", &kind, &w, &h, &kelvin, &most) == 5 && (kind == 1 || kind == 2) && w > 0 && h > 0 && (int64_t)w * h <= 400000000 && most > 0 && !fstat(fileno(f), &about);
@@ -154,7 +158,7 @@ std::string lightAsDng(const std::string &light, Bytes &out) {
     void *const file = ok ? mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fileno(f), 0) : MAP_FAILED; fclose(f);
     if (file == MAP_FAILED) return "This is not a picture of light.";
     const auto close = [size](void *p) { munmap(p, size); }; const std::unique_ptr<void, decltype(close)> open(file, close); const char *const v = (const char *)file + start;
-    if (!(kelvin >= 1667 && kelvin <= 25000)) kelvin = 4300;
+    if (!(kelvin >= 1667 && kelvin <= 25000)) kelvin = unknown;
     // white of that light on the Planckian locus (Kim et al. 2002), then Bradford from there to D65 and to linear sRGB
     const double t = 1000 / kelvin, x = kelvin <= 4000 ? ((-.2661239 * t - .2343589) * t + .8776956) * t + .179910 : ((-3.0258469 * t + 2.1070379) * t + .2226347) * t + .240390;
     const double y = kelvin <= 2222 ? ((-1.1063814 * x - 1.34811020) * x + 2.18555832) * x - .20219683 : kelvin <= 4000 ? ((-.9549476 * x - 1.37418593) * x + 2.09137015) * x - .16748867 : ((3.0817580 * x - 5.87338670) * x + 3.75112997) * x - .37001483;
@@ -185,7 +189,7 @@ std::string lightAsDng(const std::string &light, Bytes &out) {
 }
 
 std::string smallDng(const Raw &from, const std::string &out) {
-    auto raw = std::make_unique<LibRaw>(); int e = from.made.empty() ? raw->open_file(from.path.c_str()) : raw->open_buffer(from.made.data(), from.made.size()); if (!e) e = raw->unpack();
+    auto raw = std::make_unique<LibRaw>(); int e = from.made.empty() ? openRaw(*raw, from.path) : raw->open_buffer(from.made.data(), from.made.size()); if (!e) e = raw->unpack();
     if (e) return std::string("Cannot read this RAW file: ") + libraw_strerror(e);
     auto &d = raw->imgdata; auto &c = d.color; auto &s = d.sizes;
     if (!d.rawdata.raw_image || d.idata.colors != 3 || d.idata.filters < 1000) return "Choose a sensor RAW original with a Bayer sensor.";

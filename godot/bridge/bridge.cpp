@@ -16,6 +16,13 @@
 #include "lanes.h"
 #include "soak.h"
 #include "thumbnail.h"
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -57,7 +64,12 @@ String tried(const F& f) {
     } catch (const std::bad_alloc&) {
         said = "There isn't enough memory for this. Close something and try again.";
     } catch (const fs::filesystem_error& e) {
-        said = "Density can't use " + latent::disk::name(e.path1()) + ": " + e.code().message() + ".";
+#ifdef _WIN32  // its own words are in the user's language, and not in UTF-8
+        const std::string why = e.code().default_error_condition().message();
+#else
+        const std::string why = e.code().message();
+#endif
+        said = "Density can't use " + latent::disk::name(e.path1()) + ": " + why + ".";
     } catch (const std::exception& e) {
         said = e.what();
     } catch (...) {
@@ -390,6 +402,11 @@ public:
             return [from = path(file), side = within(side)](const Stop&) { return strip(1, [&](size_t) { return thumbnail(from, side); }); };
         });
     }
+    void askOriginal(const StringName& channel, int64_t photo, int side) {
+        ask(Files, channel, about("original", photo, side), [&] {
+            return [d = need(), photo, side = within(side)](const Stop&) { return strip(1, [&](size_t) { return d->original(photo, side); }); };
+        });
+    }
     void forget(const StringName& channel) {
         if (lanes_) lanes_->forget(utf8(channel));
     }
@@ -537,6 +554,7 @@ void Darkroom::_bind_methods() {
     ClassDB::bind_method(D_METHOD("ask_closer", "channel", "negative", "x", "y", "pitch", "width", "height", "adjust"), &Darkroom::askCloser);
     ClassDB::bind_method(D_METHOD("ask_grains", "channel", "negative", "x", "y", "width", "height", "slice"), &Darkroom::askGrains);
     ClassDB::bind_method(D_METHOD("ask_file", "channel", "path", "side"), &Darkroom::askFile);
+    ClassDB::bind_method(D_METHOD("ask_original", "channel", "photo", "side"), &Darkroom::askOriginal);
     ClassDB::bind_method(D_METHOD("forget", "channel"), &Darkroom::forget);
 
     const PropertyInfo trouble(Variant::STRING, "trouble"), clip(Variant::DICTIONARY, "clip"), print(Variant::INT, "print");
@@ -555,6 +573,10 @@ void Darkroom::_bind_methods() {
 
 extern "C" GDExtensionBool GDE_EXPORT density_init(GDExtensionInterfaceGetProcAddress find, GDExtensionClassLibraryPtr library,
                                                    GDExtensionInitialization* out) {
+#ifdef _WIN32  // stays loaded until the program ends, as with -z nodelete on Linux (CMakeLists.txt)
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, reinterpret_cast<LPCWSTR>(&density_init), &self);
+#endif
     const godot::GDExtensionBinding::InitObject init(find, library, out);
     init.register_initializer([](godot::ModuleInitializationLevel level) {
         if (level != godot::MODULE_INITIALIZATION_LEVEL_SCENE) return;

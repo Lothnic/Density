@@ -26,7 +26,7 @@ Field lightOnFilm(const Field &small, int stock) {
     return transport(small, profile(stock), std::min(36000 / longSide, 24000 / shortSide), .5f, [] {});
 }
 
-Field study(const Raw &raw, const Settings &s) { return lightOnFilm(shrink(loadScene(raw, s.stock != 2, s.cap), longest), s.stock); }
+Field study(const Raw &raw, const Settings &s) { return lightOnFilm(shrink(loadScene(raw, s.stock < 2, s.cap), longest), s.stock); }
 
 Picture proof(const std::vector<float> &field, const Settings &s) {
     const int w = field.size() < 2 ? 0 : (int)field[0], h = field.size() < 2 ? 0 : (int)field[1];

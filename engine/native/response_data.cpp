@@ -268,4 +268,8 @@ const float silver[256][3] = {
     {1.9440402f, 1.9440402f, 1.9440402f}, {1.9440402f, 1.9440402f, 1.9440402f}, {1.9440402f, 1.9440402f, 1.9440402f}, {1.9440402f, 1.9440402f, 1.9440402f},
 };
 }
-namespace film { const float (*response(int stock, int record))[3] { return stock == 0 || stock == 1 ? colour[record] : silver; } }
+namespace film {
+const float (*copperResponse(int record))[3];  // copper_data.cpp
+const float (*xenonResponse(int record))[3];   // xenon_data.cpp
+const float (*response(int stock, int record))[3] { return stock == 3 ? copperResponse(record) : stock == 4 ? xenonResponse(record) : stock == 0 || stock == 1 ? colour[record] : silver; }
+}

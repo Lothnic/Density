@@ -86,6 +86,7 @@ public:
     // Uncropped, `side` px long. (slow the first time for a negative and side; then 15 ms at 1600, 5 at 800)
     Rgb8 preview(Id negative, const Adjust& a, int side = 1600);
     Rgb8 negativeLook(Id negative, int side = 1600);              // the same on a light table
+    Rgb8 original(Id photo, int side = 1600) const;               // (slow) the photo as it was taken, to compare a print with
     Clip print(Id clip, const Adjust& a);                         // (slow) hangs a new print, see Room::addPrint
     // (slow) `replace`: the user has agreed to lose the file that is there. It stays until the new one is whole.
     void save(Id print, SaveAs as, const std::filesystem::path& target, bool replace = false) const;

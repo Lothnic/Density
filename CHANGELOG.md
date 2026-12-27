@@ -1,5 +1,14 @@
 # Density releases
 
+## [0.3.0](https://github.com/Lothnic/Density/releases/tag/v0.3.0) · 27 December 2026
+
+- Two films for daylight. **Copper 200D** is a warm colour negative with soft whites and visible grain. **Xenon 100D** has the colours of a slide film: deep, with clean whites and fine grain.
+- Films now lie on a shelf. It shows the chosen one; click it to see your photograph on all five, sorted by the light they are for.
+- See a print beside the photograph as it was taken: press **C** and drag the line.
+- Neon, Helium and Silver develop about twice as fast as in 0.2.0, to the same picture. Prints are saved in the background.
+- An AppImage for other Linux systems with glibc 2.35 or newer, and a first version for Windows, tried under Wine only.
+- Density 0.2.0 can't open negatives on Copper or Xenon. Don't go back to it with a room that has some.
+
 ## [0.2.0](https://github.com/Lothnic/Density/releases/tag/v0.2.0) · 26 December 2026
 
 - A new renderer, written in C++ and GLSL, develops Neon 640T, Helium 640T and Silver BW. The pictures are the same as in 0.1.1.

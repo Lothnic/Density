@@ -100,7 +100,10 @@ void expose(Density &d, const Field &light, float pitch, const Profile &film, ui
                 float x = std::fma(dice.half(), 0x1p-24f, (float)cx), y = std::fma(dice.half(), 0x1p-24f, (float)cy); x += x; y += y;
                 const float radius = l.radius * std::exp(std::fma(l.sizeSpread, dice.bell(), l.sizeSpread * (l.sizeSpread * -.5f))), gain = l.gain * std::exp(l.speedSpread * dice.bell());
                 float four = dice.draw(); for (int k = 0; k < 3; k++) four *= dice.draw();                // light that brings four photons: -log
-                if (!(dice.draw() < l.fog)) {
+                const bool fogged = dice.draw() < l.fog;
+                if (film.reversal) {           // beyond the picture the light of its edge goes on
+                    if (fogged || !(radius * (radius * (gain * lightOn(light, x / pitch, y / pitch, l.channel))) < -std::log(four))) continue;
+                } else if (!fogged) {
                     const float px = x / pitch, py = y / pitch; if (px < 0 || py < 0 || px >= (float)light.w || py >= (float)light.h) continue;
                     if (radius * (radius * (gain * lightOn(light, px, py, l.channel))) < -std::log(four)) continue;
                 }
